@@ -67,21 +67,41 @@ pub(crate) fn ingest(journal: &Journal, memo: &NetMemo, now_ms: u64, body: &str)
     Ok(true)
 }
 
+/// `{"k":"wake","away_ms":n}`, sent by `LinkLifecycle.kt` when the app comes back
+/// to the front: not a journal line but a request that the tunnel redial now
+/// (`iroh_tunnel::wake`, which journals what it did). The away time, or `None`
+/// for any other event.
+pub(crate) fn wake_away_ms(body: &str) -> Option<u64> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    (v["k"].as_str() == Some("wake")).then(|| v["away_ms"].as_u64().unwrap_or(0))
+}
+
 /// The plugin that links this crate to `LinkLifecyclePlugin` in `LinkLifecycle.kt`.
 #[cfg(target_os = "android")]
 pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     use std::sync::{LazyLock, OnceLock};
     use tauri::ipc::{Channel, InvokeResponseBody};
+    use tauri::Manager;
 
     static MEMO: LazyLock<NetMemo> = LazyLock::new(NetMemo::default);
     // Kotlin holds the channel for the life of the process, so this side does too.
     static CHANNEL: OnceLock<Channel<serde_json::Value>> = OnceLock::new();
     tauri::plugin::Builder::new("link-life")
-        .setup(|_app, api| {
+        .setup(|app, api| {
             // Must match the Kotlin package and class.
             let handle = api.register_android_plugin("com.sirbepy.conductor.mobile", "LinkLifecyclePlugin")?;
-            let channel: Channel<serde_json::Value> = Channel::new(|body| {
+            let app = app.clone();
+            let channel: Channel<serde_json::Value> = Channel::new(move |body| {
                 if let InvokeResponseBody::Json(json) = body {
+                    if let Some(away_ms) = wake_away_ms(&json) {
+                        let app = app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            if let Some(state) = app.try_state::<crate::iroh_tunnel::IrohTunnelState>() {
+                                crate::iroh_tunnel::wake(state.inner(), away_ms).await;
+                            }
+                        });
+                        return Ok(());
+                    }
                     let now = crate::iroh_tunnel::ms_of(std::time::SystemTime::now());
                     if let Err(e) = ingest(&crate::journal::global(), &MEMO, now, &json) {
                         log::warn!("link lifecycle event refused: {e}");
@@ -164,6 +184,15 @@ mod tests {
         assert!(json.contains("\"d\":\"attempt=1 timed out net=none\""), "{json}");
         assert!(json.contains("\"d\":\"ms=6 net=cell\""), "{json}");
         assert_eq!(json.matches("\"k\":\"net\"").count(), 5, "{json}");
+    }
+
+    #[test]
+    fn a_wake_is_a_request_not_a_journal_line() {
+        assert_eq!(wake_away_ms(r#"{"k":"wake","t":5,"away_ms":42000}"#), Some(42_000));
+        assert_eq!(wake_away_ms(r#"{"k":"life","t":5,"d":"start away_ms=42000"}"#), None);
+        assert_eq!(wake_away_ms("not json"), None);
+        let j = Journal::new();
+        assert!(ingest(&j, &NetMemo::default(), 1, r#"{"k":"wake","away_ms":1}"#).is_err(), "never journaled as an event of its own");
     }
 
     #[test]

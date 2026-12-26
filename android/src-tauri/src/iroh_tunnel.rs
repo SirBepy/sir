@@ -46,6 +46,14 @@ pub(crate) const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(3);
 /// it only needs time. On a slow link a cold dial needs more than
 /// `ATTEMPT_TIMEOUT`, and abandoning every attempt at that mark never connects.
 pub(crate) const RETRY_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(12);
+
+/// The first attempt's bound after the last dial that landed took longer than
+/// `SLOW_RELAY_DIAL` on a relay. The 2026-12-15 to 12-26 journals had 520 of 526
+/// `dial_fail` lines as a timed-out attempt: a relay handshake over a slow PC
+/// network needs more than 3s, so the 3s attempt only cost a second dial.
+pub(crate) const SLOW_RELAY_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(5);
+/// A relay dial slower than this makes the next first attempt `SLOW_RELAY_ATTEMPT_TIMEOUT`.
+const SLOW_RELAY_DIAL_MS: u64 = 1_500;
 /// Dials per `connection()` call.
 const DIAL_ATTEMPTS: u32 = 2;
 
@@ -231,6 +239,16 @@ pub async fn probe_iroh_tunnel(state: tauri::State<'_, IrohTunnelState>, endpoin
     probe_in(&state, &endpoint_id).await
 }
 
+/// The app came back to the front (`LinkLifecycle.kt`, `link_life.rs`), `away_ms`
+/// after it went to the background: the running tunnel redials now, before the
+/// page has heard of the return.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) async fn wake(state: &IrohTunnelState, away_ms: u64) {
+    if let Some((_, tunnel)) = state.live_tunnel().await {
+        tunnel.wake(away_ms).await;
+    }
+}
+
 async fn probe_in(state: &IrohTunnelState, endpoint_id: &str) -> Result<u64, String> {
     let remote_id: EndpointId = endpoint_id.parse().map_err(|e| format!("bad endpoint id: {e}"))?;
     // Cloned out so the state lock is not held across the dial.
@@ -308,6 +326,10 @@ pub(crate) struct Tunnel {
     /// The first and the second dial attempt's timeouts ([`ATTEMPT_TIMEOUT`],
     /// [`RETRY_ATTEMPT_TIMEOUT`]); fields so a test need not wait the real time.
     pub(crate) attempt_timeouts: (Duration, Duration),
+    /// The first attempt's bound after a slow relay dial ([`SLOW_RELAY_ATTEMPT_TIMEOUT`]); a field for the same reason.
+    pub(crate) slow_relay_attempt: Duration,
+    /// The last dial that landed, on either ALPN, was on a relay and slower than `SLOW_RELAY_DIAL_MS`.
+    slow_relay_dial: std::sync::atomic::AtomicBool,
     /// Binds an endpoint with no IP transport (`bind_endpoint(true)`); used by
     /// `rebind` while a path is quarantined. `None` (tests) falls back to `rebuild`.
     pub(crate) relay_only_rebuild: Option<Rebuild>,
@@ -463,6 +485,8 @@ impl Tunnel {
             quiet: std::sync::Mutex::new(QuietWatch::default()),
             slow_stream_after: SLOW_STREAM,
             attempt_timeouts: (ATTEMPT_TIMEOUT, RETRY_ATTEMPT_TIMEOUT),
+            slow_relay_attempt: SLOW_RELAY_ATTEMPT_TIMEOUT,
+            slow_relay_dial: std::sync::atomic::AtomicBool::new(false),
             relay_only_rebuild: None,
             strikes: path_strikes::global(),
             endpoint_relay_only: std::sync::atomic::AtomicBool::new(false),
@@ -594,6 +618,20 @@ impl Tunnel {
             _ => "null".to_string(),
         };
         format!("{{\"v\":1,\"up\":{},\"down_ms\":{down_ms},\"session\":\"{session}\",\"detached_ms\":{detached_ms},\"fresh_ms\":{fresh_ms}}}", since == 0)
+    }
+
+    /// Remembers how the dial that just landed went (`path` as `selected_path_kind` names it).
+    pub(crate) fn note_dial(&self, path: &str, ms: u64) {
+        self.slow_relay_dial.store(path == "relay" && ms > SLOW_RELAY_DIAL_MS, Ordering::SeqCst);
+    }
+
+    /// The bound on the first attempt of a dial, on either ALPN.
+    pub(crate) fn first_attempt_timeout(&self) -> Duration {
+        if self.slow_relay_dial.load(Ordering::SeqCst) {
+            self.slow_relay_attempt
+        } else {
+            self.attempt_timeouts.0
+        }
     }
 
     fn path_stage(&self) -> Stage {
@@ -828,7 +866,7 @@ impl Tunnel {
         let mut sleeps = 0;
         let mut attempt = 1;
         while attempt <= DIAL_ATTEMPTS {
-            let timeout = if attempt == 1 { self.attempt_timeouts.0 } else { self.attempt_timeouts.1 };
+            let timeout = if attempt == 1 { self.first_attempt_timeout() } else { self.attempt_timeouts.1 };
             let mut excused = false;
             match self.dial_attempt(timeout).await {
                 Dialed::Connected(conn) => {
@@ -907,6 +945,7 @@ impl Tunnel {
             ),
         );
         self.score.dial(started.elapsed().as_millis() as u64);
+        self.note_dial(selected_path_kind(&paths), started.elapsed().as_millis() as u64);
         slot.conn = Some(conn.clone());
         slot.failure = None;
         slot.needs_fresh_endpoint = false;

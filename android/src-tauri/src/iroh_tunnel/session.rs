@@ -57,6 +57,12 @@ const POLLS_PER_TURN: usize = 64;
 /// A call that finds its link closing asks for a new one this many times.
 const OPEN_TRIES: u32 = 3;
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(3);
+/// A dial a wake finds running is kept when it started less than this long
+/// before: the link redials by itself the moment a frozen process thaws (the
+/// wall-clock gap), which is the same moment Android delivers `onStart`. An older
+/// one started while the app was in the background, maybe with its network cut,
+/// and would only wait out its timeout.
+const WAKE_KEEPS_DIAL: Duration = Duration::from_secs(1);
 /// TLS alert `no_application_protocol`: how a PC without the `/1` ALPN refuses
 /// the handshake (`dial_falls_back_to_zero_when_daemon_refuses_alpn` pins it).
 const NO_APPLICATION_PROTOCOL: u8 = 120;
@@ -151,6 +157,8 @@ enum Cmd {
     PageClosed { generation: u64, sid: u32 },
     Why { generation: u64, sid: u32, reply: oneshot::Sender<Option<ResetReason>> },
     Slow,
+    /// The app came back to the front (`Tunnel::wake`).
+    Wake { away_ms: u64 },
     Shutdown,
 }
 
@@ -232,6 +240,32 @@ impl Tunnel {
             }
         }
         Err("the session link kept closing".into())
+    }
+
+    /// The app came back to the front `away_ms` after it left. Before this the
+    /// redial waited for the page's first request after `visibilitychange`, or for
+    /// a dial started in the background to time out. Now a running link drops such
+    /// a dial and dials again at once, one that is not running is started, and the
+    /// call returns once the link is up or has failed its dials. A `/0` PC gets its
+    /// connection checked and redialed the same way. Never opens a stream.
+    pub(crate) async fn wake(self: &Arc<Self>, away_ms: u64) {
+        if self.plain_only() {
+            self.note("wake", &format!("away_ms={away_ms} plain"));
+            let _ = self.connection().await;
+            return;
+        }
+        {
+            let slot = self.session.lock().await;
+            match slot.link.as_ref().filter(|link| !link.is_closed()) {
+                // The link journals what it did.
+                Some(link) => drop(link.send(Cmd::Wake { away_ms })),
+                None if !slot.shut => self.note_session("wake", &format!("away_ms={away_ms} started")),
+                None => return,
+            }
+        }
+        if let Ok(false) = self.session_up().await {
+            let _ = self.connection().await;
+        }
     }
 
     /// Closes the link for good; part of shutting the tunnel down.
@@ -352,6 +386,9 @@ struct Link {
     /// This side dropped `conn` because it sat through a sleep.
     slept: bool,
     dial_ms: u64,
+    /// Wall clock at the start of the last dial, so a wake can tell a dial from
+    /// the background from one started at the return.
+    dial_started: SystemTime,
     welcome_by: Instant,
     /// Calls waiting for the session to be up.
     pending: Vec<Waiter>,
@@ -383,6 +420,7 @@ impl Link {
             page_gone: HashSet::new(),
             slept: false,
             dial_ms: 0,
+            dial_started: SystemTime::UNIX_EPOCH,
             welcome_by: now,
             pending: Vec::new(),
             failed_dials: 0,
@@ -453,6 +491,7 @@ impl Link {
                         let _ = reply.send(self.resets.get(&(generation, sid)).copied());
                     }
                     Some(Cmd::Slow) => self.note_slow(),
+                    Some(Cmd::Wake { away_ms }) => self.woken(&mut dial, away_ms).await,
                     Some(Cmd::Shutdown) | None => {
                         ending = "shutdown";
                         for waiter in self.pending.drain(..) {
@@ -585,9 +624,44 @@ impl Link {
             self.retire_endpoint();
             self.endpoint_relay_only = relay_only;
         }
-        let (first, retry) = self.tunnel.attempt_timeouts;
-        let timeout = if self.failed_dials == 0 { first } else { retry };
+        let timeout = if self.failed_dials == 0 { self.tunnel.first_attempt_timeout() } else { self.tunnel.attempt_timeouts.1 };
+        self.dial_started = (self.tunnel.clock)();
         tokio::spawn(dial_link(self.tunnel.clone(), self.endpoint.clone(), self.built.clone(), relay_only, self.wake.clone(), timeout))
+    }
+
+    /// `Tunnel::wake` on this link. A dial from before the return is dropped
+    /// together with its endpoint, which may hold the network state of before the
+    /// stop, and the next dial starts at once with the first attempt's timeout.
+    async fn woken(&mut self, dial: &mut Option<Dial>, away_ms: u64) {
+        let age = (self.tunnel.clock)().duration_since(self.dial_started).unwrap_or_default();
+        let what = match dial.take() {
+            // Finished but not yet taken by the loop: its outcome (maybe a
+            // connection) is the loop's to read on its next turn, never dropped.
+            Some(done) if done.is_finished() => {
+                *dial = Some(done);
+                "dial_done"
+            }
+            Some(running) if age >= WAKE_KEEPS_DIAL => {
+                running.abort();
+                let _ = running.await;
+                if let Some(built) = self.built.lock().unwrap_or_else(|p| p.into_inner()).take() {
+                    tokio::spawn(async move { built.close().await });
+                }
+                self.retire_endpoint();
+                "dial_restarted"
+            }
+            Some(running) => {
+                *dial = Some(running);
+                "dial_kept"
+            }
+            None if self.conn.is_some() => "connected",
+            None => "redial_now",
+        };
+        if matches!(what, "dial_restarted" | "redial_now") {
+            self.failed_dials = 0;
+            self.dial_after = Instant::now();
+        }
+        self.tunnel.note_session("wake", &format!("away_ms={away_ms} {what}"));
     }
 
     /// Takes a finished dial; `false` ends the link.
@@ -721,6 +795,8 @@ impl Link {
         self.attached = true;
         self.failed_dials = 0;
         self.tunnel.session_score.dial(self.dial_ms);
+        let paths = self.conn.as_ref().map(conn_paths).unwrap_or_default();
+        self.tunnel.note_dial(selected_path_kind(&paths), self.dial_ms);
         if resumed {
             self.tunnel.session_score.resume_ok();
         }
@@ -729,7 +805,6 @@ impl Link {
         self.tunnel.session_score.link_up(self.wall_ms());
         self.tunnel.session_attached();
         self.tunnel.retire_plain();
-        let paths = self.conn.as_ref().map(conn_paths).unwrap_or_default();
         if let Some(url) = relay_of(&paths) {
             *self.tunnel.relay_hint.lock().unwrap_or_else(|p| p.into_inner()) = Some(url);
         }

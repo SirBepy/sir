@@ -93,9 +93,13 @@ object LinkLifecycle {
   private val activityCallbacks = object : Application.ActivityLifecycleCallbacks {
     override fun onActivityStarted(activity: Activity) {
       if (activity !is MainActivity) return
-      val away = stoppedAt?.let { " away_ms=${SystemClock.elapsedRealtime() - it}" } ?: ""
+      val awayMs = stoppedAt?.let { SystemClock.elapsedRealtime() - it }
       stoppedAt = null
-      emit("life", "start$away")
+      emit("life", "start" + (awayMs?.let { " away_ms=$it" } ?: ""))
+      // Back from the background: the tunnel redials now (link_life.rs, iroh_tunnel::wake),
+      // not when the page's first request after visibilitychange finds the link down.
+      // Runs inside MainActivity.onStart, Android's first word of the return.
+      awayMs?.let { emitObject("wake", JSObject().put("away_ms", it)) }
       guarded("power") { emit("power", powerSnapshot(activity.applicationContext)) }
     }
 

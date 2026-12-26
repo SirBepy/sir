@@ -1209,4 +1209,56 @@
         assert!(RETRY_ATTEMPT_TIMEOUT > ATTEMPT_TIMEOUT, "the retry keeps its longer budget for a slow link");
         let worst = ATTEMPT_TIMEOUT + REBIND_TIMEOUT + RETRY_ATTEMPT_TIMEOUT + NETWORK_CHANGE_TIMEOUT + REMOTE_INFO_TIMEOUT;
         assert!(worst <= Duration::from_secs(19), "{worst:?}");
+        // After a slow relay dial the call still ends well inside the page's 35 s read timeout.
+        let slow = SLOW_RELAY_ATTEMPT_TIMEOUT + REBIND_TIMEOUT + RETRY_ATTEMPT_TIMEOUT + NETWORK_CHANGE_TIMEOUT + REMOTE_INFO_TIMEOUT;
+        assert!(slow <= Duration::from_secs(21), "{slow:?}");
+    }
+
+    #[tokio::test]
+    async fn only_a_slow_relay_dial_lengthens_the_next_first_attempt() {
+        let (server, _) = pong_server().await;
+        let (tunnel, _) = tunnel_to(server).await;
+        assert_eq!(tunnel.first_attempt_timeout(), ATTEMPT_TIMEOUT);
+        tunnel.note_dial("relay", 1_600);
+        assert_eq!(tunnel.first_attempt_timeout(), SLOW_RELAY_ATTEMPT_TIMEOUT);
+        tunnel.note_dial("relay", 1_500);
+        assert_eq!(tunnel.first_attempt_timeout(), ATTEMPT_TIMEOUT, "1.5 s itself is not slow");
+        tunnel.note_dial("direct", 4_000);
+        assert_eq!(tunnel.first_attempt_timeout(), ATTEMPT_TIMEOUT, "a slow direct dial says nothing about the relay");
+        tunnel.note_dial("relay", 2_000);
+        tunnel.note_dial("relay", 300);
+        assert_eq!(tunnel.first_attempt_timeout(), ATTEMPT_TIMEOUT, "the last dial decides");
+    }
+
+    #[tokio::test]
+    async fn the_first_attempt_after_a_slow_relay_dial_waits_its_longer_bound() {
+        let (remote, _open) = silent_pc().await;
+        let client = Endpoint::builder(presets::Minimal).bind().await.expect("client bind");
+        let (tunnel, _, _) = private_tunnel(client, remote, minimal_rebuild(), |t| {
+            t.attempt_timeouts = (Duration::from_millis(200), Duration::from_millis(200));
+            t.slow_relay_attempt = Duration::from_millis(1_200);
+        })
+        .await;
+        tunnel.note_dial("relay", 1_600);
+        let started = Instant::now();
+        tunnel.connection().await.expect_err("the PC never answers");
+        assert!(started.elapsed() >= Duration::from_millis(1_400), "{:?}", started.elapsed());
+    }
+
+    /// A PC served over `/0`: the wake dials it before any request does.
+    #[tokio::test]
+    async fn a_wake_dials_a_plain_pc_before_any_request() {
+        let (server, accepted) = pong_server().await;
+        let (tunnel, _) = tunnel_to(server).await;
+        tunnel.assume_plain();
+        tunnel.wake(40_000).await;
+        assert!(tunnel.has_live_plain());
+        // The PC counts its side of the handshake a moment after the phone has its own.
+        for _ in 0..200 {
+            if accepted.load(Ordering::SeqCst) == 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(accepted.load(Ordering::SeqCst), 1);
     }

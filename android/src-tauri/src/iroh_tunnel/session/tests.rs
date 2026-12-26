@@ -1480,3 +1480,103 @@ async fn ws_ring_full_detached_resets_only_that_stream() {
     let line = phone.session_line();
     assert!(line.contains(" resumes_ok=1 resumes_refused=0 "), "{line}");
 }
+
+/// `eventually` with a deadline of its own, for a test whose point is that
+/// something happens sooner than it would without the change.
+async fn within(what: &str, limit: Duration, mut done: impl FnMut() -> bool) {
+    let deadline = tokio::time::Instant::now() + limit;
+    while !done() {
+        assert!(tokio::time::Instant::now() < deadline, "not within {limit:?}: {what}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// The app came back with no link running (it closed while nothing was open):
+/// the session is up before the page asks for anything.
+#[tokio::test]
+async fn a_wake_with_no_link_running_dials_the_session_before_any_request() {
+    let pc = Pc::both().await;
+    let phone = phone(pc.addr.clone(), |_| {}).await;
+    tokio::time::timeout(WAIT, phone.tunnel.wake(42_000)).await.expect("the wake hung");
+    assert_eq!(pc.session_dials(), 1);
+    assert!(phone.tunnel.link_state_json().contains("\"session\":\"attached\""), "{}", phone.tunnel.link_state_json());
+    assert!(phone.journal.snapshot_json(0).contains("away_ms=42000 started"), "{}", phone.journal.snapshot_json(0));
+    assert_eq!(pc.http.accepted.load(Ordering::SeqCst), 0, "a wake opens no stream");
+}
+
+#[tokio::test]
+async fn a_wake_leaves_an_attached_session_alone() {
+    let pc = Pc::both().await;
+    let mut binds = None;
+    let phone = phone(pc.addr.clone(), |t| binds = Some(counted_binds(t))).await;
+    let binds = binds.expect("edited");
+    let mut sock = page(&phone, &request_head("GET", "/api/x", 0)).await;
+    assert!(rest(&mut sock).await.ends_with(b"{\"status\":\"complete\"}"));
+    tokio::time::timeout(WAIT, phone.tunnel.wake(60_000)).await.expect("the wake hung");
+    assert_eq!(pc.session_dials(), 1, "{}", phone.journal.snapshot_json(0));
+    assert_eq!(counts(&binds), (1, 0), "no endpoint was bound again");
+    assert!(phone.journal.snapshot_json(0).contains("away_ms=60000 connected"), "{}", phone.journal.snapshot_json(0));
+}
+
+/// A dial that started while the app was in the background (Android may have cut
+/// its network) would only wait out its timeout: the wake drops it and the next
+/// one starts on a fresh endpoint at once.
+#[tokio::test]
+async fn a_wake_drops_a_dial_left_from_the_background_and_dials_again_at_once() {
+    let (remote, _socket) = silent_pc();
+    let mut binds = None;
+    let phone = phone(remote, |t| {
+        binds = Some(counted_binds(t));
+        t.attempt_timeouts = (Duration::from_secs(10), Duration::from_secs(10));
+    })
+    .await;
+    let binds = binds.expect("edited");
+    let _call = phone.call(json!({"n": 1}));
+    eventually("the dial binds its endpoint", || counts(&binds) == (1, 0)).await;
+    tokio::time::sleep(WAKE_KEEPS_DIAL + Duration::from_millis(200)).await;
+    let waking = phone.tunnel.clone();
+    let _wake = tokio::spawn(async move { waking.wake(30_000).await });
+    within("a fresh dial", Duration::from_secs(3), || counts(&binds) == (2, 0)).await;
+    let json = phone.journal.snapshot_json(0);
+    assert!(json.contains("away_ms=30000 dial_restarted"), "{json}");
+    assert_eq!(dial_fails(&phone), 0, "the dropped dial is not a failed one: {json}");
+}
+
+/// The link redials by itself when a frozen process thaws, a moment before the
+/// wake arrives: that dial is the one to keep.
+#[tokio::test]
+async fn a_wake_keeps_a_dial_started_at_the_return() {
+    let (remote, _socket) = silent_pc();
+    let mut binds = None;
+    let phone = phone(remote, |t| {
+        binds = Some(counted_binds(t));
+        t.attempt_timeouts = (Duration::from_secs(10), Duration::from_secs(10));
+    })
+    .await;
+    let binds = binds.expect("edited");
+    let _call = phone.call(json!({"n": 1}));
+    eventually("the dial binds its endpoint", || counts(&binds) == (1, 0)).await;
+    let waking = phone.tunnel.clone();
+    let _wake = tokio::spawn(async move { waking.wake(30_000).await });
+    eventually("the link hears of the wake", || phone.journal.snapshot_json(0).contains("away_ms=30000 ")).await;
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    assert_eq!(counts(&binds), (1, 0));
+    assert!(phone.journal.snapshot_json(0).contains("away_ms=30000 dial_kept"), "{}", phone.journal.snapshot_json(0));
+}
+
+/// After a relay dial over 1.5 s the next first attempt waits its longer bound
+/// (5 s in the app) instead of failing at the short one and costing a second dial.
+#[tokio::test]
+async fn the_first_session_dial_after_a_slow_relay_dial_waits_its_longer_bound() {
+    let (remote, _socket) = silent_pc();
+    let phone = phone(remote, |t| {
+        t.attempt_timeouts = (Duration::from_millis(300), Duration::from_millis(300));
+        t.slow_relay_attempt = Duration::from_millis(1_500);
+    })
+    .await;
+    phone.tunnel.note_dial("relay", 1_600);
+    let started = Instant::now();
+    let _call = phone.call(json!({"n": 1}));
+    eventually("the first dial fails", || dial_fails(&phone) == 1).await;
+    assert!(started.elapsed() >= Duration::from_millis(1_400), "{:?}", started.elapsed());
+}
