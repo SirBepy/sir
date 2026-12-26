@@ -115,3 +115,4 @@ test("a finger resting on a card darkens it a little and lets go when it lifts",
 // Reviewed 2026-12-26 (visual-review-scenes.ts opens its chats through the harness's openChat instead of a chat head): the feed scene this spec drives is unchanged, run green.
 
 // Reviewed 2026-12-26 (Round R3a: the chat heads are gone, syncChats replaces renderSidebar, Jarvis is the way into a chat): what this spec asserts is unchanged, run after it and passing.
+// Reviewed 2026-12-26 (Jarvis home R5b: project faces on the Jarvis chat's Feed cards, a four-card Feed skeleton, Jarvis's own message box text): passes unchanged.

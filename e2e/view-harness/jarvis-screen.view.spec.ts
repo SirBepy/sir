@@ -205,3 +205,4 @@ test.describe("phone", () => {
     await expect(pane.locator(".jv-open")).toHaveCount(0);
   });
 });
+// Reviewed 2026-12-26 (Jarvis home R5b: project faces on the Jarvis chat's Feed cards, a four-card Feed skeleton, Jarvis's own message box text): passes unchanged.
