@@ -402,8 +402,11 @@ pub(crate) mod test_repo {
                 copy_tree(&s, &d, from, to);
                 continue;
             }
+            // Git records paths only in text files; a binary one (an object, the index)
+            // is copied untouched, since a length-changing swap would corrupt it.
+            let binary = entry.file_name() == "index" || s.components().any(|c| c.as_os_str() == "objects");
             let bytes = std::fs::read(&s).unwrap();
-            if bytes.windows(from.len()).any(|w| w == from) {
+            if !binary && bytes.windows(from.len()).any(|w| w == from) {
                 std::fs::write(&d, replace_all(&bytes, from, to)).unwrap();
             } else {
                 // Keeps the read-only mark git puts on object files.
