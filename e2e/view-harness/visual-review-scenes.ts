@@ -869,6 +869,19 @@ const KIND_STATES: Record<string, SceneState> = Object.fromEntries(Object.entrie
   },
 }]));
 
+/** A chat three days on (topic-model.ts `olderThanCutoff`): what is quiet and older than two days leaves the Feed, unseen or not;
+ *  what needs Joe stays however old. */
+const AGE_DAY = 24 * 60 * MIN;
+const ageHistory = (days: number) => [
+  user("add Trello and check the hook", NOW - days * AGE_DAY - 60_000),
+  ...tool(SEND, { kind: "report", verdict: "Trello is in", tone: "good", text: "Trello works next to Shortcut and Linear.", done: ["Board id per project"] }, NOW - days * AGE_DAY, "ag1"),
+  ...tool(STATUS, { status: "done" }, NOW - days * AGE_DAY + 1000, "ag1s"),
+  ...tool(SEND, { kind: "blocker", verdict: "Stuck on the hook", tone: "bad", text: "A hook blocks every flutter command." }, NOW - days * AGE_DAY + 60_000, "ag2"),
+  ...tool(SEND, { kind: "do_this", verdict: "Add the Trello key", text: "Paste TRELLO_API_KEY in the key modal." }, NOW - days * AGE_DAY + 120_000, "ag3"),
+  ...tool(STATUS, { status: "done" }, NOW - days * AGE_DAY + 121_000, "ag3s"),
+];
+const AGE_HISTORY = ageHistory(3);
+
 const FEED_KINDS_SCENE: Scene = {
   name: "feed-kinds",
   description: "One Feed card per contract kind (10 of 14: four kinds have no source in the page yet), plus a reopened card and a next-day move",
@@ -921,6 +934,34 @@ const FEED_KINDS_SCENE: Scene = {
           seen: { "own:report": yesterday + 300_000, "own:do_this": yesterday + 300_000 },
         });
         return { crop: feedOf(page, viewport) };
+      },
+    },
+    "age-feed": {
+      description: "Three days on: an unseen report from three days ago has left the Feed; a blocker and a do_this as old stay",
+      viewports: ["phone", "desktop"],
+      async run(page, viewport) {
+        await openMain(page, viewport, { history: AGE_HISTORY });
+        return { crop: feedOf(page, viewport) };
+      },
+    },
+    "age-young": {
+      description: "The same chat a day after: all three cards stand, the report too (what the Feed drew at any age before the two-day rule)",
+      viewports: ["phone", "desktop"],
+      async run(page, viewport) {
+        await openMain(page, viewport, { history: ageHistory(1) });
+        return { crop: feedOf(page, viewport) };
+      },
+    },
+    "age-history": {
+      description: "Three days on: the report that aged out of the Feed is a History line (tooltip: Older than 2 days)",
+      viewports: ["phone", "desktop"],
+      async run(page, viewport) {
+        await openMain(page, viewport, { history: AGE_HISTORY });
+        const f = feedOf(page, viewport);
+        await press(viewport, f.locator('.fd-tab[data-tab="history"]'));
+        await f.locator(".fd-hl").first().waitFor();
+        await page.waitForTimeout(400);
+        return { crop: f };
       },
     },
     "day-change-history": {

@@ -17,10 +17,11 @@
 //   pin        pinned cards sort first, in both lists.
 //   seen       Joe opened or tapped the card; it fades unless it still needs him.
 //   day        a seen card with no needs-Joe member moves to History at the next local day change (Joe, 2026-12-16).
+//   age        a card older than two days with nothing of a locked kind on it moves to History, seen or not (Joe, 2026-12-26).
 
 import type { FeedCandidate, FeedKind, FeedMarks, FeedRow, FeedTone, FeedWriter } from "./feed-model";
-import { NO_MARKS, splitFeed } from "./feed-model";
-import { classify, needsJoeKind, reopensClosedCard, type FeedClassSource } from "./feed-contract";
+import { isUnseenCleared, NO_MARKS, splitFeed } from "./feed-model";
+import { classify, LOCKED, needsJoeKind, reopensClosedCard, type FeedClassSource } from "./feed-contract";
 import { allTicked, CLEAR_WORDS, cardSteps, type CardStep } from "./topic-clearing";
 import { topicKindOf, type TopicKind } from "./topic-kind";
 import { legacyTopicKeyOf, legacyTopicKeyOfRowKey, topicKeyOf, type TopicCandidate } from "./topic-keys";
@@ -50,6 +51,9 @@ export interface TopicMarks extends FeedMarks {
   /** When the current local day began (ms). A card Joe saw before it and that needs nothing of him has aged out: it is History's
    *  (`seenDayAgo`). Absent means no day rule, so a reader that has no clock draws the cards as they stand. */
   dayStart?: number;
+  /** Cards whose newest change is before this (ms) and that hold nothing of a locked kind are History's (`olderThanCutoff`,
+   *  `FEED_MAX_AGE_MS`). Absent means no age rule. */
+  oldBefore?: number;
 }
 
 export interface TopicCard {
@@ -190,7 +194,41 @@ function seenDayAgo(key: string, members: readonly FeedRow[], rows: readonly Fee
   return seenAt > 0 && seenAt >= members[0]!.at && seenAt < marks.dayStart;
 }
 
-function historyReason(rows: readonly FeedRow[], gone: TopicGone | null, muted: boolean, ticked: boolean, aged = false): string {
+/** How long a quiet card stands in the Feed unseen: once its newest change is older, it is History's (Joe, 2026-12-26: "lets
+ *  automatically clear feed from 2 days ago, and that way if i still want to see it we can get it from the history"). */
+export const FEED_MAX_AGE_MS = 2 * 86_400_000;
+
+/** Why a card older than `FEED_MAX_AGE_MS` sits in History. */
+export const OLDER_THAN_CUTOFF = "Older than 2 days";
+
+/** A row of a locked kind, or one that holds one. A blocker still standing counts whatever it waits on (a sub or a ticket too:
+ *  phone-counts.ts counts it as waiting, and `applyPlacement` keeps it in the Feed); only a resolved one (`isUnseenCleared`) is
+ *  finished. The sends folded under a row of one turn count too, so a question is never hidden behind a newer note. A stored
+ *  legacy recap card is a `report` row by kind, so it holds one when it was written urgent or any message it replaced is of a
+ *  locked kind (a blocker, a do_this): phone-counts.ts counts an urgent one as waiting on Joe. */
+function holdsLocked(m: FeedRow): boolean {
+  if (LOCKED.has(classify(m))) return true;
+  if (m.kind === "blocker" && !isUnseenCleared(m)) return true;
+  if (m.folded?.some((f) => LOCKED.has(classify(f)) || f.kind === "blocker")) return true;
+  return !!m.sources && (m.tone === "danger" || m.sources.some((s) => LOCKED.has(classify(s))));
+}
+
+/** A card whose newest change is before `marks.oldBefore` leaves the Feed. Only finished and informational cards do: a member of
+ *  a locked kind (feed-contract.ts `LOCKED`: a question, a problem, a draft, an only-you-can-do, an answer, a reminder) keeps the
+ *  card, since what needs Joe is never History-only and an unread answer is cleared only by him (a read one leaves by the day
+ *  rule). A pinned card, a restored one, a live hand-off and a card with no dated member stay too: an undated row says nothing
+ *  about its age. */
+function olderThanCutoff(key: string, members: readonly FeedRow[], rows: readonly FeedRow[], marks: TopicMarks): boolean {
+  if (marks.oldBefore === undefined || members.length === 0) return false;
+  if (members.some((m) => m.live || holdsLocked(m))) return false;
+  if ([key, ...aliasKeys(key, rows)].some((k) => has(marks.pinned, k))) return false;
+  // Joe brought it back from History himself: the age rule must not send it straight back.
+  if (members.some((m) => marks.restored.has(m.key))) return false;
+  const dated = members.map((m) => m.at).filter((at) => Number.isFinite(at) && at > 0);
+  return dated.length > 0 && Math.max(...dated) < marks.oldBefore;
+}
+
+function historyReason(rows: readonly FeedRow[], gone: TopicGone | null, muted: boolean, ticked: boolean, aged = false, old = false): string {
   if (gone) {
     const r = typeof gone.reason === "string" ? gone.reason : "dismissed";
     return r === "answered" || r === "opened" || r === "ticked" ? CLEAR_WORDS[r] : "Dismissed";
@@ -199,6 +237,7 @@ function historyReason(rows: readonly FeedRow[], gone: TopicGone | null, muted: 
   if (ticked) return CLEAR_WORDS.ticked;
   if (muted) return "Muted";
   if (aged) return SEEN_DAY_AGO;
+  if (old) return OLDER_THAN_CUTOFF;
   return rows.find((r) => r.reason)?.reason ?? "Dismissed";
 }
 
@@ -260,9 +299,10 @@ export function buildTopics(cands: readonly TopicCandidate[], marks: TopicMarks 
     }
 
     const aged = seenDayAgo(key, members, rows, marks);
-    if (aged) members = [];
+    const old = !aged && olderThanCutoff(key, members, rows, marks);
+    if (aged || old) members = [];
     if (members.length > 0) feed.push(cardOf(key, members, rows, marks, null, null));
-    else history.push(cardOf(key, [], rows, marks, historyReason(rows, gone, muted && (standing.get(key)?.length ?? 0) > 0, tickedAway, aged), gone));
+    else history.push(cardOf(key, [], rows, marks, historyReason(rows, gone, muted && (standing.get(key)?.length ?? 0) > 0, tickedAway, aged, old), gone));
   }
   feed.sort(byPinThenNewest);
   history.sort(byPinThenNewest);

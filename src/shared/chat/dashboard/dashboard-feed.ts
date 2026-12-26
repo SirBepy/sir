@@ -12,6 +12,7 @@ import { AUQ_SKIPPED_TEXT, extractAuqAnswerText } from "../chat-event-to-message
 import { buildAnswerItems, isLivePending, type AnswerItem } from "./answers-model";
 import type { FeedCandidate, FeedState, FeedWriter } from "./feed-model";
 import { feedStateOf } from "./topic-feed";
+import { FEED_MAX_AGE_MS } from "./topic-model";
 import { CLEAR_WORDS, stepsOfMessage, targetsDone } from "./topic-clearing";
 import { waitTarget, type SubCardItem } from "./subs-model";
 import { rodgeCandidates } from "./rodge-drafts-model";
@@ -356,8 +357,10 @@ export function deriveFeed(ctx: DeriveCtx): FeedState | null {
   // Nothing to draw yet is not "nothing for Joe": while the reads are out the card stands with its skeleton.
   const none = ctx.input.feedLoading ? { live: [], hidden: [], loading: true } : null;
   if (cands.length === 0 && !ctx.input.feed) return none;
-  // The day's start rides the marks so a seen quiet card leaves for History at the day change (topic-model.ts `seenDayAgo`).
-  const marks = { ...(ctx.input.feed ?? NO_MARKS), dayStart: startOfDay(ctx.input.now ?? Date.now()) };
+  // The day's start rides the marks so a seen quiet card leaves for History at the day change (topic-model.ts `seenDayAgo`),
+  // and the age line so a quiet card older than two days leaves too (`olderThanCutoff`). Only the view filters: nothing stored goes.
+  const now = ctx.input.now ?? Date.now();
+  const marks = { ...(ctx.input.feed ?? NO_MARKS), dayStart: startOfDay(now), oldBefore: now - FEED_MAX_AGE_MS };
   const state = feedStateOf(cands, marks);
   return state.live.length === 0 && state.hidden.length === 0 ? none : state;
 }

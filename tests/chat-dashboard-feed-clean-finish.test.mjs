@@ -23,6 +23,8 @@ beforeEach(() => {
   resetTransportForTests();
 });
 
+// The derive's clock sits an hour after the cards: the Feed's two-day age rule (topic-model.ts) is not what these cases are about.
+const NOW = 1796040697134 + 3_600_000;
 const card = (id, over = {}) => ({
   id, ts: 1796040697134, parent_id: "main", kind: "finish", sub_id: `sub-${id}`, sub_name: `job-${id}`, round: 1,
   model: "opus", effort: "high", verdict: "Built, not pushed", tone: "good", text: "Done.",
@@ -35,7 +37,7 @@ function feedWith(cards, marks) {
   const r = new ChatRenderer(container);
   r.handleEvent(userEvent("go"));
   for (const c of cards) r.handleEvent(subCardEvent(c));
-  const zones = deriveDashboard({ messages: r.messages, plans: r.dashPlans, subCards: r.subCardPool, feed: marks });
+  const zones = deriveDashboard({ messages: r.messages, plans: r.dashPlans, subCards: r.subCardPool, feed: marks, now: NOW });
   const zone = [...zones.left, ...zones.right].find((z) => z.id === "feed");
   return zone ? zone.state : null;
 }
@@ -64,7 +66,7 @@ describe("a sub's clean finish in the Feed", () => {
       const r = new ChatRenderer(container);
       r.handleEvent(userEvent("go"));
       r.handleEvent(subCardEvent(card("f2", { not_done: ["The phone check"] })));
-      const zones = deriveDashboard({ messages: r.messages, plans: r.dashPlans, subCards: r.subCardPool, feedKinds });
+      const zones = deriveDashboard({ messages: r.messages, plans: r.dashPlans, subCards: r.subCardPool, feedKinds, now: NOW });
       const zone = [...zones.left, ...zones.right].find((z) => z.id === "feed");
       return zone ? drawnState(zone.state) : { live: [], hidden: [] };
     };
