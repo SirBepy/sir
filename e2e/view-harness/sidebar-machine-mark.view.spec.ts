@@ -1,3 +1,4 @@
+// Reviewed 2026-12-26 (no project badge on a plain chat's head, Joe "We shouldn't have that anywhere"): a mirrored head no longer asks for its machine's project icon, so the two icon asserts became no-badge asserts; the card's "On <label>" and the offline dim still carry the machine.
 // Reviewed 2026-12-11 (the phone's bottom bar is one global navigation bar on the top-level screens only, and the phone has no burger menu): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-08 (a group's chat head has no corner badge): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-08 (a repo group's face is its home repo's icon, the stack icon without one): what this spec asserts is unchanged, run after it and passing.
@@ -83,10 +84,11 @@ test.describe("view-harness / sidebar machine mark", () => {
     await expect(row).not.toHaveClass(/is-machine-offline/);
   });
 
-  test("a mirrored online head asks for its machine's project icon and its card says 'On <label>'", async ({ page }) => {
+  test("a mirrored online head wears no project badge and its card says 'On <label>'", async ({ page }) => {
     await mountSessions(page);
     const row = page.locator('#sessions-list li[data-session-id="s-online"]');
-    expect(await row.innerHTML()).toContain('data-proj-face-machine="m1"');
+    // No small icon rides a plain chat's head (2026-12-26): its machine is the card's words.
+    expect(await row.innerHTML()).not.toContain("chat-head-badge");
     await expect(row).not.toHaveClass(/is-machine-offline/);
     const card = await hoverCardOf(page, "s-online");
     await expect(card).toContainText("On Mac Mini");
@@ -129,12 +131,12 @@ test.describe("view-harness / sidebar machine mark", () => {
 
   // Phone (isRemote() true): the same heads, never a text label. The own-daemon glyph
   // the old phone rows carried has no head equivalent.
-  test("phone: mirrored heads ask for their machine's project icon, the offline one dims, and no head has a text label", async ({ page }) => {
+  test("phone: mirrored heads wear no project badge, the offline one dims, and no head has a text label", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 780 });
     await mountSessionsPhone(page);
 
     const head = (id: string) => page.locator(`#sessions-list li[data-session-id="${id}"]`);
-    expect(await head("s-online").innerHTML()).toContain('data-proj-face-machine="m1"');
+    expect(await head("s-online").innerHTML()).not.toContain("chat-head-badge");
     expect(await head("s-local").innerHTML()).not.toContain("data-proj-face-machine");
     await expect(head("s-offline")).toHaveClass(/is-machine-offline/);
     await expect(page.locator("#sessions-list .session-machine-label")).toHaveCount(0);

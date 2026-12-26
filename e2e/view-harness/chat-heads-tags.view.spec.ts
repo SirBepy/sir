@@ -112,12 +112,12 @@ async function daemonSeen(page: Page, marks: Record<string, number>): Promise<vo
   }, marks);
 }
 
-/** Every head's box plus its bottom corner (the project badge: a head draws no model glyph now). */
+/** Every head's box and its face. */
 const boxes = (page: Page) => page.evaluate(() => {
   const r = (el: Element | null) => { const b = el?.getBoundingClientRect(); return b ? [Math.round(b.x * 10), Math.round(b.y * 10), Math.round(b.width * 10), Math.round(b.height * 10)] : null; };
   return [...document.querySelectorAll("#sessions-list > li")].map((li) => ({
     id: (li as HTMLElement).dataset.rowKey,
-    li: r(li), face: r(li.querySelector(".chat-head-face")), badge: r(li.querySelector(".chat-head-badge")),
+    li: r(li), face: r(li.querySelector(".chat-head-face")),
   }));
 });
 
@@ -180,13 +180,13 @@ test.describe("view-harness / chat heads badge: unread answers", () => {
     await expect(tagOf(page, "a")).toHaveCount(0);
   });
 
-  test("no head and the bottom corner moves when the number comes, changes or goes", async ({ page }) => {
+  test("no head and no face moves when the number comes, changes or goes", async ({ page }) => {
     await mount(page, { answers: 1, drafts: [draft("a")] });
     await leaveBehind(page, "a", "b");
     await expect(tagOf(page, "a").locator(".ht-n")).toHaveText("1");
     await page.waitForTimeout(900);
     const withNumber = await boxes(page);
-    const key = (rows: Awaited<ReturnType<typeof boxes>>) => rows.map((b) => [b.id, b.li, b.face, b.badge]);
+    const key = (rows: Awaited<ReturnType<typeof boxes>>) => rows.map((b) => [b.id, b.li, b.face]);
     await daemonSeen(page, { a: (AT + 10_000) * 1000 });
     await expect(tagOf(page, "a").locator(".ht-n")).toHaveCount(0, { timeout: 10_000 });
     await expect(tagOf(page, "a").locator(".ht-draft")).toHaveCount(1);

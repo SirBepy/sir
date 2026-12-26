@@ -71,23 +71,21 @@ test.describe("view-harness / sidebar status ring", () => {
     await expect(page.locator("#sessions-list .avatar-status-dot")).toHaveCount(0);
   });
 
-  test("the head's layout is the 44px circle and its corner badge sits above the project badge", async ({ page }) => {
+  test("the head's layout is the 44px circle and its corner number sits over the face", async ({ page }) => {
     await mountSessions(page);
     const geometry = await row(page, "s-q").evaluate((li) => {
       const art = li.querySelector(".chat-head-face")!.getBoundingClientRect();
       const n = li.querySelector(".chat-head-tag .ht-n")!;
-      const badge = li.querySelector(".chat-head-badge");
       return {
         artW: art.width,
         nZ: Number(getComputedStyle(li.querySelector(".chat-head-tag")!).zIndex),
-        badgeZ: badge ? Number(getComputedStyle(badge).zIndex) : 0,
         nPos: getComputedStyle(n.parentElement!).position,
         rowH: li.getBoundingClientRect().height,
       };
     });
     expect(geometry.artW).toBeCloseTo(44, 0);
     expect(geometry.nPos).toBe("absolute");
-    expect(geometry.nZ).toBeGreaterThanOrEqual(geometry.badgeZ);
+    expect(geometry.nZ).toBeGreaterThan(0);
     expect(geometry.rowH).toBeCloseTo(44, 0);
   });
 

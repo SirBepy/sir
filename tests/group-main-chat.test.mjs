@@ -122,7 +122,8 @@ describe("the sidemenu head", () => {
     expect(api).not.toContain("is-group");
     const plain = headOf(all, "plain");
     expect(plain).not.toContain("is-group");
-    expect(plain).toContain("chat-head-badge");
+    // No head wears a project badge on its corner (Joe, 2026-12-26), a plain chat's included.
+    expect(plain).not.toContain("chat-head-badge");
   });
 
   it("draws no per-repo head or bracket for the group's other repos", () => {

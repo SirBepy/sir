@@ -1,3 +1,4 @@
+// Reviewed 2026-12-26 (no small icon on an avatar corner: the header, head and sub-row badges are gone, and an unnamed chat's header is its project alone): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-25 (Settings redesign S2: every account wears the icon and colour stored on it): the mocks store what the daemon stamps on a new account of each kind (harness.rs, api_credit.rs), since a stored look now wins over the provider table; what this spec asserts is unchanged.
 // asserts: src/shared/chat/caret-popup/providers/slash.ts, src/shared/chat/provider-commands.ts, src/views/sessions/statusbar-chips.ts, src/views/sessions/session-header.ts, src/shared/service-mark.ts, src/shared/account-chip.ts, src/shared/provider-meta.ts, src/shared/change-account-modal.ts
 import { test, expect, type Page } from "@playwright/test";

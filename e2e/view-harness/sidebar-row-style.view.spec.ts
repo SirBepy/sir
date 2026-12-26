@@ -1,3 +1,4 @@
+// Reviewed 2026-12-26 (no small icon rides a head's corner: the project badge is gone, Joe "We shouldn't have that anywhere"): the corner test now asserts the face carries only its picture, centred.
 // Reviewed 2026-12-11 (the phone's bottom bar is one global navigation bar on the top-level screens only, and the phone has no burger menu): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-08 (a group's chat head has no corner badge): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-08 (a repo group's face is its home repo's icon, the stack icon without one): what this spec asserts is unchanged, run after it and passing.
@@ -76,7 +77,7 @@ test.describe("view-harness / chat row style", () => {
     await expect(page.locator(".cc-row-card")).toContainText("Sonnet");
   });
 
-  test("the face is a circle with no ring over it, and the project badge sits in the bottom-left corner", async ({ page }) => {
+  test("the face is a circle with no ring over it and only its picture, centred: no project badge on a corner", async ({ page }) => {
     await mountSessions(page);
     const row = page.locator("#sessions-list li[data-session-id]").first();
 
@@ -92,7 +93,11 @@ test.describe("view-harness / chat row style", () => {
         w: Math.round(face.width), h: Math.round(face.height),
         pictureRadius: getComputedStyle(picture).borderRadius,
         rings: li.querySelectorAll(".avatar-ring").length,
-        faceMid: mid(".chat-head-face"), badge: mid(".chat-head-badge"),
+        faceMid: mid(".chat-head-face"), pictureMid: mid(".chat-head-portrait"),
+        // Anything in the face but the picture and the top corner marks (number, pause) is a corner badge.
+        extras: [...li.querySelector(".chat-head-face")!.children]
+          .filter((el) => !el.matches(".chat-head-portrait, .chat-head-tag, .chat-head-paused"))
+          .map((el) => el.className),
       };
     });
 
@@ -101,9 +106,9 @@ test.describe("view-harness / chat row style", () => {
     expect(box.pictureRadius).toBe("50%");
     // A head draws no status ring over its face.
     expect(box.rings).toBe(0);
-    // The badge sits on the bottom edge, left of the face's centre.
-    expect(box.badge.y).toBeGreaterThan(box.faceMid.y);
-    expect(box.badge.x).toBeLessThan(box.faceMid.x);
+    // One picture, centred, with nothing stuck on a bottom corner.
+    expect(box.extras).toEqual([]);
+    expect(box.pictureMid).toEqual(box.faceMid);
   });
 
   test("a head has no status dot and no left-edge stripe", async ({ page }) => {

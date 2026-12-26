@@ -29,7 +29,6 @@ import { mainChatInfo, showsSubs } from "./main-chat";
 import type { MainChatInfo } from "./main-chat";
 import { chatKindGlyphHtml } from "./chat-kind-glyph";
 import { chainRowKey, recordChainLinks, supersededPredecessors } from "./successor-follow";
-import { projBadgeHtml } from "./sidebar-row-visuals";
 import { renderGroupFace } from "../../shared/projects";
 import { groupOfMainChat, mainChatTitle, movingTo } from "./project-main-chats";
 import { viewedAtOf } from "./chat-seen";
@@ -192,8 +191,7 @@ function countHtml(n: number): string {
 }
 
 /** The mark of a put-away chat (and of a pinned sub the pause froze): a pause glyph in the head's
- *  top-left corner, the one corner no other mark uses (project badge bottom-left,
- *  the number and pencil top-right). Absolutely placed and pointer-transparent, like
+ *  top-left corner, apart from the number and pencil top-right. Absolutely placed and pointer-transparent, like
  *  every corner mark, so it never moves a head. The words ("Put away, 3 subs paused") are on the
  *  hover card; the label here is for a screen reader. */
 export function pausedHtml(): string {
@@ -236,7 +234,6 @@ interface HeadShell {
   tag?: HeadMark | null;
   /** The pause mark of a put-away chat (see `pausedHtml`). */
   paused?: string;
-  badge: string;
   extraAttrs?: string;
   label: string;
 }
@@ -247,7 +244,7 @@ function renderHead(h: HeadShell, kbd: string, highlighted: boolean, fan?: FanHe
   const fanAttrs = fan ? ` data-heads-fan="1" aria-expanded="${fan.open}"${fan.home >= 0 ? ` data-heads-home="${fan.home}"` : ""}` : "";
   const label = fan ? `${h.label}, ${fan.open ? "hide" : "show"} other chats` : h.label;
   const classes = [...h.classes, highlighted ? "is-highlight" : ""].filter(Boolean).join(" ");
-  return `<li class="chat-head ${classes}" data-${h.idAttr}="${escapeHtml(h.id)}" data-row-key="${escapeHtml(h.rowKey)}" data-st="${h.st}"${kbd}${h.extraAttrs ?? ""}${fanAttrs} aria-label="${escapeHtml(label)}"><span class="chat-head-face">${h.face}${h.badge}${tagHtml(tag)}${h.paused ?? ""}</span></li>`;
+  return `<li class="chat-head ${classes}" data-${h.idAttr}="${escapeHtml(h.id)}" data-row-key="${escapeHtml(h.rowKey)}" data-st="${h.st}"${kbd}${h.extraAttrs ?? ""}${fanAttrs} aria-label="${escapeHtml(label)}"><span class="chat-head-face">${h.face}${tagHtml(tag)}${h.paused ?? ""}</span></li>`;
 }
 
 interface HeadStatusCtx {
@@ -324,8 +321,6 @@ function liveHead(
     ],
     st: dotClass,
     face,
-    // A main chat's face is the project itself and a pinned sub is a worker: neither carries the project badge.
-    badge: kind === "chat" ? projBadgeHtml(cwd, "chat-head-badge", s.machine?.id) : "",
     tag: mark,
     paused: paused ? pausedHtml() : "",
     extraAttrs: ` data-head-kind="${kind}"${group ? ` data-group="${escapeHtml(group.name)}"` : ""} data-facts="${escapeHtml(facts(s, scheduled))}"${paused ? ` data-put-away="1"` : ""}`,
@@ -365,14 +360,16 @@ function voiceHead(): HeadEntry | null {
   };
 }
 
+/** A draft's head draws only the draft bubble and has no hover card, so its project is
+ *  named by the tooltip. */
 function draftHead(
   idAttr: "placeholder-id",
   placeholderId: string,
-  projectPath: string,
   projectLabel: string,
   classes: string[],
   extraAttrs: string,
 ): HeadDraft {
+  const label = `Draft, ${projectLabel}`;
   const shell: HeadShell = {
     idAttr,
     id: placeholderId,
@@ -380,9 +377,8 @@ function draftHead(
     classes: [...classes, "is-draft"],
     st: "st-your-turn",
     face: DRAFT_FACE,
-    badge: projBadgeHtml(projectPath, "chat-head-badge"),
-    extraAttrs: ` data-head-kind="draft"${extraAttrs}`,
-    label: `Draft, ${projectLabel}`,
+    extraAttrs: ` data-head-kind="draft" title="${escapeHtml(label)}"${extraAttrs}`,
+    label,
   };
   // A draft is the newest chat: a late key puts it at the far end next to the + head.
   return { id: shell.rowKey, startedAt: DRAFT_STARTED_AT, openId: placeholderId, waiting: 0, html: (kbd, hl, fan) => renderHead(shell, kbd, hl, fan) };
@@ -390,14 +386,14 @@ function draftHead(
 
 function pendingHead(p: PendingNewSession, isActive: boolean): HeadDraft {
   return draftHead(
-    "placeholder-id", p.placeholderId, p.projectPath, p.projectName || "New session",
+    "placeholder-id", p.placeholderId, p.projectName || "New session",
     [isActive ? "active" : "", "pending", p.firstMessageSent ? "" : "draft"], ` data-pending="1"`,
   );
 }
 
 function parkedHead(d: ParkedDraft): HeadDraft {
   return draftHead(
-    "placeholder-id", d.placeholderId, d.projectPath, d.projectName || "New session",
+    "placeholder-id", d.placeholderId, d.projectName || "New session",
     ["parked-draft"], "",
   );
 }
@@ -618,10 +614,10 @@ function stableHtml(el: Element): string {
   return el.outerHTML.replace(/ style="animation-delay:-\d+ms"/g, "");
 }
 
-/** Parts a hydrator fills in after the render (the project icon, as the picture or the
- *  badge): an unchanged one is never touched and a changed one is replaced whole, because
+/** Parts a hydrator fills in after the render (the project icon as the picture): an
+ *  unchanged one is never touched and a changed one is replaced whole, because
  *  a morph would strip what the hydrator added. */
-const HYDRATED_PARTS = new Set(["SPAN.chat-head-portrait", "SPAN.chat-head-badge"]);
+const HYDRATED_PARTS = new Set(["SPAN.chat-head-portrait"]);
 
 /** How long a count that left stays to fade out; matches chat-heads.css. */
 const COUNT_LEAVE_MS = 200;

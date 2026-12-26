@@ -1,3 +1,4 @@
+// Reviewed 2026-12-26 (no corner glyph on a sub's avatar): the queued row's clock assert became its status line.
 // Reviewed 2026-12-11 (the phone's bottom bar is one global navigation bar on the top-level screens only, and the phone has no burger menu): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-08 (one account tag on a group main chat, no GROUP word pill): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-08 (a group's chat head has no corner badge): what this spec asserts is unchanged, run after it and passing.
@@ -240,11 +241,11 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
       await expect(listRow(page, "sub-footer").locator("[data-popout]")).toHaveCount(1);
       const order = await page.locator(".sub-list-popover .sub-row").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.subId));
       expect(order).toEqual(["sub-footer", "sub-queued", "sub-header"]);
-      // A queued sub is not progressing: a dim ring with a clock, never the working yellow, glow or arc.
+      // A queued sub is not progressing: a dim ring, never the working yellow, glow or arc, and no corner glyph.
       const dot = listRow(page, "sub-queued").locator(".sub-dot .avatar-ring circle");
       await expect(dot.first()).toHaveAttribute("data-tone", "dim");
       await expect(dot.first()).not.toHaveClass(/is-glow/);
-      await expect(listRow(page, "sub-queued").locator(".sub-glyph i.ph-clock")).toBeVisible();
+      await expect(listRow(page, "sub-queued").locator(".sub-dot > :not(.chat-kind-glyph, svg.avatar-ring)")).toHaveCount(0);
       await capture(page, `sub-list-queued-${label}`);
       // Reading it in place says it is waiting.
       await listRow(page, "sub-queued").click();

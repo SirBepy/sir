@@ -1,3 +1,4 @@
+// Reviewed 2026-12-26 (no small icon on an avatar corner: the header, head and sub-row badges are gone, and an unnamed chat's header is its project alone): what this spec asserts is unchanged, run after it and passing.
 // Reworked 2026-12-20 (an entry splits by its own data: cards with a picture are preview tiles on top, cards without one are a quiet list of rows below, no empty tile, labels only when both sections exist): the tile case is replaced and the split cases are new, desktop and phone.
 // Reviewed 2026-12-20 (0.2.176 What's new entry, two cards): what this spec asserts is unchanged, and it passes.
 // Reworked 2026-12-15 (the version picker is a cc-select, the app's own dropdown, not a native select: this spec opens its list and clicks a row, and Escape closes only the list).

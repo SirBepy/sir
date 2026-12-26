@@ -1,7 +1,6 @@
 import { escapeHtml } from "../../shared/escape-html";
 import { typeSwap } from "../../shared/title-typewriter";
 import { chatModelLabel } from "../../shared/model-name";
-import { projBadgeHtml } from "./sidebar-row-visuals";
 import { hydrateProjectTechIcons, renderGroupFace } from "../../shared/projects";
 import { isProjectMainChat } from "./chat-heads-model";
 import { groupOfMainChat, movingTo, onProjectMainChatsChange } from "./project-main-chats";
@@ -10,7 +9,7 @@ import { getCachedAccount, listCachedAccounts, setCachedAccounts } from "../../s
 import { headerAccountChipHtml } from "./header-account-chip";
 import { isCodexAccount, isHarnessAccount } from "../../shared/account-chip";
 import { chatKindGlyphHtml } from "./chat-kind-glyph";
-import { sessionSubtitle } from "./sessions-helpers";
+import { hasChatName, projectName, sessionSubtitle } from "./sessions-helpers";
 import type { Instance } from "../../types/ipc.generated";
 
 // Phone effort label: 3-4 letters because the header row has no room for the word.
@@ -53,6 +52,17 @@ function placeKey(sess: Instance | undefined): string {
   return sess && isProjectMainChat(sess, state.sessions) ? `main:${movingTo(sess)?.folder ?? ""}` : "";
 }
 
+/** A chat Claude has not named yet is titled by its project, with no project line beside it:
+ *  the "New chat" it would read otherwise says nothing (Joe, 2026-12-26). Once it is named, the
+ *  title is the chat's name and the project line is back. `headerEl` is any pane header. */
+export function syncHeaderName(headerEl: HTMLElement, sess: Instance, animate = true): void {
+  const titleEl = headerEl.querySelector<HTMLElement>(".title");
+  if (!titleEl) return;
+  const named = hasChatName(sess);
+  headerEl.classList.toggle("is-unnamed", !named);
+  typeSwap(titleEl, named ? sessionSubtitle(sess) : projectName(sess), animate ? {} : { animate: false });
+}
+
 export class SessionHeader {
   readonly el: HTMLElement;
 
@@ -82,9 +92,10 @@ export class SessionHeader {
    *  only hands it which one and where to anchor. */
   onConfigClick: ((which: "model" | "effort", anchor: HTMLElement) => void) | null = null;
 
-  constructor(opts: { title: string; meta: string }) {
+  /** `unnamed` is a header whose title already is the project (a draft): the project line stays hidden. */
+  constructor(opts: { title: string; meta: string; unnamed?: boolean }) {
     const el = document.createElement("header");
-    el.className = "session-header";
+    el.className = opts.unnamed ? "session-header is-unnamed" : "session-header";
     // The two slots stay empty on desktop; mobile-header-merge.ts relocates the
     // live back / overflow buttons into them so the phone shows one band rather
     // than a near-empty .view-header stacked above this one.
@@ -242,17 +253,13 @@ export class SessionHeader {
     }
   }
 
-  /** The round slot left of the title: the chat type icon inside the status ring, with the
-   *  project badge on its corner. A header with no chat yet (a draft) draws a plain bubble. */
-  setAvatar(status: string, cwd?: string | null, machineId?: string | null): void {
+  /** The round slot left of the title: the chat type icon alone, centred inside the status ring.
+   *  No mark rides its corner; the project is the header's own text. A header with no chat yet
+   *  (a draft) draws a plain bubble. */
+  setAvatar(status: string): void {
     const sess = this._sessionId ? state.sessions.find((s) => s.session_id === this._sessionId) : undefined;
     const name = sess ? sessionSubtitle(sess) : this._sessionId ? this._titleEl.textContent ?? "" : "";
-    this._wrap.innerHTML = [
-      `<div class="session-header-avatar ${escapeHtml(status)}">${chatKindGlyphHtml(this._sessionId, name, !!sess?.subchat_of)}</div>`,
-      projBadgeHtml(cwd ?? null, "session-header-proj-badge", machineId),
-    ].join("");
-    // Same as showAsProjectMain: a rebind after the pane's hydrate pass leaves the badge a bare folder.
-    void hydrateProjectTechIcons(this._wrap);
+    this._wrap.innerHTML = `<div class="session-header-avatar ${escapeHtml(status)}">${chatKindGlyphHtml(this._sessionId, name, !!sess?.subchat_of)}</div>`;
   }
 
   /** A project's main chat is the project itself: the chat heads draw it as the project's face,
@@ -343,7 +350,7 @@ export class SessionHeader {
       this.followGroup(opts.sessionId, opts.cwd ?? null, opts.machineId ?? null);
       return;
     }
-    if (opts.status !== undefined) this.setAvatar(opts.status, opts.cwd, opts.machineId);
+    if (opts.status !== undefined) this.setAvatar(opts.status);
   }
 
   /** The open chat became or stopped being a main chat, or its wait to move into another folder

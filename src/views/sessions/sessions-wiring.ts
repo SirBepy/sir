@@ -2,12 +2,12 @@ import { selectSession, updateHeaderAvatarStatus } from "./active-session";
 import { carrySessionSettings, changeAccountForSession, refreshFrozenLimitStrip } from "./active-session-account";
 import { state, setActiveSession, loadLastSelectedSession } from "./state";
 import { updateThinkingBar } from "./session-thinking-bar";
-import { sessionSubtitle, paneEmptyStateHtml, isSubchat } from "./sessions-helpers";
+import { paneEmptyStateHtml, isSubchat } from "./sessions-helpers";
+import { syncHeaderName } from "./session-header";
 import { renderSidebar, refreshSessions, forceRefreshScheduledCounts } from "./sidebar";
 import { loadSessionCharacters } from "./session-characters";
 import { resetCharacterCaches } from "../../shared/characters";
 import { api } from "../../shared/api";
-import { typeSwap } from "../../shared/title-typewriter";
 import { rateLimitBanner, isBlocked } from "../../shared/chat/rate-limit-banner";
 import { mountUsageDials } from "./usage-dials";
 import { sessionEvents } from "../../shared/chat/event-store";
@@ -298,8 +298,8 @@ export async function wireInstancesChangedListener(
         await selectSession(sess.session_id, pane);
         if (state.mountId !== myMount) return;
       } else if (sess) {
-        const titleEl = pane.querySelector<HTMLElement>(".session-header .title");
-        if (titleEl) typeSwap(titleEl, sessionSubtitle(sess));
+        const headerEl = pane.querySelector<HTMLElement>(".session-header");
+        if (headerEl) syncHeaderName(headerEl, sess);
         updateHeaderAvatarStatus(pane, sess);
         pane.classList.toggle("is-rate-limited", isBlocked(sess));
         refreshFrozenLimitStrip(pane, sess.session_id, selectSession);

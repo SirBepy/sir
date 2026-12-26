@@ -9,7 +9,7 @@ import type { SubCardKind, SubHover } from "../../shared/chat/dashboard/subs-mod
 
 /** Red asks for Joe, yellow is working, green is finished or closing. The four
  *  states that are NOT progressing (queued, paused, usage limit, stopped without
- *  finishing) draw a dim ring and a corner glyph instead of yellow, so a ring
+ *  finishing) draw a dim ring instead of yellow, so a ring
  *  that looks alive always means a running turn. */
 export type SubKind = SubCardKind;
 

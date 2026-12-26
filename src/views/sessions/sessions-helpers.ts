@@ -34,6 +34,11 @@ export function sessionSubtitle(i: Instance): string {
   return titleOverride(i) ?? (i.name || NO_NAME_TITLE);
 }
 
+/** False while a chat still waits for Claude to name it: `sessionSubtitle` then falls back to "New chat". */
+export function hasChatName(i: Instance): boolean {
+  return titleOverride(i) !== null || !!i.name;
+}
+
 /**
  * The pane's empty-state markup (nothing selected). Doubles as the daemon
  * boot indicator: while the daemon is not connected the CENTER of the screen

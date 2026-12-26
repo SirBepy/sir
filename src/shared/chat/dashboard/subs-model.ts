@@ -9,10 +9,10 @@ export const FINISHED_KEEP_MS = 60 * 60 * 1000;
  *  process yet), waiting (it said what it waits for and ended its turn), paused, at
  *  its usage limit and stopped-without-finishing are the five ways a sub is NOT
  *  making progress (docs/chat-dashboard-design.md, "Seeing what subs are doing");
- *  each draws a dim ring and a corner glyph. */
+ *  each draws a dim ring, and its row's status line says which. */
 export type SubCardKind = "asking" | "working" | "queued" | "waiting" | "paused" | "limited" | "stopped" | "finished";
 
-/** The kinds that are not progressing and not asking: the dim ring plus glyph. */
+/** The kinds that are not progressing and not asking: the dim ring. */
 export const IDLE_KINDS: ReadonlySet<SubCardKind> = new Set<SubCardKind>(["queued", "waiting", "paused", "limited", "stopped"]);
 
 /** What the avatar's hover card says about a sub. Plain data so the card is a

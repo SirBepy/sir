@@ -1,3 +1,4 @@
+// Reviewed 2026-12-26 (no small icon on an avatar corner: the header, head and sub-row badges are gone, and an unnamed chat's header is its project alone): what this spec asserts is unchanged, run after it and passing.
 // asserts: src/shared/chat/caret-popup/providers/slash.ts, src/shared/chat/caret-popup/popup.css, src/shared/chat/provider-commands.ts, src/views/sessions/statusbar-chips.ts, src/views/sessions/session-statusbar.css, src/views/sessions/session-header.ts, src/views/sessions/session-header.css, src/shared/service-mark.ts
 import { test, expect, type Page } from "@playwright/test";
 import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled } from "./harness";

@@ -25,7 +25,7 @@ import { isAutoAccept, replayPendingPrompt, rehydrateAndReplay, pendingPromptSes
 import { snapshotActiveCardDraftIn } from "./permission-modal/question-state";
 import { savePendingPromptDraft } from "./permission-modal/gating";
 import { expandActiveCard, hasActiveCardForSession } from "./permission-modal/question-state";
-import { SessionHeader, projectDashboardOpener } from "./session-header";
+import { SessionHeader, projectDashboardOpener, syncHeaderName } from "./session-header";
 import { paintKindGlyph } from "./chat-kind-glyph";
 import { decorateSubchatHeader, type SubchatNav } from "./subchat-view";
 import { closeCodeMode } from "./code-mode/code-mode";
@@ -252,6 +252,7 @@ export async function selectSession(sessionId: string, pane: HTMLElement): Promi
   }
 
   const header = new SessionHeader({ title: sessionSubtitle(sess), meta: projectName(sess) });
+  syncHeaderName(header.el, sess, false);
   // syncSubchatChrome compares it, so a chat put away or reopened under the pane builds the pane again.
   header.el.dataset.putAway = putAway ? "1" : "";
   header.onProjectClick = projectDashboardOpener(sess);

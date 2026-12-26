@@ -25,22 +25,6 @@ export interface SubListHandlers {
   popOut(subId: string): void;
 }
 
-/** The corner glyph of a sub that is not progressing: the state in one small icon,
- *  on the corner opposite the model battery so it never reads as effort or as an
- *  ask. Working, asking and finished subs have none (their ring says it). */
-const SUB_GLYPH: Partial<Record<SubStatus["kind"], { icon: string; label: string }>> = {
-  queued: { icon: "ph-clock", label: "Queued" },
-  waiting: { icon: "ph-hourglass", label: "Waiting" },
-  paused: { icon: "ph-pause", label: "Paused" },
-  limited: { icon: "ph-hourglass-medium", label: "Usage limit" },
-  stopped: { icon: "ph-moon", label: "Stopped without finishing" },
-};
-
-export function subGlyphHtml(kind: SubStatus["kind"]): string {
-  const g = SUB_GLYPH[kind];
-  return g ? `<span class="sub-glyph" data-glyph="${kind}" aria-hidden="true"><i class="ph ${g.icon}"></i></span>` : "";
-}
-
 /** Red asks for Joe, a plan draws its arc, a plan-less worker breathes, a finished
  *  sub is a solid green ring: the sidebar ring's own vocabulary. A sub that is not
  *  progressing (queued, paused, usage limit, stopped) is a dim full ring, never
@@ -58,7 +42,7 @@ export function subRingSpec(sub: SubStatus, inst: Instance | undefined): RingSpe
 function rowHtml(sub: SubStatus, inst: Instance | undefined, canPopOut: boolean): string {
   const name = escapeHtml(sub.name);
   return `<div class="sub-row" role="button" tabindex="0" data-sub-id="${escapeHtml(sub.id)}"${chatMenuAttr(sub.id)} data-kind="${sub.kind}" title="Read ${name}">
-    <span class="sub-dot">${chatKindGlyphHtml(sub.id, sub.name, true)}${ringHtml(subRingSpec(sub, inst))}${subGlyphHtml(sub.kind)}</span>
+    <span class="sub-dot">${chatKindGlyphHtml(sub.id, sub.name, true)}${ringHtml(subRingSpec(sub, inst))}</span>
     <span class="sub-text"><span class="sub-name">${name}</span><span class="sub-meta"><span class="sub-status">${escapeHtml(sub.progress)}</span>${sub.tier ? `<span class="sub-tier">${escapeHtml(sub.tier)}</span>` : ""}${subMachineChipHtml(sub.machine)}</span></span>
     ${sub.kind === "queued" || !canPopOut ? "" : `<button type="button" class="sub-move" data-popout title="Open in new window" aria-label="Open ${name} in a new window"><i class="ph ph-arrow-square-out"></i></button>`}
   </div>`;

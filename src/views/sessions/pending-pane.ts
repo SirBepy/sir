@@ -1,9 +1,9 @@
 import { state } from "./state";
-import { sessionSubtitle, projectName } from "./sessions-helpers";
+import { projectName } from "./sessions-helpers";
 import { hydrateProjectTechIcons } from "../../shared/projects";
 import type { SessionConfig } from "../../shared/effort-presets";
 import { isAutoAccept } from "./permission-modal";
-import { SessionHeader, projectDashboardOpener } from "./session-header";
+import { SessionHeader, projectDashboardOpener, syncHeaderName } from "./session-header";
 import { wireRenderer } from "./active-session-mount";
 import { retainChat } from "./chat-pane-cache";
 import { mountPendingChrome, mountPendingStatusbar, attachPendingRenderer, changePendingAccount } from "./pending-pane-mount";
@@ -83,8 +83,8 @@ function rebindPaneHeader(pane: HTMLElement, sessionId: string): void {
   const h = _pendingHeader;
   if (!h) return;
   if (sess) {
-    h.setTitle(sessionSubtitle(sess));
     h.setMeta(projectName(sess));
+    syncHeaderName(h.el, sess, false);
     h.onProjectClick = projectDashboardOpener(sess);
     h.playTextSwap();
   }

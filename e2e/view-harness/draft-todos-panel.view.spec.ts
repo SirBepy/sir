@@ -1,3 +1,4 @@
+// Reviewed 2026-12-26 (no small icon on an avatar corner: the header, head and sub-row badges are gone, and an unnamed chat's header is its project alone): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-17 (the split hides the chat's floating parts while a panel covers it and a Preview with no pictures is not selectable): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-11 (a group main chat's Your Todos cards carry the Drafts panel's repo chip; repoChipHtml takes any row): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-04 (character portraits, initials and the model battery gave way to the chat type icon, and the sub count line left the hover card): nothing this spec asserts changed, and it passes.

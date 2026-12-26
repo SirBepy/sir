@@ -1,3 +1,4 @@
+// Reviewed 2026-12-26 (no small icon rides a sub's avatar corner, Joe "We shouldn't have that anywhere"): the idle-state tests now assert no corner glyph and the state in the row's status line.
 // Reviewed 2026-12-15 (pc-1946, a line parked by gaming mode shows the pause mark where its age was): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-06 (the phone chat's controls: one bottom sheet, no FAB, the chat heads' buttons in a bottom bar, the desktop model chip in the statusline): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-05 (pc-1929, plain-chat look and the Detailed / Normal view): run in the full view-harness after the change and passes.
@@ -122,25 +123,21 @@ async function hoverCard(page: Page, id: string): Promise<void> {
 }
 
 test.describe("honest sub states", () => {
-  test("the four idle states draw a dim ring and a top-left corner glyph, and no model battery; working, asking and finished draw none", async ({ page }) => {
+  test("the four idle states draw a dim ring with nothing on its corner, and the row's status line names the state", async ({ page }) => {
     const pop = await openSubList(page, ALL);
     const dot = (id: string) => pop.locator(`.sub-row[data-sub-id="${id}"] .sub-dot`);
     const expected: Record<string, string> = { q: "queued", p: "paused", g: "paused", l: "limited", s: "stopped" };
-    const glyph: Record<string, string> = { queued: "ph-clock", paused: "ph-pause", limited: "ph-hourglass-medium", stopped: "ph-moon" };
+    const said: Record<string, RegExp> = { q: /\S/, p: /paused/, g: /paused/, l: /usage limit/, s: /stopped without finishing/ };
     for (const [id, kind] of Object.entries(expected)) {
       const sub = dot(id);
       await expect(pop.locator(`.sub-row[data-sub-id="${id}"]`)).toHaveAttribute("data-kind", kind);
       await expect(sub.locator('circle[data-tone="dim"]').first()).toBeVisible();
       await expect(sub.locator('circle[data-tone="working"]')).toHaveCount(0);
-      await expect(sub.locator(`.sub-glyph[data-glyph="${kind}"] i.${glyph[kind]!}`)).toBeVisible();
-      // Top-left corner, and no battery in the bottom-right: the glyph never reads as effort or as asking.
-      const a = (await sub.boundingBox())!;
-      const g = (await sub.locator(".sub-glyph").boundingBox())!;
-      expect(g.x + g.width / 2).toBeLessThan(a.x + a.width / 2);
-      expect(g.y + g.height / 2).toBeLessThan(a.y + a.height / 2);
+      // The avatar is the type icon and its ring only: the state is words in the row, never a corner icon.
+      await expect(sub.locator(":scope > :not(.chat-kind-glyph, svg.avatar-ring)")).toHaveCount(0);
+      await expect(pop.locator(`.sub-row[data-sub-id="${id}"] .sub-status`)).toHaveText(said[id]!);
       await expect(sub.locator(".session-model-battery")).toHaveCount(0);
     }
-    for (const id of ["w", "a", "d"]) await expect(dot(id).locator(".sub-glyph")).toHaveCount(0);
     await expect(dot("w").locator("svg.is-glow, svg.is-plan")).toHaveCount(1);
     await expect(dot("a").locator('circle[data-tone="question"]').first()).toBeVisible();
     await expect(dot("d").locator('circle[data-tone="done"]').first()).toBeVisible();
@@ -293,10 +290,10 @@ test.describe("honest sub states", () => {
     expect((await invokeCalls(page)).find((c) => c.cmd === "drop_queued_sub")!.args).toMatchObject({ sessionId: "q" });
   });
 
-  test("the header's sub list files the idle subs under Not running with their glyphs", async ({ page }) => {
+  test("the header's sub list files the idle subs under Not running with their states in words", async ({ page }) => {
     const pop = await openSubList(page, ALL);
     await expect(pop.locator(".sub-list-head")).toHaveText(["Running", "Queued", "Not running", "Finished"]);
-    await expect(pop.locator('.sub-row[data-sub-id="s"] .sub-glyph[data-glyph="stopped"]')).toBeVisible();
+    await expect(pop.locator('.sub-row[data-sub-id="s"] .sub-status')).toHaveText("stopped without finishing");
     await expect(pop.locator('.sub-row[data-sub-id="l"] .sub-status')).toContainText("usage limit, resets");
     await capture(page, "sub-states-header-list");
   });

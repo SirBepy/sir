@@ -32,8 +32,7 @@ import { selectSession, updateHeaderAvatarStatus } from "./active-session";
 import { refreshFrozenLimitStrip } from "./active-session-account";
 import { state, resetState } from "./state";
 import { initThinkingBar, updateThinkingBar } from "./session-thinking-bar";
-import { sessionSubtitle } from "./sessions-helpers";
-import { typeSwap } from "../../shared/title-typewriter";
+import { syncHeaderName } from "./session-header";
 import { refreshSessions, closeCtxMenu } from "./sidebar";
 import { loadProjectMainChats } from "./project-main-chats";
 import { isBlocked } from "../../shared/chat/rate-limit-banner";
@@ -344,8 +343,8 @@ export async function renderDetachedSession(
     if (state.selectedId) {
       const sess = state.sessions.find((s) => s.session_id === state.selectedId);
       if (sess) {
-        const titleEl = pane.querySelector<HTMLElement>(".session-header .title");
-        if (titleEl) typeSwap(titleEl, sessionSubtitle(sess));
+        const headerEl = pane.querySelector<HTMLElement>(".session-header");
+        if (headerEl) syncHeaderName(headerEl, sess);
         updateHeaderAvatarStatus(pane, sess);
         pane.classList.toggle("is-rate-limited", isBlocked(sess));
         refreshFrozenLimitStrip(pane, sess.session_id, selectSession);

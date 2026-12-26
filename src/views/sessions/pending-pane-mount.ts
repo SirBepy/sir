@@ -38,11 +38,12 @@ export function mountPendingChrome(
   placeholderId: string,
   project: { path: string; name: string },
 ): SessionHeader {
-  // The project leads while the pane still shows its dashboard; the first send
-  // swaps in the chat's own name (pending-pane.ts's rebindPaneHeader).
+  // The project is the whole title while the pane still shows its dashboard; the chat's
+  // own name replaces it once Claude names the chat (session-header.ts syncHeaderName).
   const header = new SessionHeader({
     title: project.name,
-    meta: "New chat",
+    meta: project.name,
+    unnamed: true,
   });
   pane.innerHTML = [
     // Skeleton placeholders, not the real statusbar/dashboard - both get wiped and
@@ -76,7 +77,7 @@ export function mountPendingChrome(
   });
 
   // No status glow on a draft: nothing is in flight.
-  header.setAvatar("", project.path);
+  header.setAvatar("");
   void hydrateProjectTechIcons(pane);
 
   return header;
