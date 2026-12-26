@@ -1,0 +1,535 @@
+// Shoots the Projects card revamp, round 8 (docs/design/jarvis-projects-card/README.md), and builds its clickable
+// preview. Not a test: it mounts the real Jarvis screen (openJarvis, desktop), swaps the Projects card's body for the
+// revamped markup built from the app's own classes and helpers (chatKindGlyphHtml, the project face hydrator,
+// jarvis-card.css, the status bar's popover shell, commits-popover.css, motion.css's shimmer) plus
+// projects-card.css and projects-card.js, writes one PNG per state, and folds the whole screen with the app CSS it
+// uses into preview-desktop.html. Data is Joe's real projects (chats 2026-12-25, git and todos 2026-12-26).
+// Rerun: copy into e2e/view-harness/ as zz-jpc-shoot.view.spec.ts and run
+// `VIEW_HARNESS_PORT=4483 pnpm exec playwright test zz-jpc-shoot --workers=1`.
+import { test, type Page } from "@playwright/test";
+import { existsSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
+import path from "node:path";
+import { openJarvis } from "./visual-review-scenes";
+
+const OUT = path.resolve(process.cwd(), "docs/design/jarvis-projects-card");
+const PROJECTS = "C:/Users/tecno/Desktop/Projects";
+const NOW_S = 1798245323;
+
+type Slot = "asking" | "working" | "queued" | "finished";
+interface Chat { id: string; name: string; isSub: boolean; state: Slot }
+interface Commit { sha: string; at: number; msg: string }
+interface Proj {
+  key: string; name: string; cwd: string; chats: Chat[];
+  todos: number; claimed: number; todoTitles: { t: string; claimed?: boolean }[];
+  branch: string; upstream: boolean; ahead: number; behind: number; commits: Commit[];
+}
+const c = (id: string, name: string, state: Slot, isSub = true): Chat => ({ id, name, isSub, state });
+const k = (sha: string, at: number, msg: string): Commit => ({ sha, at, msg });
+
+// Chats: the instance list of 2026-12-25 03:15. Git (branch, commits ahead and behind upstream, the last four commits)
+// and todos (open files in `.claude/todos/`, claims, newest titles): read-only samples of each repo, 2026-12-26.
+// Behind is 0 everywhere because no repo was fetched for the sample.
+const DATA: Proj[] = [
+  {
+    key: "cc", name: "claude_conductor", cwd: `${PROJECTS}/claude_conductor`, branch: "master", upstream: true, ahead: 11, behind: 0,
+    todos: 43, claimed: 4,
+    todoTitles: [
+      { t: "rodge drafts: bold in the Feed card's preview (needs an HTML body from rodge)", claimed: true },
+      { t: "Spoken asks S1b leftovers: live Pocket proof, a global Stop key, heard state across restarts", claimed: true },
+      { t: "Update the sirbepy.dev/conductor landing page to the new name", claimed: true },
+      { t: "Timers app side of modes: switch and schedule modes, close apps, Windows DnD", claimed: true },
+      { t: "Held and phone messages are delivered exactly once and in order" },
+    ],
+    commits: [
+      k("69cf976", 1798243060, "REFACTOR: the Google chat shim's write-tool names are the sub write guard's own"),
+      k("6ba56a1", 1798243060, "FIX: the todo exclude check runs git ls-files outside the tracked-backlog cache lock"),
+      k("68ca2d6", 1798243060, "REFACTOR: find_todo_file returns a typed TodoLookupError"),
+      k("5fabc42", 1798242036, "FEAT: a rodge draft whose read_draft answer carries Gmail's HTML body shows it formatted"),
+    ],
+    chats: [
+      c("cc-main", "Answer draft and stuck checking", "working", false),
+      c("cc1", "phone-never-blank-loading-states", "working"), c("cc2", "ft3-h1-codex-and-chat-tool-rules", "working"),
+      c("cc3", "ft3-t1-todo-tools-review-fixes", "working"), c("cc4", "ft3-w1-worktrees-and-wakes", "working"),
+      c("cc5", "ft3-m-held-message-delivery", "working"), c("cc6", "ft3-h2-google-core-leftovers", "working"),
+      c("cc7", "ft3-w2-model-change-and-bundle", "working"), c("cc8", "ft3-d-feed-drops-main-chat-replies", "working"),
+      c("cc9", "settings-s0-design-pictures", "working"), c("cc10", "home-d2-projects-card-design", "working"),
+      c("cc11", "home-d1-jarvis-one-layout-design", "queued"), c("cc12", "settings-s1-fullscreen-shell", "queued"),
+      c("cc13", "settings-s2-accounts-list-and-add", "queued"), c("cc14", "settings-s3-models-table", "queued"),
+      c("cc15", "ft3-f-mobile-preview-spec", "finished"), c("cc16", "ft3-s-landing-page-sir-name", "finished"),
+    ],
+  },
+  {
+    key: "jh", name: "job-hunt", cwd: `${PROJECTS}/job-hunt`, branch: "master", upstream: false, ahead: 0, behind: 0, todos: 1, claimed: 0,
+    todoTitles: [{ t: "Plan Upwork and Fiverr profiles" }],
+    commits: [
+      k("eb61015", 1798036150, "DATA: CV sidebar label gaps equal"),
+      k("db5a6be", 1797874563, "DATA: CV sidebar is the V7 look (no panel, left hairline, three text levels)"),
+      k("6f72d19", 1797874226, "DATA: CV sidebar says 5 game jams, test guards it"),
+      k("b17edba", 1797872962, "DATA: CV sidebar Tutoring and mentoring names KTO and Bebabit mentoring"),
+    ],
+    chats: [c("jh1", "cv-icons-preview", "asking"), c("jh-main", "Toptal and hackathons", "queued", false)],
+  },
+  {
+    key: "zng", name: "zng-app", cwd: `${PROJECTS}/zng-app`, branch: "develop", upstream: true, ahead: 3, behind: 0, todos: 25, claimed: 0,
+    todoTitles: [
+      { t: "Landing \"How Zirtue helps\": cards squeeze and the word \"and\" is oversized at large text" },
+      { t: "Run pub outdated and upgrade every dependency that should upgrade, without breaking anything" },
+      { t: "Verify the extra guard cast after browser back, and bump go_router to 17.5.0" },
+      { t: "Landing pages: review cards overflow at 200% text, traffic chips are low contrast" },
+    ],
+    commits: [
+      k("f5106fb", 1798040472, "Keep the scrolling review cards at least 340 wide, also on a small phone"),
+      k("496d768", 1798038232, "Pad the scrolling review row inside the list so the cards scroll edge to edge"),
+      k("f42eb9f", 1798037490, "Size the scrolling review cards with the text scale"),
+      k("1735354", 1798032675, "Open the open-source licenses page from the settings version number"),
+    ],
+    chats: [c("z1", "Clockify fill week to 20h and audit", "working"), c("z-main", "ZNG daily kickoff", "queued", false)],
+  },
+  {
+    key: "dot", name: ".claude", cwd: "C:/Users/tecno/.claude", branch: "master", upstream: true, ahead: 0, behind: 0, todos: 40, claimed: 0,
+    todoTitles: [
+      { t: "code-style/tauri.md assumes the vanilla-TS/lit-html scaffold; React Tauri forks mismatch it" },
+      { t: "slack-priorities skill and run.sh review leftovers" },
+      { t: "prefilter-gate.sh exits 0 while broken, so every macOS commit skips all three scans" },
+      { t: "disk-doctor's delete gate has no enforcement and its platform files still say \"never delete\"" },
+    ],
+    commits: [
+      k("a00e6c2", 1798122910, "DOCS: note listing the Mac commits carried to the PC via sub merge"),
+      k("52a53e1", 1798122910, "CHORE: file todo mac-0001 from the push-gate code-check of the Mac commits"),
+      k("4294620", 1798122910, "CHORE: disable mouse capture so terminal text selection works"),
+      k("a7d6469", 1798122910, "DOCS: disk-doctor macOS scan log + VSCode ShipIt known-safe"),
+    ],
+    chats: [c("d1", "landing-countoff", "working"), c("d-main", "Todo loop revision", "queued", false)],
+  },
+  {
+    key: "co", name: "countoff", cwd: `${PROJECTS}/countoff`, branch: "main", upstream: true, ahead: 0, behind: 0, todos: 11, claimed: 0,
+    todoTitles: [
+      { t: "A sync pull already running can reopen a project deleted mid-pull" },
+      { t: "Verify probes copy waitFor, dropProject and the admin reader three times" },
+      { t: "A held project that is not the open one has no way to resolve" },
+      { t: "Shares can be listed by anyone, not just fetched by token" },
+    ],
+    commits: [
+      k("d1be075", 1798170631, "FIX: a track with no pulse keeps its best lag instead of an inverted octave pick"),
+      k("2d10667", 1798170537, "FIX: a 120-160 BPM song with a faint backbeat is no longer read at half tempo"),
+      k("3acd290", 1798170128, "FIX: a deleted project stays deleted, an export carries the last edit"),
+      k("0d8272e", 1798170005, "FIX: a second lyrics paste adds to the first"),
+    ],
+    chats: [c("co1", "fix-countoff-2", "working")],
+  },
+  {
+    key: "br", name: "brain", cwd: `${PROJECTS}/brain`, branch: "main", upstream: false, ahead: 0, behind: 0, todos: 3, claimed: 0,
+    todoTitles: [
+      { t: "Brain hook blocked a harmless PowerShell command as \"writes a secret value into a file\"" },
+      { t: "Deny path never exercised in the proof lab" },
+      { t: "Check what a plugin file option hands the hook (client_repos), in a real install" },
+    ],
+    commits: [
+      k("8bd97ee", 1798170612, "FIX: the rule question's notice for a short reply no longer names length as the cause"),
+      k("db06db2", 1798170447, "FIX: under Conductor the person's typed words are proved by the daemon"),
+      k("ecc2347", 1798133563, "FIX: the compacted start says how to save a note once, not twice"),
+      k("01d1827", 1798133040, "FIX: the 8 findings of the efficiency review"),
+    ],
+    chats: [c("br1", "ft3-b-brain-typed-words-grounding", "working")],
+  },
+  {
+    key: "ns", name: "never-say-it-twice", cwd: `${PROJECTS}/never-say-it-twice`, branch: "main", upstream: true, ahead: 15, behind: 0, todos: 6, claimed: 0,
+    todoTitles: [
+      { t: "A freeze guard misses open(str(p), 'w') in an inline one-liner" },
+      { t: "Run X1 and X2 live after the chat-secret fix" },
+      { t: "Tests and wordings still open after the real-use check" },
+      { t: "No command to list, end or pause rules, and no per-session summary" },
+    ],
+    commits: [
+      k("3e67665", 1798084464, "FIX: a frozen path is released only by a sentence of the person that names it"),
+      k("c09949b", 1798083853, "FIX: the 8 review findings of lane A"),
+      k("09a2ebc", 1798079930, "FIX: card, hook and kit findings 13 to 19"),
+      k("39d24ab", 1798078610, "FIX: branch pointer cache marks are short and a failed git read is not cached"),
+    ],
+    chats: [c("ns-main", "Hackathon planning", "queued", false)],
+  },
+  {
+    key: "mc", name: "mc_plugins_tag", cwd: `${PROJECTS}/mc_plugins_tag`, branch: "main", upstream: true, ahead: 4, behind: 0, todos: 14, claimed: 0,
+    todoTitles: [
+      { t: "Give the Guardians a melee smash with knockback" },
+      { t: "Wire ImMijo's Kabuto pick (cosmetic request #5)" },
+      { t: "Replace the stale committed Geyser config with the live one" },
+      { t: "e2e run-all: nether-wishes and merfolk fail repeatedly, five more suites flake once" },
+    ],
+    commits: [
+      k("c46bb89", 1797993738, "DOCS: shutdown record: second copy of the final backup uploading to Hetzner"),
+      k("f7426fa", 1797981846, "DOCS: shutdown record: final backup is a single copy on internal HDD D:"),
+      k("2fc6c3a", 1797946921, "DOCS: shutdown teardown done: Space-Node cancelled at period end"),
+      k("68ca7b3", 1797916339, "DOCS: server shutdown: final backup location, jobs disabled"),
+    ],
+    chats: [c("mc-main", "Server hosting prep", "queued", false)],
+  },
+  {
+    key: "cue", name: "cueline", cwd: `${PROJECTS}/cueline`, branch: "develop", upstream: false, ahead: 0, behind: 0, todos: 9, claimed: 0,
+    todoTitles: [
+      { t: "The Rust app holds about 900 MB of private memory with one clip open" },
+      { t: "Playing the preview costs about one full CPU core" },
+      { t: "In-app Whisper sits at 0% with the CPU idle, and transcripts may not reload" },
+      { t: "The agent cannot put a title over footage, add a track, or cut across tracks" },
+    ],
+    commits: [
+      k("89f8cb9", 1798232455, "TEST: wait out main's auto-wake turn and the 2 s send limit"),
+      k("859d1f9", 1798229672, "TEST: phone companion e2e and measure specs, a pairing QR reader"),
+      k("a2b4c09", 1798228186, "Merge branch 'worktree-agent-ac570a41cd13b5935' into develop"),
+      k("15078bd", 1798228145, "FEAT: phone chat screen with main and sub chats, live turns, report cards"),
+    ],
+    chats: [c("cue-main", "Open source video editors", "queued", false)],
+  },
+  {
+    key: "ov", name: "ObsidianVault", cwd: "C:/Users/tecno/Documents/ObsidianVault", branch: "main", upstream: true, ahead: 5, behind: 0, todos: 2, claimed: 0,
+    todoTitles: [{ t: "Follow up on the DataVendor erasure request" }, { t: "Review a week of Wi-Fi logger data and send Joe a better HT message" }],
+    commits: [
+      k("25cda8d", 1797859156, "Applications mirror: BETBY applied, Matrix blocked, Replika check"),
+      k("8b1d1b7", 1797685722, "FEAT: Job Hunt applications log, daily run 2026-12-19"),
+      k("8d8c6c2", 1797599604, "DATA: Job Hunt applications log, daily run 2026-12-18"),
+      k("94449e3", 1797512790, "FEAT: Job Hunt applications log, daily run 2026-12-17"),
+    ],
+    chats: [c("ov-main", "Main chat setup", "queued", false), c("ov1", "DataVendor Saturday check", "queued")],
+  },
+];
+
+// The Plan card's lines (features-model.ts FeatureRow) for the panel: claude_conductor's subs grouped into the jobs
+// they belong to, every other project one line per chat. The ages are illustrative: the chat sample of 2026-12-25 did
+// not record start times. `after` names the line a queued job waits for.
+interface Feat { title: string; ids: string[]; ago: number; after?: string }
+const FEATS: Record<string, Feat[]> = {
+  cc: [
+    { title: "Answer draft and stuck checking", ids: ["cc-main"], ago: 610 },
+    { title: "Jarvis and home redesign", ids: ["cc10", "cc11"], ago: 1260 },
+    { title: "Finish todos run 3", ids: ["cc2", "cc3", "cc4", "cc5", "cc6", "cc7", "cc8"], ago: 300 },
+    { title: "Settings redesign", ids: ["cc9"], ago: 140 },
+    { title: "Phone never blank", ids: ["cc1"], ago: 95 },
+    { title: "Settings full-screen build", ids: ["cc12", "cc13", "cc14"], ago: 0, after: "Settings redesign" },
+    { title: "Mobile preview spec", ids: ["cc15"], ago: 25 },
+    { title: "Landing page says Sir", ids: ["cc16"], ago: 50 },
+  ],
+};
+// Each chat's kind (chat-kinds.ts): a main chat is a talk, a sub a build unless its job says otherwise.
+const KIND: Record<string, string> = { cc3: "review", cc9: "plan", cc10: "plan", cc11: "plan", jh1: "plan", z1: "errand", co1: "fix", ov1: "errand", cc15: "plan" };
+
+// get_project_icon as the daemon answers it (src-tauri/src/ipc/project_icons.rs ICON_CANDIDATES, first hit in the repo root).
+const CANDIDATES = ["icon.svg", "icon.png", "icon.ico", "logo.svg", "logo.png", "app-icon.png", "assets/icons/app_icon.svg", "assets/icons/app_icon.png",
+  "assets/icon/app_icon.png", "assets/icon/icon.png", "assets/icon.svg", "assets/icon.png", "assets/logo.svg", "assets/logo.png", "assets/icons/logo.svg",
+  "assets/icons/logo.png", "assets/images/logo.png", "favicon.svg", "favicon.ico", "favicon.png", "public/favicon.svg", "public/favicon.ico", "public/favicon.png",
+  "public/logo.png", "web/icons/Icon-192.png", "web/favicon.png", "src-tauri/icons/128x128.png", "src-tauri/icons/icon.png"];
+const MIME: Record<string, string> = { svg: "image/svg+xml", png: "image/png", ico: "image/x-icon" };
+const ICONS: Record<string, { mime: string; base64: string; hash: string }> = {};
+for (const p of DATA) {
+  const hit = CANDIDATES.find((f) => existsSync(path.join(p.cwd, f)));
+  if (hit) ICONS[p.cwd] = { mime: MIME[hit.split(".").pop()!]!, base64: readFileSync(path.join(p.cwd, hit)).toString("base64"), hash: hit };
+}
+
+/** The desktop mock's invoke is a fixed map; this wraps it so get_project_icon answers per root, as the daemon does. */
+async function iconsPerRoot(page: Page): Promise<void> {
+  await page.addInitScript((icons) => {
+    let real: unknown;
+    Object.defineProperty(window, "__TAURI__", {
+      configurable: true,
+      get: () => real,
+      set: (v: { core: { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> } }) => {
+        const inner = v.core.invoke;
+        v.core.invoke = (cmd, args) => cmd === "get_project_icon" ? Promise.resolve((icons as Record<string, unknown>)[String(args?.root ?? "")] ?? null) : inner(cmd, args);
+        real = v;
+      },
+    });
+  }, ICONS);
+}
+
+type Mode = "rest" | "empty" | "loading";
+
+async function draw(page: Page, mode: Mode): Promise<void> {
+  await page.addStyleTag({ path: path.join(OUT, "projects-card.css") }).then((h) => h.evaluate((el) => { el.id = "jpc-css"; }));
+  await page.evaluate(async ({ mode, projects, nowS, feats, kinds }) => {
+    const { hydrateProjectTechIcons } = await import("/shared/projects.ts");
+    // The panel is the Plan card itself: its own markup builder, its own stylesheet.
+    const { listHtml, fillShortAgo } = await import("/views/sessions/chat-dashboard/features-html.ts");
+    const { trailSlots } = await import("/shared/chat/dashboard/features-model.ts");
+    await import("/views/sessions/chat-dashboard/features-card.css");
+    const nowMs = nowS * 1000;
+    const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    type P = (typeof projects)[number];
+    type C = P["chats"][number];
+    const ORDER = ["asking", "working", "queued", "finished"];
+    const sorted = (cs: C[]) => cs.map((x, i) => ({ x, i })).sort((a, b) => ORDER.indexOf(a.x.state) - ORDER.indexOf(b.x.state) || a.i - b.i).map((v) => v.x);
+    const face = (p: P) => `<span class="proj-face" data-proj-face="${esc(p.cwd)}" data-proj-mono="${esc(p.name)}"><i class="ph ph-folder"></i></span>`;
+    const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+    const ago = (at: number) => { const s = nowS - at; return s < 3600 ? `${Math.max(1, Math.round(s / 60))}m ago` : s < 86400 ? `${Math.round(s / 3600)}h ago` : `${Math.round(s / 86400)}d ago`; };
+    // Running holds the chats that ask you too (they are in progress); done is what finished today.
+    const KINDS = [
+      { kind: "run", states: ["asking", "working"], one: "chat running", many: "chats running", head: "Running", icon: "ph-play" },
+      { kind: "queue", states: ["queued"], one: "chat queued", many: "chats queued", head: "Queued", icon: "ph-hourglass" },
+      { kind: "done", states: ["finished"], one: "chat done today", many: "chats done today", head: "Done today", icon: "ph-check" },
+    ];
+    const asking = (p: P) => p.chats.filter((x) => x.state === "asking").length;
+    const seg = (p: P) => {
+      const parts = KINDS.map((k) => ({ k, n: p.chats.filter((x) => k.states.includes(x.state)).length }));
+      const a = asking(p);
+      const words = parts.map(({ k, n }) => plural(n, k.one, k.many)).join(", ") + (a ? `, ${a} asking you` : "");
+      // Not a button of its own: the whole row opens the Plan card, the counts included.
+      return `<span class="jpc-seg" title="${esc(words)}" aria-label="${esc(words)}">`
+        + parts.map(({ k, n }) => `<span class="jpc-seg-n${n ? "" : " is-zero"}" data-kind="${k.kind}"${k.kind === "run" && a ? " data-asks" : ""}>${n}</span>`).join("") + `</span>`;
+    };
+    const gitWords = (p: P) => !p.upstream ? `${p.branch} has no upstream branch`
+      : p.ahead || p.behind ? `${p.branch}: ${[p.ahead ? `${plural(p.ahead, "commit", "commits")} to push` : "", p.behind ? `${p.behind} to pull` : ""].filter(Boolean).join(", ")}`
+      : `${p.branch} is up to date`;
+    const arrows = (p: P) => `${p.ahead ? `<span class="jpc-up">↑${p.ahead}</span>` : ""}${p.behind ? `<span class="jpc-down">↓${p.behind}</span>` : ""}`;
+    // Level with its upstream: no git chip at all. No upstream: a quiet struck cloud.
+    const chips = (p: P) => (p.upstream && !p.ahead && !p.behind ? "" : `<button type="button" class="jpc-chip${p.upstream ? "" : " is-quiet"}" data-pop="git" aria-haspopup="dialog" aria-expanded="false" title="${esc(gitWords(p))}"><i class="ph ${p.upstream ? "ph-git-branch" : "ph-cloud-slash"}" aria-hidden="true"></i>${arrows(p)}</button>`)
+      + (p.todos ? `<button type="button" class="jpc-chip" data-pop="todos" aria-haspopup="dialog" aria-expanded="false" title="${esc(plural(p.todos, "open todo", "open todos"))}"><i class="ph ph-list-checks" aria-hidden="true"></i>${p.todos}</button>` : "");
+    const row = (p: P) => `<div class="jv-row jpc-row" data-key="${p.key}" data-name="${esc(p.name)}" data-pop="chats" role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-label="${esc(p.name)}">`
+      + `<span class="jv-ic">${face(p)}</span>`
+      + `<div class="jpc-mid">${chips(p)}</div>`
+      + `${seg(p)}</div>`;
+
+    const todoPop = (p: P) => {
+      const lines = p.todoTitles.map((t) => `<button type="button" class="jv-line jpc-todo"${t.claimed ? ` data-claimed title="Being worked on"` : ""} data-say="opens this todo"><span class="jv-line-i"><i class="ph ${t.claimed ? "ph-circle-half" : "ph-circle"}" aria-hidden="true"></i></span><span class="jv-line-n">${esc(t.t)}</span></button>`).join("");
+      const head = `${p.todos} open${p.claimed ? `, ${p.claimed} being worked on` : ""}`;
+      return `<div class="sb-popover jpc-pop jpc-pop-todos" data-for="${p.key}:todos" role="dialog" aria-label="${esc(p.name)} todos" hidden>`
+        + `<div class="cp-header"><i class="ph ph-list-checks"></i>Todos<em>${head}</em></div><div class="jv-list">${lines}</div>`
+        + `<div class="jv-list jpc-pop-more"><button type="button" class="jv-line" data-say="${esc(`opens ${p.name}'s todos`)}"><span class="jv-line-i"><i class="ph ph-arrow-square-out" aria-hidden="true"></i></span><span class="jv-line-n">All ${p.todos} todos</span></button></div></div>`;
+    };
+    const gitPop = (p: P) => {
+      const rows = p.commits.map((cm, i) => {
+        const pushed = p.upstream && i >= p.ahead;
+        return `<div class="cp-row ${pushed ? "pushed" : "unpushed"}" role="button" tabindex="0" data-say="opens this commit in Code mode"><i class="ph ${pushed ? "ph-check" : "ph-arrow-up"} cp-mark" title="${pushed ? "Pushed to upstream" : "Not pushed yet"}"></i><span class="cp-sha">${cm.sha}</span><span class="cp-msg">${esc(cm.msg)}</span><span class="cp-age">${ago(cm.at)}</span></div>`;
+      }).join("");
+      const state = !p.upstream ? "no upstream" : p.ahead || p.behind ? `${arrows(p)} ${[p.ahead ? "to push" : "", p.behind ? "to pull" : ""].filter(Boolean).join(", ")}` : "up to date";
+      return `<div class="sb-popover cp-popover jpc-pop" data-for="${p.key}:git" role="dialog" aria-label="${esc(p.name)} git" hidden>`
+        + `<div class="cp-header"><i class="ph ph-git-branch"></i><span class="jpc-hbranch">${esc(p.branch)}</span><em>${state}</em></div><div class="cp-list">${rows}</div></div>`;
+    };
+    // A click on the row opens the project's Plan card beside the card: Running, Queued, then Done, capped to today's
+    // (the number on the counts chip), no "Full history". Built by features-html.ts listHtml, as the Plan card is,
+    // under a header naming the project with Open (its dashboard), cut off by a divider.
+    const planPop = (p: P) => {
+      const list: Feat[] = feats[p.key] ?? sorted(p.chats).map((ch, i) => ({ title: ch.name, ids: [ch.id], ago: ch.state === "queued" ? 0 : 40 + i * 53 }));
+      const keyOf = (title: string) => `${p.key}:${list.findIndex((f) => f.title === title)}`;
+      const rows = list.map((f, i) => {
+        const chats = f.ids.map((id) => p.chats.find((x) => x.id === id)!).map((ch) => ({
+          id: ch.id, name: ch.name, kind: kinds[ch.id] ?? (ch.isSub ? "build" : "talk"), state: ch.state === "finished" ? "done" : ch.state,
+          why: "", steps: null, startedAt: null, finishedAt: null, item: { progress: "" }, verdict: null, gone: false,
+        }));
+        const all = (s: string) => chats.every((x) => x.state === s);
+        const at = nowMs - f.ago * 60_000;
+        return {
+          key: `${p.key}:${i}`, title: f.title, todoId: null, ticket: null, chats, inQueue: all("queued"), paused: false, gaming: false,
+          after: f.after ? [keyOf(f.after)] : undefined, startedAt: all("queued") ? null : all("done") ? at - 3_600_000 : at, doneAt: all("done") ? at : null,
+        };
+      });
+      const state = { rows: rows.filter((r) => r.doneAt === null), done: rows.filter((r) => r.doneAt !== null).sort((a, b) => b.doneAt! - a.doneAt!), olderDone: false };
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const html = listHtml(state as any, { open: null, slots: trailSlots(376), selOf: (r: any) => r.chats[0] }, nowMs);
+      return `<section class="cdash-zone cdash-card cdash-plan is-features jpc-pop jpc-pop-plan" data-for="${p.key}:chats" role="dialog" aria-label="${esc(`${p.name} plan`)}" hidden>`
+        + `<h4 class="cdash-h jpc-plan-h"><span class="proj-face jpc-hface" data-proj-face="${esc(p.cwd)}" data-proj-mono="${esc(p.name)}"><i class="ph ph-folder"></i></span><span class="cdash-h-t">${esc(p.name)}</span>`
+        + `<button type="button" class="jpc-hopen" data-say="${esc(`opens ${p.name}'s dashboard`)}">Open<i class="ph ph-arrow-right" aria-hidden="true"></i></button></h4>`
+        + `<div class="pf-host"><div class="pf-list">${html}</div></div></section>`;
+    };
+    const skelRow = () => `<div class="jv-row jpc-row is-skel" aria-hidden="true"><span class="jv-ic"><span class="v-skeleton jpc-sk-face"></span></span>`
+      + `<div class="jpc-mid"><span class="v-skeleton jpc-sk-chip"></span></div><span class="v-skeleton jpc-sk-seg"></span></div>`;
+
+    const sec = document.querySelector<HTMLElement>("#session-pane .jv-projects")!;
+    const headHtml = `<h4 class="cdash-h"><i class="ph ph-kanban"></i><span class="cdash-h-t">Projects</span><span class="cdash-count jv-all">All projects</span></h4>`;
+    let body: string;
+    if (mode === "empty") body = `<p class="jv-note jpc-empty"><i class="ph ph-check-circle" aria-hidden="true"></i>No project has a chat open.</p>`;
+    else if (mode === "loading") body = `<div class="jv-list jpc-list" aria-busy="true">${[1, 2, 3, 4, 5].map(skelRow).join("")}</div>`;
+    else body = `<div class="jv-list jpc-list">${projects.map(row).join("")}</div>`;
+    const cols = mode === "empty" ? "" : `<div class="jpc-cols">${KINDS.map((k) => `<i class="ph ${k.icon}" title="${k.head}" aria-label="${k.head}"></i>`).join("")}</div>`;
+    sec.innerHTML = headHtml + cols + body;
+    sec.dataset.cap = "8";
+    document.querySelectorAll("#session-pane .jv-needs").forEach((n) => n.remove());
+    document.querySelectorAll(".jpc-pop").forEach((n) => n.remove());
+    if (mode === "rest") document.body.insertAdjacentHTML("beforeend", projects.map((p) => todoPop(p) + gitPop(p) + planPop(p)).join(""));
+    fillShortAgo(document.body, nowMs);
+    delete sec.dataset.hydrated;
+    for (const root of [sec, document.body]) {
+      root.querySelectorAll<HTMLElement>("span.proj-face").forEach((f) => delete f.dataset.hydrated);
+      await hydrateProjectTechIcons(root);
+    }
+  }, { mode, projects: DATA, nowS: NOW_S, feats: FEATS, kinds: KIND });
+  await page.addScriptTag({ path: path.join(OUT, "projects-card.js") });
+  await page.waitForTimeout(600);
+}
+
+const card = (page: Page) => page.locator("#session-pane .jv-projects").first();
+
+async function shootCard(page: Page, file: string, extra?: string): Promise<void> {
+  const boxes = [(await card(page).boundingBox())!];
+  if (extra) { const b = await page.locator(extra).boundingBox(); if (b) boxes.push(b); }
+  const pad = 14;
+  const x = Math.max(0, Math.min(...boxes.map((b) => b.x)) - pad), y = Math.max(0, Math.min(...boxes.map((b) => b.y)) - pad);
+  const r = Math.max(...boxes.map((b) => b.x + b.width)) + pad, btm = Math.max(...boxes.map((b) => b.y + b.height)) + pad;
+  const vp = page.viewportSize()!;
+  await page.screenshot({ path: path.join(OUT, file), clip: { x, y, width: Math.min(vp.width, r) - x, height: Math.min(vp.height, btm) - y } });
+}
+
+async function open(page: Page, mode: Mode): Promise<void> {
+  await iconsPerRoot(page);
+  await openJarvis(page, "desktop", {});
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await draw(page, mode);
+}
+
+test.describe.configure({ mode: "serial", timeout: 180_000 });
+
+test("shoot the states", async ({ page }) => {
+  for (const f of ["desktop-1-rest", "desktop-2-peek", "desktop-3-loading", "desktop-4-loading-details", "desktop-5-empty", "phone-1-rest", "phone-2-peek"]) {
+    const p = path.join(OUT, `${f}.png`);
+    if (existsSync(p)) unlinkSync(p);
+  }
+  await open(page, "rest");
+  for (const f of ["r2-0-dashboard", "r2-1-rest", "r2-2-hover", "r2-3-git", "r2-4-todos", "r2-5-peek-beside", "r2-6-loading", "r2-7-empty",
+    "r3-0-dashboard", "r3-1-rest", "r3-2-hover-name", "r3-3-hover-todos", "r3-4-running", "r3-5-git", "r3-6-todos", "r3-7-loading", "r3-8-empty",
+    "r4-0-dashboard", "r4-1-rest", "r4-2-hover-name", "r4-3-hover-todos", "r4-4-chats", "r4-5-chats-scrolled", "r4-6-git", "r4-7-todos", "r4-8-loading", "r4-9-empty",
+    "r5-0-dashboard", "r5-1-rest", "r5-2-hover-name", "r5-3-hover-todos", "r5-4-plan-left", "r5-5-plan-scrolled", "r5-6-plan-asking", "r5-7-git", "r5-8-todos", "r5-9-loading", "r5-10-empty",
+    "r6-0-dashboard", "r6-1-rest", "r6-2-hover-name", "r6-3-hover-todos", "r6-4-row-open", "r6-5-row-open-scrolled", "r6-6-row-open-asking", "r6-7-git", "r6-8-todos", "r6-9-loading", "r6-10-empty",
+    "r7-0-dashboard", "r7-1-rest", "r7-2-hover-todos", "r7-3-row-open", "r7-4-row-open-scrolled", "r7-5-row-open-short", "r7-6-row-open-asking", "r7-7-git", "r7-8-todos", "r7-9-loading", "r7-10-empty"]) {
+    const p = path.join(OUT, `${f}.png`);
+    if (existsSync(p)) unlinkSync(p);
+  }
+  // A click on a free spot of the row (the middle, past the chips): the row opens the Plan card.
+  const rowSpot = (key: string) => page.locator(`.jpc-row[data-key="${key}"] .jpc-mid`).click({ position: { x: 150, y: 12 } });
+  await page.mouse.move(5, 5);
+  await page.screenshot({ path: path.join(OUT, "r8-0-dashboard.png") });
+  await shootCard(page, "r8-1-rest.png");
+  await page.locator('.jpc-row[data-key="cc"] .jpc-seg').hover();
+  await page.waitForTimeout(250);
+  await shootCard(page, "r8-2-hover-todos.png");
+  await rowSpot("cc");
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(250);
+  await shootCard(page, "r8-3-row-open.png", '.jpc-pop[data-for="cc:chats"]');
+  await page.locator('.jpc-pop[data-for="cc:chats"] .pf-list').evaluate((el) => { el.scrollTop = el.scrollHeight; el.dispatchEvent(new Event("scroll")); });
+  await page.waitForTimeout(150);
+  await shootCard(page, "r8-4-row-open-scrolled.png", '.jpc-pop[data-for="cc:chats"]');
+  await page.locator('.jpc-row[data-key="cc"] .jpc-chip[data-pop="git"]').click();
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(250);
+  await shootCard(page, "r8-7-git.png", '.jpc-pop[data-for="cc:git"]');
+  await page.locator('.jpc-row[data-key="cc"] .jpc-chip[data-pop="todos"]').click();
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(250);
+  await shootCard(page, "r8-8-todos.png", '.jpc-pop[data-for="cc:todos"]');
+  await page.keyboard.press("Escape");
+  await rowSpot("zng");
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(250);
+  await shootCard(page, "r8-5-row-open-short.png", '.jpc-pop[data-for="zng:chats"]');
+  await page.keyboard.press("Escape");
+  await rowSpot("jh");
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(250);
+  await shootCard(page, "r8-6-row-open-asking.png", '.jpc-pop[data-for="jh:chats"]');
+  await page.keyboard.press("Escape");
+});
+
+test("shoot loading and empty", async ({ page }) => {
+  await open(page, "loading");
+  await shootCard(page, "r8-9-loading.png");
+  await draw(page, "empty");
+  await shootCard(page, "r8-10-empty.png");
+});
+
+test("build the clickable preview", async ({ page }) => {
+  const errors: string[] = [];
+  await open(page, "rest");
+  await page.mouse.move(5, 5);
+  const snap = await page.evaluate(() => {
+    const keep = (sel: string): boolean => {
+      if (/:root|^html|^body|\[data-theme|\[data-mode/.test(sel)) return true;
+      return sel.split(",").some((part) => {
+        // Every pseudo-class and pseudo-element goes, so a state rule is kept whenever its element is on the page
+        // (over-keeping a few rules is cheap; dropping one breaks the look).
+        const s = part.replace(/::?[\w-]+(\((?:[^()]|\([^()]*\))*\))?/g, "").trim() || "*";
+        try { return document.querySelector(s) !== null; } catch { return false; }
+      });
+    };
+    const walk = (rules: CSSRuleList): string => {
+      let out = "";
+      for (const r of Array.from(rules)) {
+        if (r instanceof CSSStyleRule) { if (keep(r.selectorText)) out += r.cssText + "\n"; }
+        else if (r instanceof CSSMediaRule) { const inner = walk(r.cssRules); if (inner) out += `@media ${r.conditionText} {\n${inner}}\n`; }
+        else if (r instanceof CSSKeyframesRule || r instanceof CSSFontFaceRule) out += r.cssText + "\n";
+        else if ("cssRules" in r) out += walk((r as CSSGroupingRule).cssRules);
+      }
+      return out;
+    };
+    let css = "";
+    for (const sh of Array.from(document.styleSheets)) {
+      if ((sh.ownerNode as HTMLElement | null)?.id === "jpc-css") continue;
+      try { css += walk(sh.cssRules); } catch { /* a cross-origin sheet: Phosphor comes from its own script */ }
+    }
+    const clone = document.body.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll("script, style, link, .jpc-toast, vite-error-overlay").forEach((n) => n.remove());
+    const a = document.documentElement;
+    const htmlAttrs = Array.from(a.attributes).filter((x) => x.name !== "style" && x.name !== "lang").map((x) => `${x.name}="${x.value}"`).join(" ");
+    const bodyAttrs = Array.from(document.body.attributes).filter((x) => x.name !== "style").map((x) => `${x.name}="${x.value}"`).join(" ");
+    const blobs = Array.from(clone.querySelectorAll("img")).filter((i) => !i.src.startsWith("data:")).map((i) => i.src);
+    return { css, body: clone.innerHTML, htmlAttrs, bodyAttrs, blobs };
+  });
+  if (snap.blobs.length) throw new Error(`images that are not data URLs: ${snap.blobs.join(", ")}`);
+  const cardCss = readFileSync(path.join(OUT, "projects-card.css"), "utf8");
+  const js = readFileSync(path.join(OUT, "projects-card.js"), "utf8");
+  const html = `<!doctype html>
+<html ${snap.htmlAttrs}><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis Projects card, round 8: clickable preview</title>
+<!-- Generated by the shoot spec (README.md): the real Jarvis screen with its app CSS pruned to the rules it uses,
+     plus projects-card.css and projects-card.js, the only new parts. -->
+<script defer src="https://unpkg.com/@phosphor-icons/web@2.1.1/src/index.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&family=Manrope:wght@400;500;600;700&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
+<style>
+${snap.css}
+</style>
+<style>
+${cardCss}
+</style>
+<style>
+/* Preview chrome only: the try-it bar and the stand-in for navigation. Not part of the design. */
+.jpc-try { position: fixed; left: 24px; top: 108px; z-index: 900; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 8px 12px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); box-shadow: 0 8px 24px rgba(0,0,0,.45); font-size: 12px; color: var(--color-text-muted); }
+.jpc-try label { display: inline-flex; align-items: center; gap: 6px; }
+.jpc-try select { height: 26px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface-alt); color: var(--color-text); font: inherit; padding: 0 6px; }
+.jpc-toast { position: fixed; left: 50%; bottom: 64px; transform: translate(-50%, 8px); z-index: 901; padding: 7px 12px; border-radius: 8px; background: var(--color-surface-alt); border: 1px solid var(--color-border); color: var(--color-text); font-size: 12px; opacity: 0; pointer-events: none; transition: opacity 160ms ease, transform 160ms ease; }
+.jpc-toast.is-on { opacity: 1; transform: translate(-50%, 0); }
+</style>
+</head><body ${snap.bodyAttrs}>
+${snap.body}
+<div class="jpc-try">
+  <b style="color:var(--color-text)">Try it (preview only)</b>
+  <span>Hover a row for its todos.<br>Click a row for its Plan card, a chip for git or todos.</span>
+  <label>Size <select id="jpc-cap"><option value="8">Max 8 rows, then scroll</option><option value="none">No cap</option></select></label>
+</div>
+<script>
+${js}
+(() => {
+  const cap = document.getElementById("jpc-cap");
+  const apply = (v) => {
+    const sec = document.querySelector("#session-pane .jv-projects");
+    if (v.cap === "8") sec.dataset.cap = "8"; else delete sec.dataset.cap;
+    cap.value = v.cap;
+  };
+  const save = () => { const v = { cap: cap.value }; apply(v); window.ccPreview && window.ccPreview.state.save(v); };
+  cap.addEventListener("change", save);
+  window.ccPreview && window.ccPreview.state.onRestore((v) => { if (v) apply(v); });
+})();
+</script>
+</body></html>
+`;
+  const file = path.join(OUT, "preview-desktop.html");
+  writeFileSync(file, html);
+  // Load the folded page on its own and count its errors, as the panel will.
+  const p2 = await page.context().newPage();
+  p2.on("pageerror", (e) => errors.push(String(e)));
+  await p2.setViewportSize({ width: 1440, height: 900 });
+  await p2.goto(`file:///${file.replace(/\\/g, "/")}`);
+  await p2.waitForTimeout(1500);
+  await p2.screenshot({ path: path.join(OUT, "..", "..", "..", ".for_bepy", "pc-scratch", "preview-check.png") });
+  await p2.locator('.jpc-row[data-key="zng"]').hover();
+  await p2.locator('.jpc-row[data-key="zng"] .jpc-chip[data-pop="git"]').click();
+  await p2.waitForTimeout(300);
+  await p2.screenshot({ path: path.join(OUT, "..", "..", "..", ".for_bepy", "pc-scratch", "preview-check-git.png") });
+  if (errors.length) throw new Error(errors.join("\n"));
+});

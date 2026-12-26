@@ -1,0 +1,180 @@
+/* Projects card revamp, round 8 (2026-12-26): the new parts only. Everything else in the pictures is the app's own
+   stylesheet (jarvis-card.css for the card, its faces and lines; session-statusbar.css for the popover shell;
+   commits-popover.css for the commit rows; motion.css for the loading shimmer), so the build adds these rules to
+   jarvis-card.css and nothing else changes look. Tokens only, no raw colours. */
+
+/* ---- A row: face, git when there is something to push or pull, todos on hover, then the counts chip ------------- */
+
+.jv-projects { --jpc-tile: 44px; }
+.jv-projects .jpc-list { gap: 2px; }
+.jpc-row {
+  gap: 8px;
+  padding: 4px 6px 4px 4px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease;
+}
+@media (hover: hover) {
+  .jpc-row:hover { background-color: color-mix(in srgb, var(--color-text) 4%, transparent); }
+}
+.jpc-row:active { background-color: color-mix(in srgb, var(--color-text) 7%, transparent); }
+.jpc-row.is-popped { background-color: color-mix(in srgb, var(--color-text) 6%, transparent); }
+.jpc-row:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+
+/* Git and todos sit in the free middle; todos fade in on hover after the git chip, in room already free. */
+.jpc-mid { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; }
+.jpc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--color-text) 6%, transparent);
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease, opacity var(--motion-fast) ease, transform var(--motion-fast) var(--motion-ease);
+}
+.jpc-chip > i.ph { font-size: 12.5px; }
+@media (hover: hover) {
+  .jpc-chip:hover { background: color-mix(in srgb, var(--color-text) 12%, transparent); color: var(--color-text); }
+}
+.jpc-chip:active { transform: scale(0.96); }
+.jpc-chip:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.jpc-chip[aria-expanded="true"] { background: color-mix(in srgb, var(--color-text) 12%, transparent); color: var(--color-text); }
+/* No upstream: a quiet struck cloud. Level with upstream draws no git chip at all. */
+.jpc-chip.is-quiet { background: transparent; opacity: 0.55; }
+.jpc-up { color: var(--color-success); }
+.jpc-down { color: var(--color-warning); }
+.jpc-chip[data-pop="todos"] { opacity: 0; transform: translateX(-3px); pointer-events: none; }
+@media (hover: hover) {
+  .jpc-row:hover .jpc-chip[data-pop="todos"] { opacity: 1; transform: none; pointer-events: auto; }
+}
+.jpc-row:focus-within .jpc-chip[data-pop="todos"], .jpc-row.is-popped .jpc-chip[data-pop="todos"] { opacity: 1; transform: none; pointer-events: auto; }
+
+/* One segmented chip of counts: running (red while any chat asks you), queued, done today. Not a button of its own:
+   a click anywhere on the row, the counts included, opens the project's Plan card. */
+.jpc-seg {
+  display: grid;
+  grid-template-columns: repeat(3, var(--jpc-tile));
+  flex: none;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--color-text) 4%, transparent);
+  font: inherit;
+  cursor: pointer;
+  transition: box-shadow var(--motion-fast) ease, transform var(--motion-fast) var(--motion-ease);
+}
+.jpc-seg-n {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  background: color-mix(in srgb, var(--t) 14%, transparent);
+  color: var(--t);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transition: background-color var(--motion-fast) ease;
+}
+/* A hairline of the card's own surface between segments, so it reads as one chip cut in three. */
+.jpc-seg-n + .jpc-seg-n { box-shadow: inset 1px 0 0 var(--color-surface); }
+.jpc-seg-n[data-kind="run"] { --t: var(--jv-work); }
+.jpc-seg-n[data-kind="run"][data-asks] { --t: var(--jv-ask); }
+.jpc-seg-n[data-kind="queue"] { --t: var(--jv-wait); }
+.jpc-seg-n[data-kind="done"] { --t: var(--jv-done); }
+.jpc-seg-n.is-zero { --t: var(--color-text-muted); background: transparent; opacity: 0.45; }
+@media (hover: hover) {
+  .jpc-row:hover .jpc-seg-n:not(.is-zero) { background: color-mix(in srgb, var(--t) 24%, transparent); }
+}
+/* Open: the row keeps its soft fill and the counts their hover tint, as the Plan card marks its open line. No ring. */
+.jpc-row[aria-expanded="true"] .jpc-seg-n:not(.is-zero) { background: color-mix(in srgb, var(--t) 24%, transparent); }
+
+/* The column labels over the segments: icons only, words in their tooltips. */
+.jpc-cols { display: grid; grid-template-columns: repeat(3, var(--jpc-tile)); justify-content: end; padding: 0 6px 2px 0; }
+.jpc-cols i.ph { justify-self: center; font-size: 13px; color: var(--color-text-muted); opacity: 0.8; }
+
+/* ---- Max size: past eight projects the list scrolls inside the card ---------------------------------------------- */
+
+.jv-projects[data-cap="8"] .jpc-list {
+  max-height: calc(8 * (var(--jv-face) + 8px) + 7 * 2px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+/* ---- The side panel: the counts, git and todos each open their breakdown beside the card ------------------------- */
+
+/* The panel hangs off body, outside .jv-projects, so it carries the card's state colours itself. */
+.jpc-pop {
+  --jv-ask: var(--st-question);
+  --jv-work: var(--st-working);
+  --jv-wait: var(--color-text-muted);
+  --jv-done: var(--st-done);
+  position: fixed;
+  width: 320px;
+  max-height: min(420px, 75vh);
+  font-size: 12px;
+}
+.jpc-pop[hidden] { display: none; }
+.jpc-pop .cp-header { gap: 6px; }
+/* The counts open the project's own Plan card (features-card.css draws everything inside it). As a panel it floats
+   with the popover shell's shadow, wide enough for a trail of chat icons. */
+.jpc-pop.jpc-pop-plan { width: 400px; max-height: none; z-index: 500; padding-bottom: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
+/* The panel is as tall as its lines, up to the Plan card's nine, then it scrolls. */
+.jpc-pop-plan .pf-list { height: auto; max-height: var(--pf-h9); }
+/* Its header is the app's card header (`.cdash-h`): the project's face and name, then Open, which opens the
+   project's dashboard, with a divider under it. */
+.jpc-plan-h { margin: 0 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--color-border); }
+.jpc-plan-h .jpc-hface { flex: none; width: 16px; height: 16px; border-radius: 4px; overflow: hidden; font-size: 8px; }
+.jpc-hopen {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+  transition: color var(--motion-fast) ease, background-color var(--motion-fast) ease;
+}
+.jpc-hopen:hover { color: var(--color-primary); background: color-mix(in srgb, var(--color-text) 6%, transparent); }
+.jpc-pop .cp-header em { margin-left: auto; font-style: normal; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.jpc-pop .cp-header .jpc-up, .jpc-pop .cp-header .jpc-down { font-family: var(--font-mono); }
+.jpc-pop .cp-header .jpc-hname { text-transform: none; letter-spacing: 0; color: var(--color-text); }
+.jpc-pop .jv-list { gap: 0; padding: 4px; }
+.jpc-pop .jv-line { padding: 5px 8px; }
+.jpc-pop.cp-popover { font-size: 0.75rem; }
+.jpc-todo .jv-line-i { color: var(--color-text-muted); }
+.jpc-todo[data-claimed] .jv-line-i { color: var(--jv-work); }
+.jpc-pop-more { border-top: 1px solid var(--color-border); }
+.jpc-pop-more .jv-line-n { color: var(--color-text-muted); }
+.jpc-pop-none { margin: 0; padding: 12px; color: var(--color-text-muted); }
+
+/* ---- Loading: the same rows, shimmering, so the card never stands empty ------------------------------------------ */
+
+.jpc-row.is-skel { cursor: default; }
+.jpc-row.is-skel .jv-ic { background: none; }
+.jpc-sk-face { width: var(--jv-face); height: var(--jv-face); border-radius: 9px; }
+.jpc-sk-chip { width: 38px; height: 24px; border-radius: 7px; }
+.jpc-sk-seg { flex: none; width: calc(3 * var(--jpc-tile)); height: 28px; border-radius: 8px; }
+
+/* ---- Empty: said, not blank -------------------------------------------------------------------------------------- */
+
+.jpc-empty { display: flex; align-items: center; gap: 8px; margin: 6px 2px 4px; }
+.jpc-empty i.ph { font-size: 15px; color: var(--jv-done); }
