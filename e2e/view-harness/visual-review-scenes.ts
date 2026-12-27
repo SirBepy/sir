@@ -1507,7 +1507,7 @@ const JARVIS: Scene = {
   },
 };
 
-export const SCENES: Record<string, Scene> = { jarvis: JARVIS, "jarvis-home": JARVIS_HOME,"plan-card": PLAN_CARD, narrow: NARROW, feed: FEED, "feed-jobs": FEED_JOBS, "feed-kinds": FEED_KINDS_SCENE, "settings-feed": SETTINGS_FEED, "status-icon": STATUS_ICON };
+export const SCENES: Record<string, Scene> = { jarvis: JARVIS, "jarvis-home": JARVIS_HOME, "plan-card": PLAN_CARD, narrow: NARROW, feed: FEED, "feed-jobs": FEED_JOBS, "feed-kinds": FEED_KINDS_SCENE, "settings-feed": SETTINGS_FEED, "status-icon": STATUS_ICON };
 
 export function sceneFor(target: string): Scene {
   return SCENES[target] ?? viewScene(target);
