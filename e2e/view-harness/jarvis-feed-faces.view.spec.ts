@@ -13,8 +13,10 @@ import { openJarvis } from "./visual-review-scenes";
 
 /** The project names the Projects card gives each folder: a face says the same name. */
 async function projectNames(page: Page): Promise<Record<string, string>> {
+  // A desktop row names its project first, then its counts ("conductor: 2 running").
   return page.locator("#session-pane .jv-projects .jv-ic").evaluateAll((els) => Object.fromEntries(els.map((e) => [
-    e.querySelector<HTMLElement>(".proj-face")?.dataset.projFace ?? "", e.getAttribute("aria-label") ?? "",
+    e.querySelector<HTMLElement>(".proj-face")?.dataset.projFace ?? "",
+    e.getAttribute("aria-label") ?? e.closest(".jpc-row")?.getAttribute("aria-label")?.split(": ")[0] ?? "",
   ])));
 }
 
@@ -184,13 +186,14 @@ test.describe("phone", () => {
       beforeOpen: async (p) => {
         await p.route("**/api/rpc", async (route) => {
           const method = (route.request().postDataJSON() as { method?: string } | null)?.method;
-          if (method === "load_history_page" || method === "list_pending_prompts") await new Promise((r) => setTimeout(r, 5000));
+          if (method === "load_history_page" || method === "get_history" || method === "list_pending_prompts") await new Promise((r) => setTimeout(r, 5000));
           await route.fallback();
         });
         await p.reload();
       },
     });
-    await page.locator('.cdp-tab[data-page="0"]').tap();
+    // No tap to the Feed's page here: a tap waits for the page to settle, which is after the reads land. The skeleton
+    // is measured from the Feed card's own edge, so which page shows does not matter.
     const skel = page.locator("#session-pane .fd-skel");
     await expect(skel).toBeVisible();
     await expect(skel.locator(".fd-skel-row")).toHaveCount(4);
