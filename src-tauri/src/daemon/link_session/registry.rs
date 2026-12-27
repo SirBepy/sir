@@ -131,6 +131,10 @@ async fn drive(mut server: Engine, mut rx: mpsc::UnboundedReceiver<IrohCarrier>,
     }
 }
 
+/// The device every APK before the per-install id named itself: it says nothing about
+/// which phone it is.
+const LEGACY_DEVICE: &str = "android";
+
 /// What the phone-vanished tracker (`daemon::link_watch`) needs of each session.
 fn session_views(server: &Engine, now: u64) -> Vec<crate::daemon::link_watch::SessionView> {
     server
@@ -140,6 +144,7 @@ fn session_views(server: &Engine, now: u64) -> Vec<crate::daemon::link_watch::Se
             attached: server.attached_conn(&id).is_some(),
             quiet_ms: server.attached_quiet_ms(&id, now),
             streams: server.stream_ids(&id).len(),
+            device: server.session_device(&id).filter(|d| *d != LEGACY_DEVICE).map(str::to_string),
             id,
         })
         .collect()

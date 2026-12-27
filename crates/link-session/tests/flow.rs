@@ -671,3 +671,18 @@ fn eviction_least_recently_attached_first() {
     assert!(rig.server.session_ids().contains(&s6));
     r4.handle.tear();
 }
+
+/// The PC keeps the device a session's `Hello` named, attached or not, so the
+/// phone-vanished tracker can tell two phones' sessions apart.
+#[test]
+fn a_session_keeps_the_device_its_hello_named() {
+    let mut rig = Rig::with(ClientConfig::new("5f0c2e9a41b7d388"), ServerConfig::default());
+    let h = rig.connect();
+    let session = rig.session();
+    assert_eq!(rig.server.session_device(&session), Some("5f0c2e9a41b7d388"));
+    h.tear();
+    rig.advance(100);
+    assert_eq!(rig.server.attached_conn(&session), None, "torn");
+    assert_eq!(rig.server.session_device(&session), Some("5f0c2e9a41b7d388"), "kept while detached");
+    assert_eq!(rig.server.session_device("no-such-session"), None);
+}

@@ -8,7 +8,7 @@
 use super::incident::{Adapter, Context, Sample};
 use std::collections::HashSet;
 use std::future::Future;
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant};
@@ -56,6 +56,8 @@ pub fn relay_now() -> Option<(String, bool)> {
 
 const GW_TIMEOUT: Duration = Duration::from_millis(1_500);
 const RELAY_TIMEOUT: Duration = Duration::from_secs(3);
+/// A relay resolves to a handful of addresses (A and AAAA); more are not tried.
+const RELAY_ADDRS_MAX: usize = 8;
 const CHILD_TIMEOUT: Duration = Duration::from_secs(10);
 /// Ports a home router usually accepts on (web UI, HTTPS UI, DNS over TCP). Only an
 /// accepted connect counts: Windows retries a connect refused with a reset for about a
@@ -118,7 +120,7 @@ impl RealProbes {
     async fn gateway_rtt(&self, ip: IpAddr) -> Option<u32> {
         let ping_only = self.ping_only.lock().map(|s| s.contains(&ip)).unwrap_or(false);
         if !ping_only {
-            if let Some(ms) = tcp_rtt(ip, &GW_PORTS, GW_TIMEOUT).await {
+            if let Some(ms) = tcp_rtt(GW_PORTS.iter().map(|p| SocketAddr::new(ip, *p)).collect(), GW_TIMEOUT).await {
                 return Some(ms);
             }
         }
@@ -159,13 +161,14 @@ impl RealProbes {
     }
 }
 
-/// Connect time of the first port that accepts, or `None` when none does in time.
-async fn tcp_rtt(ip: IpAddr, ports: &[u16], limit: Duration) -> Option<u32> {
+/// Connect time of the first address that accepts, or `None` when none does in time.
+/// Every address is tried at once, so one that never answers costs no extra wait.
+async fn tcp_rtt(addrs: Vec<SocketAddr>, limit: Duration) -> Option<u32> {
     let mut set = tokio::task::JoinSet::new();
-    for &port in ports {
+    for addr in addrs {
         set.spawn(async move {
             let t = Instant::now();
-            tokio::net::TcpStream::connect((ip, port)).await.ok().map(|_| t.elapsed().as_millis() as u32)
+            tokio::net::TcpStream::connect(addr).await.ok().map(|_| t.elapsed().as_millis() as u32)
         });
     }
     tokio::time::timeout(limit, async {
@@ -183,10 +186,13 @@ async fn tcp_rtt(ip: IpAddr, ports: &[u16], limit: Duration) -> Option<u32> {
 
 async fn relay_rtt(host: &str) -> Option<u32> {
     let addrs = tokio::time::timeout(RELAY_TIMEOUT, tokio::net::lookup_host((host, 443))).await.ok()?.ok()?;
-    let addr = addrs.into_iter().next()?;
-    let t = Instant::now();
-    tokio::time::timeout(RELAY_TIMEOUT, tokio::net::TcpStream::connect(addr)).await.ok()?.ok()?;
-    Some(t.elapsed().as_millis() as u32)
+    relay_connect(addrs).await
+}
+
+/// Every resolved address, not just the first: a relay's AAAA record often comes first,
+/// and on a PC with no IPv6 route that one alone would read as a relay out of reach.
+pub(super) async fn relay_connect(addrs: impl IntoIterator<Item = SocketAddr>) -> Option<u32> {
+    tcp_rtt(addrs.into_iter().take(RELAY_ADDRS_MAX).collect(), RELAY_TIMEOUT).await
 }
 
 async fn run(program: &str, args: &[&str]) -> Option<String> {

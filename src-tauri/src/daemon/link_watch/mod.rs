@@ -19,8 +19,9 @@
 //!
 //! The remote server times every request through [`time_request`] (see [`requests`]);
 //! the watch writes those counters as one `req_minute` record per minute that saw
-//! requests, naming the incidents open meanwhile, and each `sample` carries the requests
-//! in flight and the oldest one's wait.
+//! requests, naming the incidents open meanwhile, to `pc-requests.jsonl` beside the
+//! incidents' file, and each `sample` carries the requests in flight and the oldest
+//! one's wait.
 
 mod counters;
 mod incident;
@@ -47,6 +48,8 @@ pub(crate) struct Watch {
     probes: Arc<dyn Probes>,
     clock: Arc<dyn Clock>,
     store: Store,
+    /// `req_minute` records, kept apart from the incidents (see [`store`]).
+    req_store: Store,
     reqs: Arc<ReqTimer>,
     wake: tokio::sync::Notify,
     write_lock: Mutex<()>,
@@ -59,6 +62,7 @@ impl Watch {
             tracker: Mutex::new(Tracker::default()),
             probes,
             clock,
+            req_store: store.requests(),
             store,
             reqs,
             wake: tokio::sync::Notify::new(),
@@ -111,22 +115,21 @@ impl Watch {
             self.lock().add_sample(self.clock.now_ms(), &s);
         }
         let now = self.clock.now_ms();
-        let wait = {
+        let (wait, minute) = {
             let mut t = self.lock();
             t.expire(now);
             self.reqs.note_incidents(&t.open_ids());
-            if let Some(rec) = self.reqs.roll(now, false) {
-                t.push(rec);
-            }
-            t.next_wake(now, self.reqs.due_in(now))
+            let minute = self.reqs.roll(now, false);
+            (t.next_wake(now, self.reqs.due_in(now)), minute)
         };
-        self.flush(false);
+        self.flush(false, minute);
         Duration::from_millis(wait)
     }
 
     /// Drains and writes under `write_lock`, so two flushes never interleave and none
     /// lands after the `pc_off` mark: once stopped, only `stop`'s own flush writes.
-    fn flush(&self, last: bool) {
+    /// `minute` is the request counters' record, for their own file.
+    fn flush(&self, last: bool, minute: Option<serde_json::Value>) {
         let _w = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
         if self.stopped() && !last {
             return;
@@ -134,6 +137,9 @@ impl Watch {
         let (records, lines) = self.lock().drain();
         for l in lines {
             log::info!("{l}");
+        }
+        if let Some(rec) = minute {
+            Self::write_to(&self.req_store, &[rec]);
         }
         self.write(&records);
     }
@@ -143,8 +149,12 @@ impl Watch {
     }
 
     fn write(&self, records: &[serde_json::Value]) {
-        if let Err(e) = self.store.append(records) {
-            log::warn!("link watch: could not write {}: {e}", self.store.path().display());
+        Self::write_to(&self.store, records);
+    }
+
+    fn write_to(store: &Store, records: &[serde_json::Value]) {
+        if let Err(e) = store.append(records) {
+            log::warn!("link watch: could not write {}: {e}", store.path().display());
         }
     }
 
@@ -162,15 +172,10 @@ impl Watch {
     fn stop(&self, reason: &str) {
         self.stopped.store(true, Ordering::SeqCst);
         let now = self.clock.now_ms();
-        {
-            let mut t = self.lock();
-            // The partial minute goes before the `pc_off` mark.
-            if let Some(rec) = self.reqs.roll(now, true) {
-                t.push(rec);
-            }
-            t.shutdown(now, reason);
-        }
-        self.flush(true);
+        // The partial minute is written too.
+        let minute = self.reqs.roll(now, true);
+        self.lock().shutdown(now, reason);
+        self.flush(true, minute);
         self.wake.notify_one();
     }
 }

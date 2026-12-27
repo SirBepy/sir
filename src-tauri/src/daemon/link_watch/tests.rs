@@ -110,13 +110,26 @@ impl Rig {
     }
 }
 
+/// A session of a phone that names no device (an older APK).
 fn view(id: &str, attached: bool, quiet_ms: Option<u64>, streams: usize) -> SessionView {
-    SessionView { id: id.into(), attached, quiet_ms, streams }
+    SessionView { id: id.into(), attached, quiet_ms, streams, device: None }
+}
+
+fn phone_view(id: &str, attached: bool, streams: usize, device: &str) -> SessionView {
+    SessionView { device: Some(device.into()), ..view(id, attached, attached.then_some(0), streams) }
+}
+
+fn read_jsonl(path: &Path) -> Vec<Value> {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    text.lines().map(|l| serde_json::from_str(l).expect("every line is JSON")).collect()
 }
 
 fn records(dir: &Path) -> Vec<Value> {
-    let text = std::fs::read_to_string(dir.join("phone-link").join("pc-watch.jsonl")).unwrap_or_default();
-    text.lines().map(|l| serde_json::from_str(l).expect("every line is JSON")).collect()
+    read_jsonl(&dir.join("phone-link").join("pc-watch.jsonl"))
+}
+
+fn request_records(dir: &Path) -> Vec<Value> {
+    read_jsonl(&dir.join("phone-link").join("pc-requests.jsonl"))
 }
 
 fn of<'a>(recs: &'a [Value], t: &str) -> Vec<&'a Value> {
@@ -163,9 +176,10 @@ async fn a_dropped_session_with_a_slow_gateway_closes_as_pc_network() {
 
 /// Requests the phone made during an incident: each sample carries the request still in
 /// flight and its wait, one `req_minute` record a minute after the watch's first pass
-/// names the open incident, and the exit writes the partial minute before `pc_off`.
+/// names the open incident, and the exit writes the partial minute. The minutes go to
+/// their own file: a day of them would rotate the incidents out of theirs.
 #[tokio::test]
-async fn request_counters_reach_the_file_once_a_minute_linked_to_the_open_incident() {
+async fn request_counters_reach_their_own_file_once_a_minute_linked_to_the_open_incident() {
     let dir = tempfile::tempdir().unwrap();
     let r = rig(dir.path(), sample(Some(2), true));
     let done = |ms| Done { kind: "phone", method: "list_instances".into(), outcome: Outcome::Status(200), ms, up_bytes: None, bytes: Some(900), gzip: true };
@@ -176,7 +190,7 @@ async fn request_counters_reach_the_file_once_a_minute_linked_to_the_open_incide
     r.reqs.lock().start(2, started);
     r.reqs.lock().finish(2, Some(&done(40)));
     r.run_until(59_000).await;
-    assert!(of(&records(dir.path()), "req_minute").is_empty(), "nothing is written per request or before the minute");
+    assert!(request_records(dir.path()).is_empty(), "nothing is written per request or before the minute");
     r.run_until(65_000).await;
 
     let recs = records(dir.path());
@@ -184,7 +198,9 @@ async fn request_counters_reach_the_file_once_a_minute_linked_to_the_open_incide
     let samples = of(&recs, "sample");
     assert!(samples.iter().all(|s| s["req_in_flight"] == 1), "the unanswered request is in flight in every sample");
     assert!(samples[0]["req_oldest_ms"].as_u64().unwrap() >= 3_000);
-    let minutes = of(&recs, "req_minute");
+    assert!(of(&recs, "req_minute").is_empty(), "no minute in the incidents' file");
+    let reqs = request_records(dir.path());
+    let minutes = of(&reqs, "req_minute");
     assert_eq!(minutes.len(), 1);
     assert_eq!(minutes[0]["from"], T0 + 1_000);
     assert_eq!(minutes[0]["at"], T0 + 61_000);
@@ -196,9 +212,28 @@ async fn request_counters_reach_the_file_once_a_minute_linked_to_the_open_incide
     r.at(70_000);
     r.watch.stop("shutdown");
     let recs = records(dir.path());
-    let tail: Vec<&str> = recs.iter().rev().take(3).map(|r| r["t"].as_str().unwrap()).collect();
-    assert_eq!(tail, vec!["pc_off", "incident_close", "req_minute"], "the partial minute goes before the exit's records");
-    assert_eq!(of(&recs, "req_minute")[1]["methods"][0]["slow"], 1);
+    let tail: Vec<&str> = recs.iter().rev().take(2).map(|r| r["t"].as_str().unwrap()).collect();
+    assert_eq!(tail, vec!["pc_off", "incident_close"]);
+    let reqs = request_records(dir.path());
+    assert_eq!(of(&reqs, "req_minute").len(), 2, "the exit writes the partial minute");
+    assert_eq!(of(&reqs, "req_minute")[1]["methods"][0]["slow"], 1);
+}
+
+/// The request counters' file rotates on its own: a full one never pushes an incident
+/// out, and the incidents' file never rotates for it.
+#[test]
+fn the_request_file_rotates_apart_from_the_incidents() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::with_cap(dir.path(), 200);
+    let reqs = store.requests();
+    store.append(&[serde_json::json!({"t": "incident_open", "id": "1"})]).unwrap();
+    for n in 0..20 {
+        reqs.append(&[serde_json::json!({"t": "req_minute", "n": n, "pad": "0123456789012345678901234567890123456789"})]).unwrap();
+    }
+    assert_eq!(records(dir.path()).len(), 1, "the incident is still in its file");
+    assert!(!store.path().with_extension("jsonl.1").exists());
+    assert!(reqs.path().with_extension("jsonl.1").exists());
+    assert_eq!(reqs.last_record().unwrap()["n"], 19);
 }
 
 /// The gateway is fine but the PC's home relay is down in every sample.
@@ -493,9 +528,23 @@ async fn a_gateway_that_never_answered_counts_no_loss() {
 }
 
 /// A gateway never seen answering, lost in every probe while the relay is out of reach
-/// too: the PC's own way out was down.
+/// too (no connect, and iroh not connected to it): the PC's own way out was down.
 #[tokio::test]
 async fn a_dead_gateway_with_the_relay_out_of_reach_is_pc_network() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = rig(dir.path(), Sample { relay_ms: None, ..sample(None, false) });
+    r.observe(0, &[view("s1", true, Some(0), 2)]);
+    r.observe(1_000, &[view("s1", false, None, 2)]);
+    r.run_until(20_000).await;
+    r.observe(20_000, &[view("s1", true, Some(0), 2)]);
+    r.run_until(20_000 + PHONE_WAIT_MS).await;
+    assert_eq!(of(&records(dir.path()), "incident_close")[0]["verdict"], "pc_network");
+}
+
+/// A mute router and a relay connect probe that failed while iroh stayed connected to
+/// that relay: the PC's way out worked, so the router's silence is no loss.
+#[tokio::test]
+async fn a_mute_gateway_and_a_failed_relay_probe_on_a_connected_relay_is_not_pc_network() {
     let dir = tempfile::tempdir().unwrap();
     let r = rig(dir.path(), Sample { relay_ms: None, ..sample(None, true) });
     r.observe(0, &[view("s1", true, Some(0), 2)]);
@@ -503,7 +552,56 @@ async fn a_dead_gateway_with_the_relay_out_of_reach_is_pc_network() {
     r.run_until(20_000).await;
     r.observe(20_000, &[view("s1", true, Some(0), 2)]);
     r.run_until(20_000 + PHONE_WAIT_MS).await;
-    assert_eq!(of(&records(dir.path()), "incident_close")[0]["verdict"], "pc_network");
+    let recs = records(dir.path());
+    let close = of(&recs, "incident_close");
+    assert_eq!(close[0]["verdict"], "unknown", "{}", close[0]["why"]);
+}
+
+/// The relay resolves to an address that refuses (an AAAA with no route) before one that
+/// accepts: the probe still measures the relay.
+#[tokio::test]
+async fn a_relay_probe_tries_every_address_it_resolved() {
+    let open = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let refused = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let ms = probes::relay_connect([refused, open.local_addr().unwrap()]).await;
+    assert!(ms.is_some(), "the second address accepts");
+}
+
+/// Two paired phones: phone B starting a session while phone A's incident is open is not
+/// A coming back, so A's incident stays open and ends when A itself resumes.
+#[tokio::test]
+async fn another_phones_new_session_leaves_the_first_phones_incident_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = rig(dir.path(), sample(Some(2), true));
+    r.observe(0, &[phone_view("a", true, 2, "phone-a")]);
+    r.observe(1_000, &[phone_view("a", false, 2, "phone-a")]);
+    r.run_until(10_000).await;
+    r.observe(10_000, &[phone_view("a", false, 2, "phone-a"), phone_view("b", true, 1, "phone-b")]);
+    r.run_until(20_000).await;
+    assert!(of(&records(dir.path()), "incident_close").is_empty(), "phone B is not phone A back");
+    r.observe(20_000, &[phone_view("a", true, 2, "phone-a"), phone_view("b", true, 1, "phone-b")]);
+    r.run_until(20_000 + PHONE_WAIT_MS).await;
+    let recs = records(dir.path());
+    let close = of(&recs, "incident_close");
+    assert_eq!(close.len(), 1);
+    assert_eq!(close[0]["ended"], "resumed");
+    assert_eq!(close[0]["gone_ms"], 19_000);
+}
+
+/// The same phone back on a new session still ends its own incident as a fresh start.
+#[tokio::test]
+async fn the_same_phone_on_a_new_session_ends_its_incident_as_fresh() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = rig(dir.path(), sample(Some(2), true));
+    r.observe(0, &[phone_view("old", true, 2, "phone-a")]);
+    r.observe(1_000, &[phone_view("old", false, 2, "phone-a")]);
+    r.run_until(12_000).await;
+    r.observe(12_000, &[phone_view("old", false, 2, "phone-a"), phone_view("new", true, 1, "phone-a")]);
+    r.run_until(12_000 + PHONE_WAIT_MS).await;
+    let recs = records(dir.path());
+    let close = of(&recs, "incident_close");
+    assert_eq!(close.len(), 1);
+    assert_eq!(close[0]["ended"], "fresh");
 }
 
 /// A pass whose probes take 40 s is not a PC that slept, even when the session driver's

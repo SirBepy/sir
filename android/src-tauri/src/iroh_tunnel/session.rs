@@ -367,7 +367,7 @@ async fn dial_link(tunnel: Arc<Tunnel>, endpoint: Option<Endpoint>, built: Built
 }
 
 fn new_engine() -> Client<IrohCarrier, BufSock> {
-    Client::new(ClientConfig::new("android"))
+    Client::new(ClientConfig::new(crate::link_device::name()))
 }
 
 /// The link task's state.

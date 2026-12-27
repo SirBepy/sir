@@ -1,6 +1,7 @@
 mod forward;
 mod iroh_tunnel;
 mod journal;
+mod link_device;
 // Only the Android build registers the plugin; the host build compiles `ingest` for its tests.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 mod link_life;
@@ -37,6 +38,15 @@ pub fn run() {
         .manage(IrohTunnelState::default())
         .invoke_handler(tauri::generate_handler![start_iroh_tunnel, probe_iroh_tunnel])
         .setup(|_app| {
+            // Before the page can start a tunnel, so its first `Hello` names this phone.
+            #[cfg(target_os = "android")]
+            {
+                use tauri::Manager as _;
+                match _app.path().app_data_dir() {
+                    Ok(dir) => link_device::load(&dir),
+                    Err(e) => log::warn!("link device id not kept: no app data folder: {e}"),
+                }
+            }
             #[cfg(mobile)]
             _app.handle().plugin(tauri_plugin_barcode_scanner::init())?;
             // Starts the background voice upload; its Kotlin half owns the index.

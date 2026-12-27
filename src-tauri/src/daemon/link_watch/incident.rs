@@ -59,6 +59,9 @@ pub struct SessionView {
     /// Milliseconds since the attached connection last sent a control byte.
     pub quiet_ms: Option<u64>,
     pub streams: usize,
+    /// The phone that opened the session, as its `Hello` named it; `None` for a phone
+    /// that names none (an older APK), which can be any phone.
+    pub device: Option<String>,
 }
 
 /// One probe round. `None` fields were not measured (no gateway known, no endpoint).
@@ -148,6 +151,8 @@ impl Ended {
 struct Incident {
     id: String,
     session: String,
+    /// The vanished session's phone (`SessionView::device`).
+    device: Option<String>,
     cause: Cause,
     opened: u64,
     close_reason: Option<String>,
@@ -159,7 +164,8 @@ struct Incident {
     gw_probes: u32,
     relay_probes: u32,
     relay_down: u32,
-    /// Samples whose TCP connect to the home relay failed.
+    /// Samples whose TCP connect to the home relay failed while the endpoint was not
+    /// connected to it either.
     relay_unreachable: u32,
     relays: Vec<String>,
     max_rx_bps: u64,
@@ -228,7 +234,7 @@ impl Tracker {
                         changed = true;
                     }
                     (None, true) if !self.superseded.contains(&v.id) => {
-                        changed |= self.open_incident(now, &v.id, Cause::Quiet)
+                        changed |= self.open_incident(now, v, Cause::Quiet)
                     }
                     _ => {}
                 }
@@ -236,9 +242,13 @@ impl Tracker {
                     // A session never seen before is a fresh start: it ends the oldest
                     // incident whose own session is not attached, or went silent while
                     // still attached (its phone came back before the dead-peer rule ran).
+                    // Only that phone's own: a second paired phone starting is not the
+                    // first one back. A phone that names no device can be either.
                     let seen = &self.seen;
                     let gone = self.open.iter().position(|i| {
-                        i.session != v.id && (i.cause == Cause::Quiet || !seen.get(&i.session).copied().unwrap_or(false))
+                        i.session != v.id
+                            && (i.cause == Cause::Quiet || !seen.get(&i.session).copied().unwrap_or(false))
+                            && i.device.as_deref().zip(v.device.as_deref()).is_none_or(|(a, b)| a == b)
                     });
                     if let Some(ix) = gone {
                         self.superseded.insert(self.open[ix].session.clone());
@@ -253,7 +263,7 @@ impl Tracker {
                     }
                     // A session with no streams detaching is the phone's own idle close.
                     None if v.streams > 0 && !self.superseded.contains(&v.id) => {
-                        changed |= self.open_incident(now, &v.id, Cause::Detached)
+                        changed |= self.open_incident(now, v, Cause::Detached)
                     }
                     None => {}
                 }
@@ -382,7 +392,8 @@ impl Tracker {
                 }
             }
             if let Some(r) = &s.relay {
-                if s.relay_ms.is_none() {
+                // A failed connect while iroh holds the relay is the probe's own miss.
+                if s.relay_ms.is_none() && s.relay_connected != Some(true) {
                     i.relay_unreachable += 1;
                 }
                 if !i.relays.contains(r) {
@@ -468,17 +479,13 @@ impl Tracker {
         self.open.iter().map(|i| i.id.clone()).collect()
     }
 
-    /// A record from outside the tracker (the request counters), written with its own.
-    pub fn push(&mut self, rec: Value) {
-        self.out.push(rec);
-    }
-
     /// Records to append to the store, and lines for `daemon.log`.
     pub fn drain(&mut self) -> (Vec<Value>, Vec<String>) {
         (std::mem::take(&mut self.out), std::mem::take(&mut self.lines))
     }
 
-    fn open_incident(&mut self, now: u64, session: &str, cause: Cause) -> bool {
+    fn open_incident(&mut self, now: u64, view: &SessionView, cause: Cause) -> bool {
+        let session = view.id.as_str();
         if self.open.len() >= MAX_OPEN {
             return false;
         }
@@ -503,6 +510,7 @@ impl Tracker {
         self.open.push(Incident {
             id,
             session: session.to_string(),
+            device: view.device.clone(),
             cause,
             opened: now,
             close_reason,
@@ -610,7 +618,8 @@ impl Tracker {
         }
         let p50 = median(&inc.gw_rtts);
         // Lost gateway probes count when that gateway answered before, or when the relay
-        // was out of reach too (the PC's way out was down, not just a mute router).
+        // was out of reach too (the PC's way out was down, not just a mute router). A relay
+        // iroh stayed connected to is not out of reach, whatever its connect probe said.
         let answers = inc.ctx.as_ref().and_then(|c| c.gateway).is_some_and(|g| self.answered_gw.contains(&g));
         let cut_off = inc.samples > 0 && inc.relay_unreachable * 2 >= inc.samples;
         let loss = loss_pct(inc).filter(|_| answers || cut_off);

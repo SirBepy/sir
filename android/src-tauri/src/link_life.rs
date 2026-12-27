@@ -30,8 +30,11 @@ pub(crate) struct NetMemo(Mutex<Option<String>>);
 /// Journals one event from `LinkLifecycle.kt`: `{"k":kind,"t":ms,"d":detail}`,
 /// or for the network `{"k":"net","t":ms,"state":"up|changed|lost",
 /// "transport":..,"validated":bool,"metered":bool,"down_kbps":n,"up_kbps":n}`.
-/// `t` is when Android reported it (the exit reason carries the old process's
-/// own time); `now_ms` stands in when it is missing. Returns whether a line was written.
+/// `t` is when Android reported it; `now_ms` stands in when it is missing. An
+/// `exit` line's `t` is the old process's end, from before this process's own
+/// lines, so it is journaled at `now_ms` with that time as `ended_at_ms=`: the
+/// page uploads only lines newer than the newest it sent, and would skip it.
+/// Returns whether a line was written.
 pub(crate) fn ingest(journal: &Journal, memo: &NetMemo, now_ms: u64, body: &str) -> Result<bool, String> {
     let v: serde_json::Value = serde_json::from_str(body).map_err(|e| format!("not json: {e}"))?;
     let kind = v["k"].as_str().ok_or("no kind")?;
@@ -39,6 +42,12 @@ pub(crate) fn ingest(journal: &Journal, memo: &NetMemo, now_ms: u64, body: &str)
         return Err(format!("unknown kind {kind}"));
     }
     let t = v["t"].as_u64().filter(|t| *t > 0).unwrap_or(now_ms);
+    if kind == "exit" {
+        let detail = v["d"].as_str().ok_or("no detail")?;
+        // First, so a long `why=` is what the journal's length cap cuts.
+        journal.record(now_ms, kind, &format!("ended_at_ms={t} {detail}"));
+        return Ok(true);
+    }
     if kind != "net" {
         let detail = v["d"].as_str().ok_or("no detail")?;
         journal.record(t, kind, detail);
@@ -148,7 +157,19 @@ mod tests {
         let json = j.snapshot_json(0);
         assert!(json.contains("{\"t\":42,\"k\":\"life\",\"d\":\"start away_ms=1500\"}"), "{json}");
         assert!(json.contains("{\"t\":999,\"k\":\"screen\",\"d\":\"off\"}"), "no time means now: {json}");
-        assert!(json.contains("{\"t\":7,\"k\":\"exit\",\"d\":\"reason=low_memory status=0\"}"), "{json}");
+        assert!(json.contains("{\"t\":999,\"k\":\"exit\",\"d\":\"ended_at_ms=7 reason=low_memory status=0\"}"), "{json}");
+    }
+
+    /// The new process's tunnel lines come first and the page may upload them before
+    /// Kotlin's channel hands over the old process's exit: the exit line still lands
+    /// after them, so the page's "newer than the newest sent" rule uploads it.
+    #[test]
+    fn an_exit_line_lands_after_this_processs_own_lines_with_the_old_end_in_its_detail() {
+        let j = Journal::new();
+        j.record(500, "bind", "id=ab ms=40");
+        assert_eq!(ingest(&j, &NetMemo::default(), 600, r#"{"k":"exit","t":7,"d":"reason=freezer status=0"}"#), Ok(true));
+        let json = j.snapshot_json(0);
+        assert!(json.contains("{\"t\":600,\"k\":\"exit\",\"d\":\"ended_at_ms=7 reason=freezer status=0\"}"), "{json}");
     }
 
     #[test]

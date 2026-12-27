@@ -1,5 +1,7 @@
 //! `<data_dir>/phone-link/pc-watch.jsonl`: one JSON object per line, rotated at 5 MB
-//! with one old file (`pc-watch.jsonl.1`) kept.
+//! with one old file (`pc-watch.jsonl.1`) kept. The request counters' `req_minute`
+//! records go to `pc-requests.jsonl` beside it, rotated the same way: one a minute
+//! fills 5 MB in about a day of phone use, which would push the incidents out.
 
 use serde_json::Value;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -21,6 +23,11 @@ impl Store {
 
     pub fn with_cap(data_dir: &Path, rotate_at: u64) -> Self {
         Self { path: data_dir.join("phone-link").join("pc-watch.jsonl"), rotate_at }
+    }
+
+    /// The request counters' file, in the same folder with the same cap.
+    pub fn requests(&self) -> Self {
+        Self { path: self.path.with_file_name("pc-requests.jsonl"), rotate_at: self.rotate_at }
     }
 
     pub fn path(&self) -> &Path {

@@ -23,6 +23,9 @@ use std::collections::BTreeMap;
 /// Handle of one connection inside a [`Server`].
 pub type ConnId = u64;
 
+/// A `Hello`'s device name is kept per session up to this length.
+const DEVICE_MAX_CHARS: usize = 64;
+
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
     /// `Welcome.grace_s`: how long a detached session with streams is kept.
@@ -88,6 +91,8 @@ struct Conn<C> {
 
 struct Session<S: Socket> {
     id: String,
+    /// What the `Hello` that created the session named its device.
+    device: String,
     token: Token,
     /// The token before the last rotation, valid until its expiry or until `token` is
     /// first presented, so a `Welcome` lost in flight cannot strand the phone.
@@ -187,6 +192,12 @@ impl<C: Carrier, U: Upstream, E: Entropy> Server<C, U, E> {
 
     pub fn session_count(&self) -> usize {
         self.sessions.len()
+    }
+
+    /// The device the phone named in the `Hello` that created the session, attached or
+    /// not. Unauthenticated: a label for telling sessions apart, never an identity check.
+    pub fn session_device(&self, session: &str) -> Option<&str> {
+        self.sessions.get(session).map(|s| s.device.as_str())
     }
 
     /// The connection a session is attached to, if any.
@@ -360,14 +371,14 @@ impl<C: Carrier, U: Upstream, E: Entropy> Server<C, U, E> {
     fn on_frame(&mut self, id: ConnId, frame: Control, now: Millis) {
         if let Control::Hello {
             v,
+            device,
             session,
             token,
             ctl_seen,
             live,
-            ..
         } = frame
         {
-            self.on_hello(id, v, session, token, ctl_seen, live, now);
+            self.on_hello(id, v, device, session, token, ctl_seen, live, now);
             return;
         }
         let Some(sess_id) = self.conns.get(&id).and_then(|c| c.session.clone()) else {
@@ -435,6 +446,7 @@ impl<C: Carrier, U: Upstream, E: Entropy> Server<C, U, E> {
         &mut self,
         id: ConnId,
         v: u32,
+        device: String,
         session: Option<String>,
         token: Option<Token>,
         ctl_seen: u64,
@@ -464,6 +476,7 @@ impl<C: Carrier, U: Upstream, E: Entropy> Server<C, U, E> {
                 let sess_id = new_session_id(&mut self.entropy);
                 let s = Session {
                     id: sess_id.clone(),
+                    device: device.chars().take(DEVICE_MAX_CHARS).collect(),
                     token: new_token(&mut self.entropy),
                     prev: None,
                     conn: None,
