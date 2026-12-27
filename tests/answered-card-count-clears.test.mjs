@@ -140,6 +140,23 @@ describe("an answered card stops counting on its chat", () => {
     }
   });
 
+  it("the desktop re-read leaves the card on screen to the focus read, so one missed read never wipes a half-typed answer", async () => {
+    vi.useFakeTimers();
+    const stop = startDesktopPromptReconcile();
+    try {
+      storePendingPrompt("SUB", { kind: "question", payload: SUB_CARD });
+      qs.setActiveCard({ id: "p-sub" });
+      transportCall.mockResolvedValue([]);
+
+      await vi.advanceTimersByTimeAsync(DESKTOP_RECONCILE_MS);
+
+      expect(peekPendingPrompt("SUB")?.payload.id).toBe("p-sub");
+      expect(qs.getActiveCardId()).toBe("p-sub");
+    } finally {
+      stop();
+    }
+  });
+
   it("the desktop re-read leaves a card rebuilt from the transcript alone", async () => {
     vi.useFakeTimers();
     const stop = startDesktopPromptReconcile();

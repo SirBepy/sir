@@ -114,9 +114,12 @@ async function surfaceParkedQuestion(
     // Switched away mid-fetch: keep the park for the next switch-back, unless the
     // daemon dropped it meanwhile. Its `prompt-resolved` already fired while the
     // slot was taken, so nothing would ever clear a re-park and the chat would
-    // count a question Joe had answered.
-    if (!gone && !peekPendingPrompt(askerId)) storePendingPrompt(askerId, pending);
-    rerenderSidebar();
+    // count a question Joe had answered. The resolve also drops its draft and queue.
+    if (gone) handlePromptResolved(pending.payload.id, true);
+    else {
+      if (!peekPendingPrompt(askerId)) storePendingPrompt(askerId, pending);
+      rerenderSidebar();
+    }
     return;
   }
   if (gone) {

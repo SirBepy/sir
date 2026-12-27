@@ -488,13 +488,16 @@ export function handlePromptResolved(id: string, durable = false): void {
   if (shownOn && (durable || !isActive)) surfaceNextForDisplay(shownOn);
 }
 
-/** On regaining visibility/focus, reconcile against the daemon's CURRENT
- *  pending set - a diff-based poll only detects a removal it was awake for. */
+/** On regaining visibility/focus, on reconnect and on the desktop's timer, reconcile
+ *  against the daemon's CURRENT pending set - a diff-based poll only detects a
+ *  removal it was awake for. */
 let reconcileInFlight = false;
 
 /** Every prompt id this window holds: the card on screen, each asker's slot, and
- *  what waits behind a slot. */
-function knownPromptIds(): Set<string> {
+ *  what waits behind a slot. `keepOnScreen` leaves out the card and secret on screen,
+ *  whose durable resolve would wipe what Joe is typing on one read that missed it. */
+function knownPromptIds(keepOnScreen = false): Set<string> {
+  const onScreen = keepOnScreen ? new Set([getActiveCardId(), getActiveSecretId()]) : new Set<string | null>();
   const known = new Set<string>();
   // A card rebuilt from the transcript (the daemon lost its store in a restart) was never
   // in the daemon's set: missing from a read, it is not answered, so it is no known id.
@@ -510,12 +513,13 @@ function knownPromptIds(): Set<string> {
   const activeId = getActiveCardId();
   // A correction card is no prompt of the daemon's: reconciled, it would count as resolved and close.
   if (activeId && !isCorrectionOnScreen() && !rebuilt.has(activeId)) known.add(activeId);
+  for (const id of onScreen) if (id) known.delete(id);
   return known;
 }
 
-export async function reconcileKnownPrompts(): Promise<void> {
+export async function reconcileKnownPrompts(opts: { keepOnScreen?: boolean } = {}): Promise<void> {
   if (reconcileInFlight) return;
-  const known = knownPromptIds();
+  const known = knownPromptIds(opts.keepOnScreen === true);
   if (known.size === 0) return;
   reconcileInFlight = true;
   try {
@@ -689,7 +693,7 @@ export const DESKTOP_RECONCILE_MS = 5_000;
  *  clears it: the chat kept counting a question answered minutes before until the
  *  window next took focus. The phone re-reads its known ids on every tick (`known` in
  *  startPromptFeed); this is the desktop's same read, and it costs nothing while the
- *  window holds no card. */
+ *  window holds no card. The card on screen is left to the focus read and the poll. */
 export function startDesktopPromptReconcile(): () => void {
-  return visibleInterval(() => void reconcileKnownPrompts(), DESKTOP_RECONCILE_MS);
+  return visibleInterval(() => void reconcileKnownPrompts({ keepOnScreen: true }), DESKTOP_RECONCILE_MS);
 }
