@@ -59,16 +59,21 @@ test.describe("view-harness / header of a group main chat", () => {
     await expect(header).toHaveClass(/is-group-main/);
     await expect(header.locator(".meta-proj")).toHaveText("Zirtue");
     const chip = header.locator(".meta-acct .header-account-chip");
-    await expect(chip).toBeVisible();
     await expect(chip).toContainText("Zirtue max");
     await expect(chip).toHaveAttribute("title", "Billed to Zirtue max");
+    // The desktop draws no header (no bars across the top, Joe 2026-12-27): the chips under the message box
+    // name the account instead, with the one account there is.
+    const sbChip = page.locator("#session-pane .session-statusbar .sb-account");
+    await expect(sbChip).toBeVisible();
+    await expect(sbChip).toContainText("Zirtue max");
     await capture(page, "group-header-account");
   });
 
-  // The statusline names the account once there are two to tell apart; the header's tag then
-  // stands down. Counted over both places so "twice" and "nowhere" each fail.
+  // The statusline names the account once there are two to tell apart, and on the desktop always (it has no
+  // header); the header's tag then stands down. Counted over both places so "twice" and "nowhere" each fail.
   for (const width of [1280, 600]) {
-    for (const [accounts, where] of [[[ACCOUNT, SECOND], ".session-statusbar .sb-account"], [[ACCOUNT], ".header-account-chip"]] as const) {
+    for (const [accounts, phoneWhere] of [[[ACCOUNT, SECOND], ".session-statusbar .sb-account"], [[ACCOUNT], ".header-account-chip"]] as const) {
+      const where = width > 768 ? ".session-statusbar .sb-account" : phoneWhere;
       test(`at ${width}px with ${accounts.length} account(s) the account shows once`, async ({ page }) => {
         await page.setViewportSize({ width, height: 800 });
         await mountView(page, { view: "sessions", invoke: { ...INVOKE, list_accounts: [...accounts] } });

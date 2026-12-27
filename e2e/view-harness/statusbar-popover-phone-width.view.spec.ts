@@ -57,3 +57,4 @@ test.describe("view-harness / statusbar popover width on a phone", () => {
 // Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.
 // Reviewed 2026-12-23 (Google provider mark on the model chip and phone header, provider-marked slash rows): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-27 for round R3b (one back arrow a level up, Jarvis's header reads Jarvis alone, header and chips on the grid's edge): passes unchanged.
+// Reviewed 2026-12-27 for round R4 (the desktop has no bars across the top: the header shows only its back arrow, floating left of the grid, the chips sit under the message box, a group main chat's chips name its account, Ctrl+Shift+D opens the project page in place): passes unchanged.

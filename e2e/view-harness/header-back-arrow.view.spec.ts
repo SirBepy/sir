@@ -23,36 +23,45 @@ async function pressBack(page: Page): Promise<void> {
   await page.evaluate(async () => (await import("/shared/back-button.ts")).handleBack());
 }
 
-test("desktop at 1280: Jarvis reads Jarvis alone, a project's arrow goes to Jarvis, a sub's to its project, all on the grid's edge", async ({ page }) => {
+const box = async (page: Page, sel: string) => (await page.locator(sel).first().boundingBox())!;
+
+test("desktop at 1280: no bars across the top, a project's arrow floats left of the grid and goes to Jarvis, a sub's to its project", async ({ page }) => {
   await openJarvis(page, "desktop", { inChats: true });
   expect(page.viewportSize()?.width).toBe(1280);
   await onChat(page, "jarvis");
-  const grid = await left(page, "#session-pane .cdash-grid");
+  const grid = await box(page, "#session-pane .cdash-grid");
 
-  // Jarvis: no arrow, no avatar, no project chip, and the title is the header's first item, on the grid's edge.
+  // Jarvis: no arrow, and nothing of the header shows (Joe, 2026-12-27: no top bars on the desktop).
   await expect(page.locator(BACK)).toHaveCount(0);
-  await expect(page.locator(`${HEADER} .title`)).toHaveText("Jarvis");
-  await expect(page.locator(`${HEADER} .session-header-avatar-wrap`)).toBeHidden();
+  await expect(page.locator(`${HEADER} .title`)).toBeHidden();
   await expect(page.locator(`${HEADER} .meta-proj`)).toBeHidden();
-  expect(Math.abs(await left(page, `${HEADER} .title`) - grid)).toBeLessThanOrEqual(1);
-  // The chips row starts on the same edge.
-  const chips = await page.locator("#session-pane > .session-statusbar").evaluate((el) =>
-    el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft));
-  expect(Math.abs(chips - grid)).toBeLessThanOrEqual(1);
-  const jarvisHeight = (await page.locator(HEADER).boundingBox())!.height;
+  // The page starts at the top, and the chips sit under the message box, its field's left edge.
+  expect(grid.y).toBeLessThan(20);
+  const chips = await box(page, "#session-pane > .session-statusbar");
+  const shell = await box(page, "#session-pane > .composer-shell");
+  expect(chips.y).toBeGreaterThanOrEqual(shell.y + shell.height - 8);
+  expect(Math.abs(chips.x - (shell.x + 6))).toBeLessThanOrEqual(1);
   await page.screenshot({ path: test.info().outputPath("desktop-jarvis.png") });
 
-  // A project: one arrow, back to Jarvis, its box on the grid's edge.
+  // A project: one arrow, back to Jarvis, floating in the gutter 8px before the grid.
   await openChat(page, "cc");
   await onChat(page, "cc");
   await expect(page.locator(BACK)).toHaveCount(1);
   await expect(page.locator(BACK)).toHaveAttribute("aria-label", "Back to Jarvis");
+  await expect(page.locator(`${HEADER} .meta-proj`)).toBeHidden();
   await page.locator("#session-pane .cdash-grid").first().waitFor();
-  expect(Math.abs(await left(page, BACK) - await left(page, "#session-pane .cdash-grid"))).toBeLessThanOrEqual(1);
-  // Jarvis's header, its title alone, is as tall as a project's with its arrow: nothing below moves.
-  expect(Math.abs((await page.locator(HEADER).boundingBox())!.height - jarvisHeight)).toBeLessThanOrEqual(1);
+  const arrow = await box(page, BACK);
+  const projectGrid = await box(page, "#session-pane .cdash-grid");
+  expect(Math.abs(arrow.x + arrow.width + 8 - projectGrid.x)).toBeLessThanOrEqual(1);
+  // Nothing moves down from Jarvis to a project: the arrow takes no line of its own.
+  expect(Math.abs(projectGrid.y - grid.y)).toBeLessThanOrEqual(1);
   await page.waitForTimeout(500);
   await page.screenshot({ path: test.info().outputPath("desktop-one-project.png") });
+
+  // A narrow window has no gutter for the arrow: the page starts below it instead.
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await expect.poll(async () => (await box(page, "#session-pane .cdash-grid")).y).toBeGreaterThanOrEqual((await box(page, BACK)).y + 36);
+  await page.setViewportSize({ width: 1280, height: 860 });
 
   // A sub: its one arrow goes to its main chat.
   await openChat(page, "cc1");

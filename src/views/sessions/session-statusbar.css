@@ -49,9 +49,30 @@
   position: relative;
 }
 
-/* The chips start under the header's first item, on the dashboard grid's left edge (session-header.css). */
+/* The desktop has no bars across the top (Joe, 2026-12-27): the chips sit under the message box,
+   lined up with the field inside it (.composer-shell's margin plus .session-composer's 6px), with no
+   band of their own. `order` moves them below the composer while the DOM keeps its mount order. */
 @media (min-width: 769px) {
-  .view-sessions .session-pane > .session-statusbar { padding-left: max(20px, calc((100% - 1100px) / 2)); }
+  .view-sessions .session-pane > .composer-shell { order: 1; }
+  .view-sessions .session-pane > :is(.session-statusbar, .session-statusbar-host) {
+    order: 2;
+    margin: -8px max(18px, calc((100% - 900px) / 2 + 6px)) 8px;
+  }
+  .view-sessions .session-pane > .session-statusbar {
+    padding: 0;
+    background: none;
+    border-bottom: 0;
+  }
+  .view-sessions .session-pane > .session-statusbar-host .session-statusbar-skeleton {
+    background: none;
+    border-bottom: 0;
+    justify-content: flex-start;
+  }
+  /* The message box narrows to the chat's half beside an open chat sheet (chat-sheet.css): its chips follow. */
+  .view-sessions .session-pane[data-chat-sheet][data-sheet-split] > :is(.session-statusbar, .session-statusbar-host) {
+    margin-left: 18px;
+    margin-right: calc(100% - 6px - 500px);
+  }
 }
 
 /* Vertical stack of statusline rows; each .sb-row is one horizontal chip line. */

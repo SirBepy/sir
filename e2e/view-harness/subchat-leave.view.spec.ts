@@ -157,3 +157,4 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
   });
 }
 // Reviewed 2026-12-26 (Jarvis is the way into a chat): the main chat's presence is read from the view's own chat list; what this spec asserts is unchanged.
+// Reviewed 2026-12-27 for round R4 (the desktop has no bars across the top: the header shows only its back arrow, floating left of the grid, the chips sit under the message box, a group main chat's chips name its account, Ctrl+Shift+D opens the project page in place): passes unchanged.

@@ -81,11 +81,13 @@ async function mount(page: Page, phone: boolean, size: { width: number; height: 
 }
 
 // A right-click on the open chat's header avatar (it carries data-chat-menu-id; a main chat's title is hidden) opens that chat's menu.
+// The desktop draws no header (no bars across the top, Joe 2026-12-27), so the event goes to the node itself: what
+// these tests pin is the menu's items, which the command palette's "This chat" group lists on the desktop.
 async function openMenuOf(page: Page, id: string): Promise<void> {
   await openChat(page, id);
   const face = page.locator("#session-pane .session-header .session-header-avatar-wrap");
   await expect(face).toHaveAttribute("data-chat-menu-id", id);
-  await face.click({ button: "right" });
+  await face.dispatchEvent("contextmenu");
 }
 const title = (page: Page) => page.locator("#session-pane .session-header .title");
 const calls = async (page: Page, cmd: string) => (await invokeCalls(page)).filter((c) => c.cmd === cmd);

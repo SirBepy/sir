@@ -31,6 +31,9 @@ export interface ChipRenderCtx {
   hostAccounts?: ChipAccount[] | null;
   // One line of what the account's provider reports ("$12.40 left"), for the chip's tooltip. Endpoint accounts only.
   accountNote?: string | null;
+  // The account chip shows even with one account: a group's main chat names the account its turns
+  // bill (Joe, 2026-11-30), and on the desktop the chips are the only place left to say it.
+  pinAccount?: boolean;
   gitInfo: GitInfo;
   gitInfoLoaded: boolean;
   // Set only in a repo group's main chat: the `git` chip then draws the group's
@@ -135,8 +138,9 @@ export function renderChip(type: ChipType, ctx: ChipRenderCtx): string {
     case "account": {
       // Naming the only account is zero information (todo 883) - the chip
       // only earns its pixels once there's a second one to distinguish from.
+      // A pinned account (a group's main chat on the desktop) is named even when it is the only one.
       const host = ctx.hostAccounts;
-      if ((host ?? listCachedAccounts()).length <= 1) return "";
+      if (!ctx.pinAccount && (host ?? listCachedAccounts()).length <= 1) return "";
       const acc = host ? host.find((a) => a.id === ctx.accountId) ?? null : getCachedAccount(ctx.accountId);
       // A draft with no bound or default account starts with none picked
       // (new-chat-config.ts); the chip is how it gets one.

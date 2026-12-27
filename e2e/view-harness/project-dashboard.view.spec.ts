@@ -118,10 +118,12 @@ async function mountWithDashboard(page: Page, invoke: Record<string, unknown> = 
 
 const card = (page: Page, id: string) => page.locator(`.pd-root [data-pd-card="${id}"]`);
 
-/** Opens a chat, then its project's dashboard page from the header's project name. */
+/** Opens a chat, then its project's dashboard page with Ctrl+Shift+D: the desktop draws no
+ *  header to click (no bars across the top, Joe 2026-12-27). */
 async function openPageFrom(page: Page, sessionId: string): Promise<void> {
   await openChat(page, sessionId);
-  await page.locator("#session-pane .session-header .meta-proj").click();
+  await expect(page.locator("#session-pane .session-header .meta-proj")).toBeHidden();
+  await page.keyboard.press("Control+Shift+D");
   await expect(page.locator(".pd-root.is-page")).toBeVisible();
 }
 
@@ -192,7 +194,7 @@ test.describe("view-harness / project dashboard", () => {
     await page.keyboard.up("Alt");
   });
 
-  test("the chat header's project name opens the page: back, header, past results first, chips last", async ({ page }) => {
+  test("Ctrl+Shift+D opens the chat's project page: back, header, past results first, chips last", async ({ page }) => {
     await mountWithDashboard(page);
     await openPageFrom(page, "s-q");
 

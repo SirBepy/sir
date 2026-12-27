@@ -159,6 +159,13 @@ export function queueNewChat(project: { path: string; name: string }, config: Se
  *  header's project name, the chat menu, Ctrl+Shift+D, or the Home screen via
  *  the Chats window's cross-window request. Not mounted: queued for the next mount. */
 export function openProjectDashboard(cwd: string, projectId: string | null = null): void {
+  // Navigating to the Chats view it already shows would remount it, and the page's Back would
+  // find no chat to return to (as selectInChats).
+  if (_pane && _paneReady && getActiveView() === "sessions") {
+    closeSettingsPopup();
+    void openDashboardPage(cwd, projectId);
+    return;
+  }
   showView("sessions");
   if (_pane) void openDashboardPage(cwd, projectId);
   else _pendingDashboard = { cwd, projectId };

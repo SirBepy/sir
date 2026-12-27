@@ -27,6 +27,10 @@ const BASE_INVOKE = {
 
 async function openClearContextConfirm(page: import("@playwright/test").Page): Promise<void> {
   await mountView(page, { view: "detached?session=jarvis-old", invoke: BASE_INVOKE });
+  // The window's one menu button stays on the desktop, which draws no header bar: in the top right corner.
+  const kebab = (await page.locator(".jarvis-kebab-btn").boundingBox())!;
+  expect(kebab.x).toBeGreaterThan(page.viewportSize()!.width / 2);
+  expect(kebab.y).toBeLessThan(40);
   await page.locator(".jarvis-kebab-btn").click();
   await page.locator(".smore-item", { hasText: "Clear context" }).click();
   await page.locator(".app-confirm-overlay").waitFor();
@@ -39,14 +43,15 @@ test.describe("view-harness / Jarvis clear-context confirmation", () => {
 
     const calls = await invokeCalls(page);
     expect(calls.some((c) => c.cmd === "clear_jarvis_context")).toBe(false);
-    await expect(page.locator(".session-header .title")).toHaveText("Jarvis Old");
+    // Jarvis's header reads "Jarvis" whatever the chat is named (round R3b), so the chat is told by its id.
+    await expect(page.locator(".session-header .title")).toHaveAttribute("data-chat-menu-id", "jarvis-old");
   });
 
   test("accepting the confirm invokes clear-context once and re-mounts the pane", async ({ page }) => {
     await openClearContextConfirm(page);
     await page.locator(".app-confirm-ok").click();
 
-    await expect(page.locator(".session-header .title")).toHaveText("Jarvis New");
+    await expect(page.locator(".session-header .title")).toHaveAttribute("data-chat-menu-id", "jarvis-new");
     const calls = await invokeCalls(page);
     const clears = calls.filter((c) => c.cmd === "clear_jarvis_context");
     expect(clears).toEqual([{ cmd: "clear_jarvis_context", args: { sessionId: "jarvis-old" } }]);

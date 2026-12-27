@@ -17,8 +17,9 @@ import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, o
 
 const SESSION = sessionInstance();
 
-test("desktop header's project name is only as wide as its text", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
+// The desktop draws no header text (no bars across the top, Joe 2026-12-27), so the chip is pinned at phone width.
+test("the header's project name is only as wide as its text", async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 800 });
   await mountView(page, {
     view: "sessions",
     invoke: {
