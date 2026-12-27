@@ -1,4 +1,7 @@
-#!/usr/bin/env node
+// No `#!` line: a test imports this file, and in a CRLF checkout vite's SSR
+// transform misses the hashbang and hoists the imports above it, a SyntaxError.
+// It runs through `node` (package.json's test:related) anyway.
+//
 // Runs the vitest files close to the given files in the import graph, for a
 // per-change run: a test that imports a changed file, or imports a file that
 // imports it (depth 2). The full suite at the push gate covers what sits further out.
