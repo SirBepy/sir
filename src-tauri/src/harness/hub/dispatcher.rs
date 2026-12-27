@@ -90,7 +90,7 @@ pub fn guards(dispatch_py: &str, event: &str) -> Option<Vec<Guard>> {
     (!out.is_empty() && out.len() == named).then_some(out)
 }
 
-static NAMED_PY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"["'][\w.-]+\.py["']"#).expect("static regex"));
+static NAMED_PY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"["'][^"'\s]+\.py["']"#).expect("static regex"));
 static EVENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""(?P<event>\w+)"\s*:\s*\["#).expect("static regex"));
 static ROW: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"\(\s*(?P<matcher>None|(?:"(?:[^"\\]|\\.)*"\s*)+),\s*"(?P<file>[\w.-]+\.py)"\s*,?\s*\)"#).expect("static regex")
@@ -146,6 +146,8 @@ _NAME_LIST_RE = re.compile(r"[A-Za-z0-9_|]+")
         assert_eq!(guards(built, "PreToolUse"), None, "b-guard's row does not parse, so no guard list stands in for the dispatcher");
         let mixed = "GUARDS = {\n    \"PreToolUse\": [\n        (\"Bash\", \"a-guard.py\"),\n        ('Bash', 'b-guard.py'),\n    ],\n}\n";
         assert_eq!(guards(mixed, "PreToolUse"), None, "a single-quoted name counts too, so b-guard never drops silently");
+        let nested = "GUARDS = {\n    \"PreToolUse\": [\n        (\"Bash\", \"a-guard.py\"),\n        (\"Bash\", \"sub/b.py\"),\n    ],\n}\n";
+        assert_eq!(guards(nested, "PreToolUse"), None, "a name with a folder in it counts too, so sub/b.py never drops silently");
     }
 
     #[test]
