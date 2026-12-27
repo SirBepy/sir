@@ -141,6 +141,21 @@ describe("usage source", () => {
     expect(last?.accounts[0].label).toBe("newest");
   });
 
+  it("a newer read that hangs still lets an older answer paint", async () => {
+    const { d } = deps();
+    const src = createUsageSource(d);
+    let releaseOld;
+    d.listAccounts.mockImplementationOnce(() => new Promise((r) => { releaseOld = r; }));
+    let last;
+    src.subscribe((s) => { last = s; });
+    d.listAccounts.mockImplementationOnce(() => new Promise(() => {}));
+    void src.refresh();
+    releaseOld([claude]);
+    await flush();
+    expect(last?.accounts).toEqual([claude]);
+    expect(src.settled()).toBe(true);
+  });
+
   it("a view that comes back after the last left starts from the cache again, not a copy in memory", async () => {
     const storage = memoryStorage();
     const { d } = deps({ storage });

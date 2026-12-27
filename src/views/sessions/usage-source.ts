@@ -83,9 +83,11 @@ export function createUsageSource(deps: UsageSourceDeps): UsageSource {
   let stops: (() => void)[] = [];
   // One per run of the poll: a read that comes back after the last view left sees a newer number and paints nothing.
   let generation = 0;
-  // Reads overlap (a poll tick, a dial click, the page coming back): only the newest one started may paint, so a slow
-  // older answer never puts staler figures over a fresh refresh.
-  let newestRead = 0;
+  // Reads overlap (a poll tick, a dial click, the page coming back): an answer older than the last one painted is
+  // dropped, so a slow older answer never puts staler figures over a fresh refresh, while a newer read that hangs
+  // (a stalled tunnel) still lets an older answer paint.
+  let lastRead = 0;
+  let paintedRead = 0;
 
   const emit = (): void => {
     for (const fn of [...listeners]) fn(snap);
@@ -93,8 +95,8 @@ export function createUsageSource(deps: UsageSourceDeps): UsageSource {
 
   const read = async (): Promise<void> => {
     const gen = generation;
-    const seq = ++newestRead;
-    const stale = (): boolean => gen !== generation || seq !== newestRead;
+    const seq = ++lastRead;
+    const stale = (): boolean => gen !== generation || seq < paintedRead;
     let accounts: Account[];
     let usageMap: Record<string, UsageRecord>;
     try {
@@ -114,6 +116,7 @@ export function createUsageSource(deps: UsageSourceDeps): UsageSource {
       if (stale()) return;
     }
     done = true;
+    paintedRead = seq;
     snap = { accounts, usageMap, providerUsage, live: true };
     if (accounts.length) writeCache(deps.storage, snap);
     emit();
