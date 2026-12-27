@@ -667,12 +667,16 @@ fn a_tombstone_is_swept_once_its_maker_is_gone() {
     std::fs::create_dir_all(s.claims_dir()).unwrap();
     let tomb = s.claims_dir().join("pc-0003-other.claim.dead-4242-7");
     std::fs::write(&tomb, PEER_TEXT).unwrap();
+    // A real claim whose slug happens to hold `.dead-<digits>` is never taken for a tombstone.
+    let lookalike = s.claims_dir().join("pc-0009-x.dead-5-y.claim");
+    std::fs::write(&lookalike, PEER_TEXT).unwrap();
     let only_4242 = |p: u32, _: Option<i64>| p == 4242;
     claim(&s, &["pc-0007".into()], &owner("a"), "pc", &racing_env(&only_4242));
     assert!(tomb.exists(), "its maker still runs");
     release(&s, &["pc-0007".into()], &owner("a"), "pc", &env_with(&dead));
     claim(&s, &["pc-0007".into()], &owner("a"), "pc", &env_with(&dead));
     assert!(!tomb.exists(), "its maker is gone");
+    assert!(lookalike.exists(), "a claim file, not a tombstone");
     assert!(s.claims_dir().join("pc-0007.claim").exists(), "the claim itself is untouched");
 }
 

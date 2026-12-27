@@ -257,7 +257,9 @@ fn sweep_tombstones(store: &FileStore, env: &Env) {
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         let Some((_, tag)) = name.rsplit_once(".dead-") else { continue };
-        let Some(pid) = tag.split('-').next().and_then(|p| p.parse::<u32>().ok()) else { continue };
+        // The whole tag is `<pid>-<seq>`: a claim whose slug holds `.dead-5-x` ends in `.claim`.
+        let Some((pid, seq)) = tag.split_once('-') else { continue };
+        let Some(pid) = pid.parse::<u32>().ok().filter(|_| seq.parse::<u64>().is_ok()) else { continue };
         if !(env.alive)(pid, None) {
             let _ = std::fs::remove_file(e.path());
         }
