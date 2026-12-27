@@ -122,29 +122,27 @@ pub(crate) async fn check(
     // A Google or Codex core chat writes no Claude transcript: its answer lands in the driver
     // journal its row names, which is on disk once the turn that carried it ended.
     let journal = inst.transcript_path.clone().filter(|p| crate::chat_core::journal_fmt::is_journal_path(p));
-    let read = tokio::task::spawn_blocking(move || journal.or_else(|| transcript_of(&sid)).map(|p| transcript_names_answer(&p, &id))).await;
+    let read = tokio::task::spawn_blocking(move || journal.or_else(|| transcript_of(&sid)).and_then(|p| transcript_names_answer(&p, &id))).await;
     match read {
         Ok(Some(true)) => Delivery::Landed,
         Ok(Some(false)) => Delivery::Lost,
-        // No transcript (or the read panicked): nothing says the answer is missing.
+        // No transcript, one not on disk (yet, or any more), or a panicked read: nothing says the answer is missing.
         Ok(None) | Err(_) => Delivery::Moot,
     }
 }
 
-/// Whether any line of `transcript` carries the answer marker for card `id`. Looser
+/// Whether any line of `transcript` carries the answer marker for card `id`, or None when
+/// the file cannot be opened (a journal not written yet, or rotated away). Looser
 /// than the boot reconcile's check on purpose: an answer injected into a running turn
 /// is not a plain user line, and a card raised again by mistake costs Joe a second
 /// answer, where one missed costs the chat its answer only as it did before.
-fn transcript_names_answer(transcript: &Path, id: &str) -> bool {
+fn transcript_names_answer(transcript: &Path, id: &str) -> Option<bool> {
     use std::io::BufRead;
-    let Ok(file) = std::fs::File::open(transcript) else { return false };
+    let file = std::fs::File::open(transcript).ok()?;
     // A transcript line is JSON, so the marker's quotes arrive escaped.
     let escaped = format!("auq-answer id=\\\"{id}\\\"");
     let plain = format!("auq-answer id=\"{id}\"");
-    std::io::BufReader::new(file)
-        .lines()
-        .map_while(Result::ok)
-        .any(|line| line.contains(&escaped) || line.contains(&plain))
+    Some(std::io::BufReader::new(file).lines().map_while(Result::ok).any(|line| line.contains(&escaped) || line.contains(&plain)))
 }
 
 /// Puts the card back as it was asked: the open record (persisted, being durable),
@@ -292,6 +290,9 @@ mod tests {
 
         std::fs::write(&journal, "").unwrap();
         assert_eq!(check(&state, &record, |_| None).await, Delivery::Lost, "idle, and its journal never got the answer");
+
+        std::fs::remove_file(&journal).unwrap();
+        assert_eq!(check(&state, &record, |_| None).await, Delivery::Moot, "a journal not on disk says nothing, so the card is not raised again");
     }
 
     #[test]
@@ -299,9 +300,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("t.jsonl");
         std::fs::write(&path, "{\"x\":\"<auq-answer id=\\\"a1\\\"/>\"}\nraw <auq-answer id=\"b2\"/>").unwrap();
-        assert!(transcript_names_answer(&path, "a1"));
-        assert!(transcript_names_answer(&path, "b2"));
-        assert!(!transcript_names_answer(&path, "c3"));
-        assert!(!transcript_names_answer(&dir.path().join("missing.jsonl"), "a1"));
+        assert_eq!(transcript_names_answer(&path, "a1"), Some(true));
+        assert_eq!(transcript_names_answer(&path, "b2"), Some(true));
+        assert_eq!(transcript_names_answer(&path, "c3"), Some(false));
+        assert_eq!(transcript_names_answer(&dir.path().join("missing.jsonl"), "a1"), None);
     }
 }
