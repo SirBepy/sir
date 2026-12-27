@@ -83,6 +83,9 @@ export function createUsageSource(deps: UsageSourceDeps): UsageSource {
   let stops: (() => void)[] = [];
   // One per run of the poll: a read that comes back after the last view left sees a newer number and paints nothing.
   let generation = 0;
+  // Reads overlap (a poll tick, a dial click, the page coming back): only the newest one started may paint, so a slow
+  // older answer never puts staler figures over a fresh refresh.
+  let newestRead = 0;
 
   const emit = (): void => {
     for (const fn of [...listeners]) fn(snap);
@@ -90,23 +93,25 @@ export function createUsageSource(deps: UsageSourceDeps): UsageSource {
 
   const read = async (): Promise<void> => {
     const gen = generation;
+    const seq = ++newestRead;
+    const stale = (): boolean => gen !== generation || seq !== newestRead;
     let accounts: Account[];
     let usageMap: Record<string, UsageRecord>;
     try {
       [accounts, usageMap] = await Promise.all([deps.listAccounts(), deps.getUsageMap()]);
     } catch {
-      if (gen !== generation) return;
+      if (stale()) return;
       done = true;
       emit();
       return;
     }
-    if (gen !== generation) return;
+    if (stale()) return;
     let providerUsage = snap?.providerUsage ?? {};
     if (deps.needsProvider(accounts)) {
       try {
         providerUsage = await deps.getProviderUsage();
       } catch { /* keep the figures already drawn */ }
-      if (gen !== generation) return;
+      if (stale()) return;
     }
     done = true;
     snap = { accounts, usageMap, providerUsage, live: true };

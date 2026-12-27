@@ -124,6 +124,23 @@ describe("usage source", () => {
     expect(src.snapshot()).toBeNull();
   });
 
+  it("a slow older read that lands after a newer one never paints over it", async () => {
+    const { d } = deps();
+    const src = createUsageSource(d);
+    let last;
+    src.subscribe((s) => { last = s; });
+    await flush();
+    let releaseOld;
+    d.listAccounts.mockImplementationOnce(() => new Promise((r) => { releaseOld = r; }));
+    const older = src.refresh();
+    d.listAccounts.mockImplementationOnce(async () => [{ ...claude, label: "newest" }]);
+    await src.refresh();
+    expect(last?.accounts[0].label).toBe("newest");
+    releaseOld([{ ...claude, label: "stale" }]);
+    await older;
+    expect(last?.accounts[0].label).toBe("newest");
+  });
+
   it("a view that comes back after the last left starts from the cache again, not a copy in memory", async () => {
     const storage = memoryStorage();
     const { d } = deps({ storage });

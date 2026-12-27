@@ -39,6 +39,8 @@ export class UsageCard {
       card.addEventListener("pointerleave", () => this.stopTick());
     }
     this.stopSource = usageSource().subscribe((snap) => this.paint(snap));
+    // A card drawn under a resting pointer gets no pointerenter.
+    if (card?.matches(":hover")) this.startTick();
   }
 
   /** The zone is gone (another chat, the phone layout). */
@@ -53,8 +55,13 @@ export class UsageCard {
     const host = this.host;
     if (!host) return;
     if (!snap) {
-      // Until the first figures (cache first): one placeholder per dial, at a dial's size, never an empty card. A read
-      // that failed keeps them: the poll tries again.
+      // A first read that failed with nothing cached: say so, never a placeholder that promises figures forever. The
+      // poll tries again and paints the dials when it can.
+      if (usageSource().settled()) {
+        host.innerHTML = `<p class="ug-none">Usage did not load. Trying again every minute.</p>`;
+        return;
+      }
+      // Until the first figures (cache first): one placeholder per dial, at a dial's size, never an empty card.
       if (!host.querySelector(".ug-skel")) {
         host.innerHTML = `<div class="ug-dials ug-skel" aria-busy="true" aria-label="Loading usage">${Array.from({ length: SKELETON_DIALS }, () => '<span class="ug-skel-dial v-skeleton"></span>').join("")}</div>`;
       }
