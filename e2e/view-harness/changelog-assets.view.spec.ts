@@ -26,6 +26,7 @@ import path from "node:path";
 import { deflateSync } from "node:zlib";
 import { conductorHistory, conductorSnapshot } from "./project-dashboard-fixtures";
 import { pickCc } from "./cc-select-pick";
+import { openJarvis } from "./visual-review-scenes";
 import { assistantMsg, fireEvent, installFeedMarks, mountSessionsLayout, mountView, mountViewPhone, openPaletteFor, paletteRow, runPaletteCommand, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, openChat, chatsLoaded } from "./harness";
 
 // Regenerates the pictures the in-app "What's new" panel shows
@@ -2831,3 +2832,34 @@ test("0.2.184 Needs you shows quiet rows while it loads", async ({ page }) => {
 });
 // 0.2.184 entry added to src/changelog/entries.ts (two pictures): contract unchanged (reviewed).
 // Reviewed 2026-12-26 (phone idle reads: one pending-prompt read, phone read marks once a minute, nothing while hidden): what this spec asserts is unchanged, run after it.
+
+const V185 = "0.2.185";
+test("0.2.185 Jarvis is home: Usage and Projects cards in its right column", async ({ page }) => {
+  const now = Date.now();
+  const inHours = (h: number): string => new Date(now + h * 3_600_000).toISOString();
+  const snap = (five: number, seven: number, fiveIn: number, sevenIn: number) => ({
+    captured_at: new Date(now).toISOString(),
+    five_hour: { utilization: five, resets_at: inHours(fiveIn) },
+    seven_day: { utilization: seven, resets_at: inHours(sevenIn) },
+  });
+  const base = { config_dir: "", chrome_profile_dir: "", email: "", org_uuid: "", subscription_tier: "", created_at: "", fleet_eligible: false };
+  await openJarvis(page, "desktop", {
+    inChats: true,
+    invoke: {
+      list_accounts: [
+        { ...base, id: "acc-personal", label: "personal", colour: "#8b5cf6", icon: "user", kind: "subscription" },
+        { ...base, id: "acc-work", label: "work", colour: "#f59e0b", icon: "briefcase", kind: "subscription" },
+      ],
+      get_usage_map: { "acc-personal": snap(38, 15, 2.2, 114), "acc-work": snap(71, 48, 0.8, 64) },
+      get_provider_usage: { usage: {}, tokens: {}, plan_usage: {} },
+      get_auth_state_map: {},
+    },
+  });
+  const right = page.locator("#session-pane .cdash-right");
+  await right.locator('[data-zone="usage"] .oc-cell').first().waitFor();
+  await expect(right.locator(".jv-projects")).toBeVisible();
+  await page.waitForTimeout(800);
+  await page.addStyleTag({ content: "#test-build-banner { display: none !important; }" });
+  await shoot(page, right, V185, "jarvis-home", 16);
+});
+// 0.2.185 entry added to src/changelog/entries.ts: contract unchanged (reviewed).

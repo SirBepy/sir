@@ -18,6 +18,7 @@
 // split reads only `image`, so a change nobody can see in the UI (a fix, a
 // "not there yet" list) is simply a card without one.
 
+import jarvisHome from "./img/0.2.185/jarvis-home.png";
 import needsYouLoading from "./img/0.2.184/needs-you-loading.png";
 import settingsPage from "./img/0.2.184/settings-page.png";
 import brainDigest from "./img/0.2.183/brain-digest.png";
@@ -165,6 +166,60 @@ export interface ChangelogEntry {
 }
 
 export const ENTRIES: ChangelogEntry[] = [
+  {
+    version: "0.2.185",
+    date: "2026-12-27",
+    items: [
+      {
+        icon: "ph-house",
+        title: "Jarvis is home",
+        caption: "Jarvis is the way into every chat, with your projects and usage right on its screen.",
+        image: jarvisHome,
+        alt: "Jarvis's right column: a Usage card with one dial per account above the Projects card",
+        details: [
+          "The chat heads are gone: you open a chat from Jarvis, and the separate Jarvis window is gone too.",
+          "A Usage card leads Jarvis's right column, and the Projects card has a row per project.",
+          "Every chat but Jarvis starts its header with one back arrow that goes up a level.",
+          "Jarvis has no bars across the top; project and sub chats keep theirs.",
+          "The menu is Jarvis, Schedule and Settings, and the phone bar is the recorder, Jarvis and Settings.",
+          "An armed sleep or shutdown shows its time at the foot of the right rail.",
+        ],
+      },
+      {
+        icon: "ph-newspaper",
+        title: "Feed fixes",
+        caption: "Put-aside drafts show on Jarvis's Feed, and old cards tidy themselves away.",
+        details: [
+          "Every put-aside new-chat draft is a Feed card: click it to reopen the draft, or its x to delete it.",
+          "Feed cards older than two days move to History by themselves.",
+          "Putting a line back from History keeps it out of History.",
+          "Each Feed card of another project starts with that project's face.",
+        ],
+      },
+      {
+        icon: "ph-device-mobile",
+        title: "Steadier phone link",
+        caption: "The phone asks for less over a slow link, and redials when the app comes back.",
+        details: [
+          "The phone redials the moment the app comes back from the background.",
+          "A slow relay gets a longer first dial attempt.",
+          "The phone does far fewer reads over a slow link, and none while the page is hidden.",
+          "A question card whose answer never reached its chat comes back.",
+          "A new-chat draft opened from Jarvis on the phone hides the bottom bar.",
+        ],
+      },
+      {
+        icon: "ph-lightning",
+        title: "Quicker chats",
+        caption: "A chat you reopen loads faster, and its cost and turns stay right.",
+        details: [
+          "A reopened busy chat draws only its newest events instead of every one it kept.",
+          "A reopened chat's cost, turns and usage count every cached event, and a reload no longer adds them twice.",
+          "An answered question card stops counting on its chat within a few seconds.",
+        ],
+      },
+    ],
+  },
   {
     version: "0.2.184",
     date: "2026-12-25",
