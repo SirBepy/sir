@@ -17,7 +17,9 @@ beforeAll(() => {
   put("src/leaf.ts", "export const x = 1;\n");
   put("src/mid.ts", 'import { x } from "./leaf";\nexport const y = x;\n');
   put("src/far.ts", 'export { y } from "./mid.js";\n');
-  put("src/style.css", "a {}\n");
+  put("src/style.css", '@import "./parts/head.css";\n@import url("tail.css");\na {}\n');
+  put("src/parts/head.css", "b {}\n");
+  put("src/tail.css", "c {}\n");
   put("tests/direct.test.mjs", 'import { x } from "../src/leaf.ts";\n');
   put("tests/second.test.mjs", 'import { y } from "../src/mid";\n');
   put("tests/third.test.mjs", 'import { y } from "../src/far";\n');
@@ -47,6 +49,11 @@ describe("test-related", () => {
 
   it("links a non-code import written with a query", () => {
     expect(related(["src/style.css"])).toEqual(["tests/css.test.mjs"]);
+  });
+
+  it("follows a stylesheet's @import to the test that reads the sheet", () => {
+    expect(related(["src/parts/head.css"])).toEqual(["tests/css.test.mjs"]);
+    expect(related(["src/tail.css"])).toEqual(["tests/css.test.mjs"]);
   });
 
   it("a changed test file picks itself", () => {

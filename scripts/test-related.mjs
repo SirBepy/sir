@@ -11,7 +11,8 @@
 // depth 2 (2026-12-26).
 //
 // The scan reads import text, so a vi.mock path, an `// asserts:` header and a
-// type-only import all count as a link.
+// type-only import all count as a link. A stylesheet's `@import` counts too: the
+// Plan card's CSS is split into parts that only another .css file imports.
 //
 // Usage: pnpm run test:related <file> [file...]   (no files: git diff HEAD)
 // `--list` prints the test files without running them; extra vitest flags go after `--`.
@@ -23,10 +24,12 @@ import { dirname, join, relative, resolve } from "node:path";
 const ROOT = process.cwd();
 export const DEPTH = 2;
 const SOURCE_EXT = /\.(ts|tsx|mts|js|mjs)$/;
+const SCANNED_EXT = /\.(ts|tsx|mts|js|mjs|css)$/;
 // A change here can move any test, so it runs them all.
 const RUN_ALL = /^(vitest\.config\.mjs|package\.json|pnpm-lock\.yaml|tsconfig\.json|tests\/helpers\/)/;
 const SPECIFIER_RE = /(?:\bfrom\s*|\bimport\s*\(?\s*|\bvi\.(?:mock|doMock|importActual)\s*\(\s*)["'`]([^"'`]+)["'`]/g;
 const ASSERTS_RE = /\/\/\s*asserts:\s*(.+)$/gm;
+const CSS_IMPORT_RE = /@import\s+(?:url\(\s*)?["']([^"']+)["']/g;
 
 const posix = (p) => p.split("\\").join("/");
 
@@ -36,7 +39,7 @@ export function walk(dir, out = []) {
     if (e.name === "node_modules" || e.name.startsWith(".")) continue;
     const p = join(dir, e.name);
     if (e.isDirectory()) walk(p, out);
-    else if (SOURCE_EXT.test(e.name)) out.push(p);
+    else if (SCANNED_EXT.test(e.name)) out.push(p);
   }
   return out;
 }
@@ -67,6 +70,15 @@ export function importersMap(files, root = ROOT) {
   for (const file of files) {
     const rel = posix(relative(root, file));
     const text = readFileSync(file, "utf8");
+    if (rel.endsWith(".css")) {
+      for (const m of text.matchAll(CSS_IMPORT_RE)) {
+        // A bare CSS @import name is relative to the sheet; a URL or rooted path is not ours.
+        if (/^[a-z]+:|^\//i.test(m[1])) continue;
+        const dep = resolveSpecifier(root, file, m[1].startsWith(".") ? m[1] : `./${m[1]}`, known);
+        if (dep) link(dep, rel);
+      }
+      continue;
+    }
     for (const m of text.matchAll(SPECIFIER_RE)) {
       if (!m[1].startsWith(".")) continue;
       const dep = resolveSpecifier(root, file, m[1], known);
