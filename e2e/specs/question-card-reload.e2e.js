@@ -162,7 +162,7 @@ async function waitForInputNeeded(sessionId, msg) {
 async function waitForNotInputNeeded(sessionId, msg) {
   await waitWithDiag(
     async () => (await daemonAwaiting(sessionId)) !== "question",
-    async () => ({ awaiting: await daemonAwaiting(sessionId) }),
+    async () => ({ awaiting: await daemonAwaiting(sessionId), prompts: await daemonPromptIds(), cards: await cardState() }),
     msg
   );
 }
@@ -270,17 +270,37 @@ describe("Question card across reload, daemon restart and answer", () => {
   });
 
   it("answering through the UI shows the answer and closes the card", async () => {
-    await browser.execute(() => {
-      const opt = Array.from(document.querySelectorAll(".prompt-opt")).find((el) => el.textContent.includes("Blue"));
-      opt?.querySelector("input")?.click();
-    });
-    // A one-question card submits in a single step (question-card.e2e.js).
-    await browser.execute(() => document.querySelector('.prompt-card [data-act="primary"]')?.click());
-    const card = await $(".prompt-card");
-    await card.waitForExist({ reverse: true, timeout: 10000, timeoutMsg: "card did not close after Submit" });
-    await browser.waitUntil(
+    // The card can be torn down and drawn again just after the step above saw it (the app
+    // re-lists the daemon's prompts once its pipe is back), so a click is only counted once a
+    // live Submit button took it: pick Blue and press Submit in one page call, retried until
+    // a card was there to take both. A click on an absent card would otherwise read as "closed".
+    await waitWithDiag(
+      async () =>
+        browser.execute(() => {
+          const card = document.querySelector(".prompt-card");
+          const opt = Array.from(card?.querySelectorAll(".prompt-opt") ?? []).find((el) => el.textContent.includes("Blue"));
+          const input = opt?.querySelector("input");
+          if (!input) return false;
+          input.click();
+          // A one-question card submits in a single step (question-card.e2e.js).
+          const primary = card.querySelector('[data-act="primary"]');
+          if (!primary || primary.disabled) return false;
+          primary.click();
+          return true;
+        }),
+      async () => ({ cards: await cardState() }),
+      "no open card took the Blue pick and Submit"
+    );
+    await waitWithDiag(
+      async () => (await cardState()).expanded === 0,
+      async () => ({ cards: await cardState() }),
+      "card did not close after Submit",
+      10000
+    );
+    await waitWithDiag(
       async () => browser.execute(() => !!document.querySelector(".msg.user .auq-answer-chip")),
-      { timeout: 30000, interval: 500, timeoutMsg: "the answer never showed in the transcript" }
+      async () => ({ awaiting: await daemonAwaiting(sessionId), cards: await cardState() }),
+      "the answer never showed in the transcript"
     );
     await waitForNotInputNeeded(sessionId, "chat still reads input needed after the answer");
     await browser.waitUntil(
