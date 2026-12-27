@@ -25,6 +25,10 @@ static RUN_SH: LazyLock<Regex> = LazyLock::new(|| {
 pub fn unwrap_run_sh(command: &str) -> Option<String> {
     let c = RUN_SH.captures(command.trim())?;
     let (rest, args) = (&c["rest"], &c["args"]);
+    // `hooks/../x.py` would name a file outside the hub's scripts folder.
+    if rest.split(['/', '\\']).any(|seg| seg == "..") {
+        return None;
+    }
     let path = format!("\"{{{{HUB}}}}/hooks/scripts/{rest}\"");
     let ext = Path::new(rest).extension()?.to_str()?.to_ascii_lowercase();
     let call = match ext.as_str() {
@@ -80,11 +84,13 @@ pub fn guards(dispatch_py: &str, event: &str) -> Option<Vec<Guard>> {
         })
         .collect();
     // Every guard file the event names must be in a parsed row: a row this reader cannot parse
-    // (a matcher built with `+`, a three-part tuple) would otherwise vanish from the hub.
-    let named = rows.matches(".py\"").count();
+    // (a matcher built with `+`, a three-part tuple, a single-quoted name) would otherwise vanish
+    // from the hub. Counted in either quote style, since Python takes both and `ROW` only one.
+    let named = NAMED_PY.find_iter(rows).count();
     (!out.is_empty() && out.len() == named).then_some(out)
 }
 
+static NAMED_PY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"["'][\w.-]+\.py["']"#).expect("static regex"));
 static EVENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""(?P<event>\w+)"\s*:\s*\["#).expect("static regex"));
 static ROW: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"\(\s*(?P<matcher>None|(?:"(?:[^"\\]|\\.)*"\s*)+),\s*"(?P<file>[\w.-]+\.py)"\s*,?\s*\)"#).expect("static regex")
@@ -138,6 +144,16 @@ _NAME_LIST_RE = re.compile(r"[A-Za-z0-9_|]+")
         assert_eq!(guards(commented, "Stop"), Some(vec![Guard { matcher: None, file: "em-dash-guard.py".into() }]));
         let built = "GUARDS = {\n    \"PreToolUse\": [\n        (\"Bash\", \"a-guard.py\"),\n        (\"Bash|\" + EXTRA, \"b-guard.py\"),\n    ],\n}\n";
         assert_eq!(guards(built, "PreToolUse"), None, "b-guard's row does not parse, so no guard list stands in for the dispatcher");
+        let mixed = "GUARDS = {\n    \"PreToolUse\": [\n        (\"Bash\", \"a-guard.py\"),\n        ('Bash', 'b-guard.py'),\n    ],\n}\n";
+        assert_eq!(guards(mixed, "PreToolUse"), None, "a single-quoted name counts too, so b-guard never drops silently");
+    }
+
+    #[test]
+    fn a_run_sh_path_that_climbs_out_of_hooks_is_left_as_written() {
+        let w = |rest: &str| format!("bash \"{{{{HUB}}}}/hooks/scripts/run.sh\" {rest}");
+        assert_eq!(unwrap_run_sh(&w("hooks/../x.py")), None);
+        assert_eq!(unwrap_run_sh(&w("hooks/a/../../x.py")), None);
+        assert_eq!(unwrap_run_sh(&w("hooks/a..b.py")).as_deref(), Some("{{PY}} \"{{HUB}}/hooks/scripts/a..b.py\""), "dots inside a name are fine");
     }
 
     #[test]
