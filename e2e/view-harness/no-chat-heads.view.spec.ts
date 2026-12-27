@@ -72,3 +72,4 @@ test.describe("phone", () => {
     await page.screenshot({ path: test.info().outputPath("phone-one-project.png") });
   });
 });
+// Reviewed 2026-12-27 for round R3b (one back arrow a level up, Jarvis's header reads Jarvis alone, header and chips on the grid's edge): passes unchanged.

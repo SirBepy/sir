@@ -179,3 +179,4 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
 // Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.
 // Reviewed 2026-12-26 (pc-1986: mountStatusbar moved, unchanged, into active-session-statusbar.ts; this spec's contract is unchanged and it passes).
 // Reviewed 2026-12-26 (Round R3a: the chat heads are gone, syncChats replaces renderSidebar, Jarvis is the way into a chat): what this spec asserts is unchanged, run after it and passing.
+// Reviewed 2026-12-27 for round R3b (one back arrow a level up, Jarvis's header reads Jarvis alone, header and chips on the grid's edge): passes unchanged.
