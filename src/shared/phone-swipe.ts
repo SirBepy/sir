@@ -5,7 +5,7 @@
 //
 // It is the loosest gesture on the page, so it gives way to every other one that owns a sideways
 // drag: a Feed card's swipe (feed-swipe.ts), a chat card's picture track, the dashboard's pages,
-// a lifted chat head, inputs, anything that scrolls sideways, and any sheet or dialog. A start
+// inputs, anything that scrolls sideways, and any sheet or dialog. A start
 // within EDGE_PX of the screen's sides is left to Android's back gesture, and inside an open chat
 // the gesture is off. The decision to give way is made at the touch's start (what is under the
 // finger) and again when the drag locks (whether another handler already took it), so a
@@ -44,8 +44,8 @@ const OWNS_SIDEWAYS = [
 /** Anything drawn over the page that has its own gestures. */
 const OVERLAYS = "[role='dialog'][aria-modal='true'], dialog[open], .msheet, .settings-page-host, .app-confirm-overlay";
 
-/** A drag in progress that another handler owns (a Feed card, a picture track, a lifted chat head). */
-const OTHERS_DRAGGING = ".fd-item.is-swiping, .pf-track.is-drag, .chat-head.is-dragging";
+/** A drag in progress that another handler owns (a Feed card, a picture track). */
+const OTHERS_DRAGGING = ".fd-item.is-swiping, .pf-track.is-drag";
 
 /** The screens a swipe moves between, in bar order; Record only where the app can run it. */
 export function swipeOrder(recorderAvailable: boolean): string[] {

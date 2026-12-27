@@ -637,7 +637,7 @@ fn auto_compact_env(is_sub: bool, endpoint: bool, own_window: Option<u64>) -> Op
 }
 
 /// Where a sub on a `window`-token model compacts itself: what
-/// `subchats::ceiling` measures its context bands against.
+/// `subchats::ceiling` measures its context percentage (and `HEAVY_PCT`) against.
 pub(crate) fn sub_compact_limit(endpoint: bool, window: u64) -> u64 {
     endpoint_trim::compact_window(endpoint, Some(window)).unwrap_or_else(|| window.min(SUB_AUTO_COMPACT_WINDOW_TOKENS))
 }

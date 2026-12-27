@@ -59,7 +59,7 @@ export function openVoiceRecorder(): boolean {
 }
 
 // The native side calls one function, `window.__ccVoiceChanged()`, on every recorder or index
-// change. Several screens listen (the bar, the chat heads, the recorder view), so it fans out to
+// change. Several screens listen (the bar, the recorder view), so it fans out to
 // one listener per owner name: a screen that registers again replaces its own listener.
 const listeners = new Map<string, () => void>();
 

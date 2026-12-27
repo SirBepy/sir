@@ -1,4 +1,4 @@
-// The chat heads' viewed marks: when Joe last had each chat on screen, on any of his devices.
+// Each chat's viewed mark: when Joe last had each chat on screen, on any of his devices.
 // The daemon keeps them (daemon/methods/chat_seen.rs), so a view on the PC clears a chat's
 // purple and green badge on the phone and the Mac too. This module is this window's copy:
 // a view clears the badge here at once (the local clock), and the daemon's own answer replaces
