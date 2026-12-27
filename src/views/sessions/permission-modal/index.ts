@@ -496,15 +496,20 @@ let reconcileInFlight = false;
  *  what waits behind a slot. */
 function knownPromptIds(): Set<string> {
   const known = new Set<string>();
-  const activeId = getActiveCardId();
-  // A correction card is no prompt of the daemon's: reconciled, it would count as resolved and close.
-  if (activeId && !isCorrectionOnScreen()) known.add(activeId);
+  // A card rebuilt from the transcript (the daemon lost its store in a restart) was never
+  // in the daemon's set: missing from a read, it is not answered, so it is no known id.
+  const rebuilt = new Set<string>();
   for (const sid of pendingPromptAskerIds()) {
-    const id = peekPendingPrompt(sid)?.payload.id;
-    if (id) known.add(id);
+    const p = peekPendingPrompt(sid)?.payload;
+    if (!p) continue;
+    if ((p as { from_transcript?: boolean }).from_transcript === true) rebuilt.add(p.id);
+    else known.add(p.id);
     for (const q of _queuedSiblingQuestions.all(sid)) known.add(q.id);
     for (const s of _queuedSecrets.all(sid)) known.add(s.id);
   }
+  const activeId = getActiveCardId();
+  // A correction card is no prompt of the daemon's: reconciled, it would count as resolved and close.
+  if (activeId && !isCorrectionOnScreen() && !rebuilt.has(activeId)) known.add(activeId);
   return known;
 }
 
@@ -672,4 +677,19 @@ export function installPermissionModalListener(): void {
   ev.listen<{ connected?: boolean }>("daemon-status-changed", (event) => {
     if (event.payload?.connected === true) void reconcileKnownPrompts();
   });
+  startDesktopPromptReconcile();
+}
+
+/** How often a desktop window that holds a card checks it against the daemon's set. */
+export const DESKTOP_RECONCILE_MS = 5_000;
+
+/** The Rust poll announces the end only of a prompt it announced itself, at the moment it
+ *  goes. A card this window parked from its own read of the daemon (a chat open's
+ *  rehydrate, a re-park after an await) can land after that moment, and then nothing
+ *  clears it: the chat kept counting a question answered minutes before until the
+ *  window next took focus. The phone re-reads its known ids on every tick (`known` in
+ *  startPromptFeed); this is the desktop's same read, and it costs nothing while the
+ *  window holds no card. */
+export function startDesktopPromptReconcile(): () => void {
+  return visibleInterval(() => void reconcileKnownPrompts(), DESKTOP_RECONCILE_MS);
 }

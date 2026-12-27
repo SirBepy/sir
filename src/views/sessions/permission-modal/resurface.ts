@@ -109,13 +109,17 @@ async function surfaceParkedQuestion(
 ): Promise<void> {
   const stillSelected = selectionGuard();
   const recs = await fetchPendingPromptsForSession(askerId);
+  const gone = !!recs && !recs.some((r) => r.id === pending.payload.id);
   if (!stillSelected()) {
-    // Switched away mid-fetch: keep the park for the next switch-back.
-    if (!peekPendingPrompt(askerId)) storePendingPrompt(askerId, pending);
+    // Switched away mid-fetch: keep the park for the next switch-back, unless the
+    // daemon dropped it meanwhile. Its `prompt-resolved` already fired while the
+    // slot was taken, so nothing would ever clear a re-park and the chat would
+    // count a question Joe had answered.
+    if (!gone && !peekPendingPrompt(askerId)) storePendingPrompt(askerId, pending);
     rerenderSidebar();
     return;
   }
-  if (recs && !recs.some((r) => r.id === pending.payload.id)) {
+  if (gone) {
     await showNextAfterDead(displayId);
     return;
   }
