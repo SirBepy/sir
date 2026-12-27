@@ -231,13 +231,22 @@
 .usage-dial-row .oc-prov-rule { height: 28px; margin: 0 8px; align-self: center; }
 
 /* Until the first figures land (usage-dials.ts): one round placeholder per dial, the
-   compact dial's own 29px box, so the row keeps its size when the dials arrive. */
+   compact dial's own 29px box, so the row keeps its size when the dials arrive.
+   The shared .v-skeleton sweep's base is --color-surface-alt, the header's own
+   background, so for half of each sweep the circles vanished; here the base is the
+   darker surface and the sweep's band the header colour. */
 .usage-dial-row .usage-dial-skel {
   flex: none;
   width: 29px;
   height: 29px;
   margin: 0 1px;
   border-radius: 50%;
+  background-image: linear-gradient(
+    90deg,
+    var(--color-surface) 25%,
+    var(--color-surface-alt) 50%,
+    var(--color-surface) 75%
+  );
 }
 
 /* The dials replacing the placeholders (header row and the Jarvis Usage card): a one-shot

@@ -178,6 +178,14 @@ test.describe("phone", () => {
     const row = header(page).locator(".session-header-trail > #usage-dial-host");
     await expect(row).toBeVisible();
     await expect(row.locator(".usage-dial-skel.v-skeleton")).toHaveCount(3);
+    // The sweep's base colour (its first stop) stands apart from the header behind it, so a circle shows at every
+    // point of the sweep, not only while the band passes over it.
+    const tones = await row.locator(".usage-dial-skel").first().evaluate((el) => ({
+      base: getComputedStyle(el).backgroundImage.match(/rgba?\([^)]*\)/)?.[0],
+      header: getComputedStyle(el.closest(".session-header")!).backgroundColor,
+    }));
+    expect(tones.base).toBeTruthy();
+    expect(tones.base).not.toBe(tones.header);
     const placeholder = await box(row.locator(".usage-dial-skel").first());
     await row.locator(".oc-cell").first().waitFor({ timeout: 15_000 });
     await expect(row.locator(".usage-dial-skel")).toHaveCount(0);
