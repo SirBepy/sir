@@ -11,7 +11,11 @@
   position: relative;
   min-height: 57px;
   gap: 6px;
-  padding: 6px 2px 6px 68px;
+  padding: 6px 2px 6px 16px;
+}
+/* A project's back arrow sits in the corner, its own 44px box spacing the glyph off the edge. */
+.view-sessions .session-pane[data-chat-view="pages"] .session-header:has(> .session-header-lead:not(:empty)) {
+  padding-left: 4px;
 }
 .view-sessions .session-pane[data-chat-view="pages"] .session-header :is(.session-header-avatar-wrap, .meta-cfg, .meta-acct, .sub-count-btn) {
   display: none;

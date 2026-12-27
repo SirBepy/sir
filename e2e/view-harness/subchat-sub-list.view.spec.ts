@@ -366,7 +366,8 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
       await expect(page.locator("#session-pane .session-messages")).not.toHaveAttribute("data-brand", "main-transcript");
       await backBtn(page).click();
       await expect(title(page)).toHaveText("cv-site");
-      await expect(backBtn(page)).toHaveCount(0);
+      // Round R3b: the main chat keeps one arrow, a level up to Jarvis, never back to itself.
+      await expect(backBtn(page)).toHaveAttribute("aria-label", "Back to Jarvis");
       // The retained pane, not a rebuild: the branded node is back, painted, and unscrolled-to-bottom.
       const messages = page.locator("#session-pane .session-messages");
       await expect(messages).toHaveAttribute("data-brand", "main-transcript");

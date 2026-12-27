@@ -102,6 +102,26 @@ export async function backToMain(sub: Instance, nav: Pick<SubchatNav, "open">): 
   restoreMainScroll(mainId);
 }
 
+/** One level up from `sess`, for the header's back arrow and the phone's back button: a sub goes
+ *  to its main chat, every other chat to Jarvis, and Jarvis is the top (Joe, 2026-12-25: one
+ *  arrow a level up, never a breadcrumb). */
+export function upTarget(sess: Instance): "main" | "jarvis" | null {
+  if (sess.jarvis) return null;
+  return isSubchat(sess) ? "main" : "jarvis";
+}
+
+/** Goes one level up from `sess`; false when there is none (Jarvis). Jarvis's opener is
+ *  imported on use: open-jarvis.ts reaches back into this file through session-controls.ts. */
+export function goUp(sess: Instance, nav: Pick<SubchatNav, "open">): boolean {
+  const target = upTarget(sess);
+  if (target === "main") void backToMain(sess, nav);
+  else if (target === "jarvis") {
+    void import("./open-jarvis").then((m) => m.openJarvis())
+      .catch((err) => console.error("[subchats] opening Jarvis failed", err));
+  }
+  return target !== null;
+}
+
 /** Pins `subId` to the sidemenu, or takes the pin off. A pin only adds a sidebar
  *  shortcut: the sub keeps its main chat, its cards and its place in the list
  *  (Joe: "if it was spawned as a subchat, its forever a subchat"), so unlike the
@@ -122,9 +142,16 @@ export async function setSubPinned(subId: string, pinned: boolean): Promise<void
 /** The header dressed last: the one under the pane, which follows its chat in place. */
 let dressed: SessionHeader | null = null;
 
+/** The header's one back arrow, a level up from `sess`. */
+function prependBack(header: SessionHeader, label: string, sess: Instance, nav: SubchatNav): void {
+  const back = iconButton("icon-btn sub-back-btn", "ph-arrow-left", label);
+  back.addEventListener("click", () => { goUp(sess, nav); });
+  header.leadSlot.prepend(back);
+}
+
 /** Dresses the header being built for `sess`: a sub gets its back arrow and
- *  whose-sub line; any other chat gets the sub count, which stays
- *  hidden until the chat has a sub. Called once per `selectSession`. */
+ *  whose-sub line; any other chat but Jarvis gets an arrow back to Jarvis, and
+ *  the sub count, which stays hidden until the chat has a sub. Called once per `selectSession`. */
 export function decorateSubchatHeader(header: SessionHeader, sess: Instance, nav: SubchatNav): void {
   list?.destroy();
   list = null;
@@ -134,6 +161,8 @@ export function decorateSubchatHeader(header: SessionHeader, sess: Instance, nav
   for (const el of header.el.querySelectorAll(".session-header-avatar-wrap, .title")) markChatMenu(el, sess.session_id);
 
   if (!isSubchat(sess)) {
+    // Every chat but Jarvis leads with the way home: the chat heads that used to be it are gone.
+    if (upTarget(sess) === "jarvis") prependBack(header, "Back to Jarvis", sess, nav);
     list = new SubListButton(
       header.trailSlot,
       sess.session_id,
@@ -158,9 +187,7 @@ export function decorateSubchatHeader(header: SessionHeader, sess: Instance, nav
   header.onProjectClick = null;
   header.setMeta(subMetaText(sess, main));
 
-  const back = iconButton("icon-btn sub-back-btn", "ph-arrow-left", `Back to ${mainName}`);
-  back.addEventListener("click", () => { void backToMain(sess, nav); });
-  header.leadSlot.prepend(back);
+  prependBack(header, `Back to ${mainName}`, sess, nav);
 
   // "Pin to sidemenu" is in the chat menu (chat-menu-items.ts), not a header button:
   // Joe once clicked the old Move to sidebar by accident and it is not a move he makes often.

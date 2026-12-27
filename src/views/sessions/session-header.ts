@@ -51,15 +51,21 @@ function placeKey(sess: Instance | undefined): string {
   return sess && isProjectMainChat(sess, state.sessions) ? `main:${movingTo(sess)?.folder ?? ""}` : "";
 }
 
+const JARVIS_TITLE = "Jarvis";
+
 /** A chat Claude has not named yet is titled by its project, with no project line beside it:
  *  the "New chat" it would read otherwise says nothing (Joe, 2026-12-26). Once it is named, the
  *  title is the chat's name and the project line is back. `headerEl` is any pane header. */
 export function syncHeaderName(headerEl: HTMLElement, sess: Instance, animate = true): void {
   const titleEl = headerEl.querySelector<HTMLElement>(".title");
   if (!titleEl) return;
-  const named = hasChatName(sess);
+  // Jarvis's header reads "Jarvis" once: no avatar, no project chip (session-header.css), whatever
+  // the chat is named (Joe, 2026-12-27: "the icon and then Jarvis and Jarvis" is not necessary).
+  const jarvis = sess.jarvis === true;
+  headerEl.classList.toggle("is-jarvis", jarvis);
+  const named = jarvis || hasChatName(sess);
   headerEl.classList.toggle("is-unnamed", !named);
-  typeSwap(titleEl, named ? sessionSubtitle(sess) : projectName(sess), animate ? {} : { animate: false });
+  typeSwap(titleEl, jarvis ? JARVIS_TITLE : named ? sessionSubtitle(sess) : projectName(sess), animate ? {} : { animate: false });
 }
 
 export class SessionHeader {
@@ -165,8 +171,7 @@ export class SessionHeader {
     });
   }
 
-  /** Left of the avatar. Empty on the desktop; the phone's list-back joins it, so a
-   *  sub's own back arrow shares it (subchat-view.ts hides the list-back there). */
+  /** Left of the avatar: the header's one back arrow, a level up (subchat-view.ts). Empty on Jarvis. */
   get leadSlot(): HTMLElement { return this.el.querySelector<HTMLElement>(".session-header-lead")!; }
 
   /** Right end of the header: the sub count on a main chat. The phone's live ⋮

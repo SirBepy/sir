@@ -103,7 +103,8 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
       await openFooter(page);
       await page.keyboard.press("Control+w");
       await expect(title(page)).toHaveText("cv-site");
-      await expect(backBtn(page)).toHaveCount(0);
+      // Round R3b: the main chat keeps one arrow, a level up to Jarvis, never back to itself.
+      await expect(backBtn(page)).toHaveAttribute("aria-label", "Back to Jarvis");
       // No confirm dialog, no close, and the sub is still a sub of the main chat.
       await expect(page.locator(".confirm-dialog, .cc-confirm, [role=dialog]")).toHaveCount(0);
       expect(await calls(page, "clear_session")).toEqual([]);

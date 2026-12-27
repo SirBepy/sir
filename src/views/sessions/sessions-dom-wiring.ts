@@ -23,6 +23,10 @@ import { refreshMoreSheetIndicator, toggleMoreSheet } from "./more-sheet/more-sh
 import { wireComposerPull } from "./more-sheet/composer-pull";
 import { closeFocusedChat, openFocusedChatDashboard } from "./session-controls";
 import { confirmPutAway } from "./close-chat";
+import { registerOverlayBack } from "../../shared/back-button";
+import { getActiveView } from "../../shared/navigation";
+import { selectSession } from "./active-session";
+import { goUp } from "./subchat-view";
 
 function discardStuckPending(pane: HTMLElement): void {
   const pending = state.pendingNewSession;
@@ -128,6 +132,19 @@ export function wireKeyboardShortcuts(): () => void {
     shortcuts.unregister("effort-down");
     if (desktop) shortcuts.unregister("toggle-chat-view");
   };
+}
+
+/** The phone's back button on an open chat steps a level up, as the header's arrow does: a sub to
+ * its main chat, any other chat to Jarvis (subchat-view.ts goUp). On Jarvis, or with another screen
+ * up (they stay mounted), it falls through to the app's own back (back-button.ts). Registered at
+ * mount, so every sheet or card opened later still closes first. */
+export function wireChatBack(pane: HTMLElement): () => void {
+  return registerOverlayBack(() => {
+    if (getActiveView() !== "sessions") return false;
+    if (document.querySelector(".view-sessions")?.getAttribute("data-mobile-pane") !== "chat") return false;
+    const sess = state.sessions.find((s) => s.session_id === state.selectedId);
+    return !!sess && goUp(sess, { open: (id) => selectSession(id, pane) });
+  });
 }
 
 /** Wires the hidden +New button (the end-to-end helper's way to start a chat). No dispose function

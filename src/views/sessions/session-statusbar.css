@@ -49,6 +49,11 @@
   position: relative;
 }
 
+/* The chips start under the header's first item, on the dashboard grid's left edge (session-header.css). */
+@media (min-width: 769px) {
+  .view-sessions .session-pane > .session-statusbar { padding-left: max(20px, calc((100% - 1100px) / 2)); }
+}
+
 /* Vertical stack of statusline rows; each .sb-row is one horizontal chip line. */
 .sb-rows {
   display: flex;

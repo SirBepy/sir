@@ -63,6 +63,7 @@ import {
   wireKeyboardShortcuts,
   wireStaticListeners,
   wireDocumentListeners,
+  wireChatBack,
 } from "./sessions-dom-wiring";
 import { armSetupStallTimer, disarmSetupStallTimer, initialLoadAndRestore, openQueued } from "./sessions-initial-load";
 import { onViewVisibility } from "../../shared/view-visibility";
@@ -262,6 +263,7 @@ export async function renderSessionsView(root: HTMLElement): Promise<() => void>
   })();
 
   const teardownDocumentListeners = wireDocumentListeners(pane, myMount);
+  const teardownChatBack = wireChatBack(pane);
   const teardownChromeWatchdog = startChromeWatchdog(view, pane);
   mountDone = true;
 
@@ -271,6 +273,7 @@ export async function renderSessionsView(root: HTMLElement): Promise<() => void>
     teardownChromeWatchdog();
     leaveDashboardPage(false);
     teardownDocumentListeners();
+    teardownChatBack();
     if (unlistenDragEnter) { try { unlistenDragEnter(); } catch { /* ignore */ } unlistenDragEnter = null; }
     if (unlistenDragLeave) { try { unlistenDragLeave(); } catch { /* ignore */ } unlistenDragLeave = null; }
     if (unlistenFileDrop) { try { unlistenFileDrop(); } catch { /* ignore */ } unlistenFileDrop = null; }

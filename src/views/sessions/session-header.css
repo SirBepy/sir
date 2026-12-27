@@ -46,6 +46,9 @@
    project line is its one line, and a sub's holds "Subchat of <main>" (subchat-view.ts), so both stay. */
 .session-header.is-unnamed:not(.is-project-main, .is-sub-view) .meta-proj { display: none; }
 
+/* Jarvis is the home: its header is the word "Jarvis" alone (session-header.ts syncHeaderName). */
+.session-header.is-jarvis :is(.session-header-avatar-wrap, .meta-proj) { display: none; }
+
 /* A draft becoming its chat: the new title and project line rise in (slow on
    purpose, like the dashboard's own entrance and fold). */
 @keyframes header-text-swap {
@@ -133,6 +136,15 @@
    colour stay inherited by them. The title gives way last: the project name
    (shrink 3) ellipsizes first, then the title. */
 @media (min-width: 769px) {
+  /* No chat heads hold a first column any more, so the header starts where the dashboard's
+     centred grid does (chat-dashboard.css .cdash-body pads by the same rule), and the arrow or
+     the title is the first thing on that line. */
+  .view-sessions .session-pane > .session-header { padding-left: max(20px, calc((100% - 1100px) / 2)); }
+  .session-header-lead { display: inline-flex; align-items: center; flex: none; }
+  .session-header-lead:empty { display: none; }
+  /* As tall as the back arrow, so Jarvis's header (its title alone) is as tall as every chat's and
+     opening a chat from Jarvis moves nothing below the header. */
+  .view-sessions .session-pane > .session-header .session-header-text { min-height: var(--control-h); }
   .session-header .session-header-text {
     flex-direction: row;
     align-items: center;
