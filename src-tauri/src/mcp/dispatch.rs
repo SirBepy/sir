@@ -158,6 +158,9 @@ fn prompt_tools(ctx: &Ctx, name: &str) -> Option<Value> {
                 Ok(None) => {}
                 Err(reason) => return Some(tool_error_result(ctx.id, &reason)),
             }
+            if let Err(reason) = question_args::final_stamp_problems(&ctx.args, &questions) {
+                return Some(tool_error_result(ctx.id, &reason));
+            }
             if ctx.args["final_stamp"].as_bool() == Some(true) {
                 body["final_stamp"] = json!(true);
                 if let Some(id) = ctx.args["reviewer_tool_use_id"].as_str() {

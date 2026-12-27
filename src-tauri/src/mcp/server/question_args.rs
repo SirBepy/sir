@@ -148,6 +148,38 @@ for anything more leave `kind` out and ask an ordinary question. Fix the call an
     Ok(Some(Value::Array(vec![fixed])))
 }
 
+/// A final stamp asks whether ONE built result is good, so its pictures belong on the question.
+/// An option preview there is a picture parked on "Change something", which has no look of its
+/// own (Joe, 2026-12-27: a sub's stamp put its phone screenshot on that option, and the card drew
+/// a phone Settings page beside it). Refused with the fix named, never moved for the asker,
+/// because the asker should learn where the picture goes.
+pub fn final_stamp_problems(args: &Value, questions: &Value) -> Result<(), String> {
+    if args.get("final_stamp").and_then(Value::as_bool) != Some(true) {
+        return Ok(());
+    }
+    let parked: Vec<String> = questions
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .flat_map(|(qi, q)| {
+            q.get("options").and_then(Value::as_array).into_iter().flatten().enumerate().filter_map(move |(oi, o)| {
+                has_preview(o.get("preview")).then(|| format!("question {} option {}", qi + 1, oi + 1))
+            })
+        })
+        .collect();
+    if parked.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "{} carries a preview, which a final stamp does not allow: a stamp asks whether the one built result is good, \
+and an option like \"Change something\" has no look of its own. Move every picture into the question's own `preview` \
+(several <img> tags in that one fragment when there are more, e.g. desktop and phone). Nothing was shown to the user - \
+fix the call and run ask_user_question again.",
+        parked.join(", ")
+    ))
+}
+
 /// `"  Long-Term "` -> `"long_term"`, `"TOOLING"` -> `"tooling"`. Only ever
 /// maps onto the enum's own spelling; it never invents a value.
 fn canonical(raw: &str) -> String {
@@ -1005,6 +1037,34 @@ mod tests {
         assert!(err.contains("`final_stamp` is not allowed"), "{err}");
         let err = refused(json!({"kind": "yes_no", "questions": [{"question": "  "}]}));
         assert!(err.contains("`question` needs the words to ask"), "{err}");
+    }
+
+    /// Joe, 2026-12-27: the R4 sub's stamp parked its phone screenshot on "Change something".
+    #[test]
+    fn a_final_stamp_refuses_a_preview_on_an_option_and_names_where_it_goes() {
+        let q = json!([{
+            "question": "Is this good?", "domain": "ux", "preview": "<img src='desktop.png'>",
+            "options": [{"label": "Good"}, {"label": "Change something", "preview": "<img src='phone.png'>"}]
+        }]);
+        let err = final_stamp_problems(&json!({"final_stamp": true}), &q).unwrap_err();
+        assert!(err.starts_with("question 1 option 2 carries a preview"), "{err}");
+        assert!(err.contains("question's own `preview`"), "{err}");
+        assert!(err.contains("Nothing was shown to the user"), "{err}");
+
+        assert!(final_stamp_problems(&json!({}), &q).is_ok(), "an ordinary card may still preview an option");
+        let blank = json!([{"question": "Good?", "preview": "<img src='a.png'>", "options": [{"label": "Good", "preview": "  "}]}]);
+        assert!(final_stamp_problems(&json!({"final_stamp": true}), &blank).is_ok(), "a blank preview draws nothing");
+        let on_question = json!([{"question": "Good?", "preview": "<img src='a.png'><img src='b.png'>", "options": [{"label": "Good"}]}]);
+        assert!(final_stamp_problems(&json!({"final_stamp": true}), &on_question).is_ok());
+    }
+
+    #[test]
+    fn the_tool_description_says_several_pictures_share_the_question_preview() {
+        let tools = crate::mcp::tool_schemas_core::core_schemas();
+        let ask = tools.iter().find(|t| t["name"] == crate::mcp::tool_schemas::TOOL_QUESTION).expect("the question tool");
+        let d = ask["description"].as_str().unwrap();
+        assert!(d.contains("never one parked on an option"), "{d}");
+        assert!(d.contains("an option preview on a final stamp is refused"), "{d}");
     }
 
     #[test]
