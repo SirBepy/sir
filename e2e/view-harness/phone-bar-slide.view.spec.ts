@@ -3,19 +3,33 @@
 import { test, expect, type Page } from "@playwright/test";
 import { mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
 
-// pc-2007 round 6: a switch between the phone's bar screens slides by bar order (Chats, Record,
-// Dashboard): further along the bar slides in from the right, back from the left. The bar keeps
-// still, and reduced motion swaps at once.
+// pc-2007 round 6: a switch between the phone's bar screens slides by bar order (the recorder,
+// then Jarvis on the Chats screen; Settings swaps at once): further along the bar slides in from
+// the right, back from the left. The bar keeps still, and reduced motion swaps at once.
 
 const PLAIN = sessionInstance({ session_id: "plain", name: "Fix the footer", pid: 202, cwd: "C:/Projects/conductor", project_id: "p-cc" });
+const JARVIS = sessionInstance({ session_id: "jarvis", name: "Jarvis", pid: 900, cwd: "C:/Projects/jarvis", project_id: "p-jv", jarvis: true });
 const INVOKE = {
   ...SESSIONS_BASE_INVOKE,
-  list_instances: [PLAIN], get_active_sessions: [PLAIN],
+  list_instances: [JARVIS, PLAIN], get_active_sessions: [JARVIS, PLAIN], ensure_jarvis_session: { session_id: "jarvis" },
   list_subchats_on: [], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
   list_accounts: [], get_usage_map: {}, get_auth_state_map: {},
 };
 
 test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+
+/** The Android WebView's recorder bridge, handed over before the page boots: only there does the bar carry the recorder. */
+async function fakeRecorder(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    (window as unknown as { ConductorVoice: unknown }).ConductorVoice = {
+      state: () => JSON.stringify({ bridgeVersion: 2, supported: true, status: "idle", recordingId: null, elapsedMs: 0, error: null, micPermission: true }),
+      start: () => '{"ok":true,"result":"started"}',
+      stop: () => '{"ok":true}',
+      list: () => "[]",
+      openRecorder: () => '{"ok":true}',
+    };
+  });
+}
 
 interface Seen { name: string; duration: number; easing: string; pseudo: string; slide: string }
 
@@ -54,12 +68,18 @@ async function tapAndWatch(page: Page, key: string): Promise<{ seen: Seen[]; bar
 const slide = (seen: Seen[], pseudo: string) => seen.find((s) => s.pseudo === pseudo && s.name.startsWith("phone-slide"));
 
 test.describe("view-harness / the phone's bar screens slide by bar order", () => {
-  test("Chats to Dashboard slides left, Dashboard to Chats slides right, 220 ms on the nav easing, the bar still", async ({ page }) => {
+  test("Jarvis to the recorder slides right, the recorder to Jarvis slides left, 220 ms on the nav easing, the bar still", async ({ page }) => {
+    await fakeRecorder(page);
     await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
     await expect(page.locator(".view-sessions #session-pane")).toBeVisible();
 
-    // The first visit mounts Dashboard; the slide covers that swap too.
-    const fwd = await tapAndWatch(page, "dash");
+    // The first visit mounts the recorder; the slide covers that swap too.
+    const back = await tapAndWatch(page, "voice");
+    expect(slide(back.seen, "::view-transition-old(root)")?.name).toBe("phone-slide-out-right");
+    expect(slide(back.seen, "::view-transition-new(root)")?.name).toBe("phone-slide-in-left");
+    await expect(page.locator('#app > .view-slot[data-slot="voice"]:not([data-hidden])')).toHaveCount(1);
+
+    const fwd = await tapAndWatch(page, "jarvis");
     expect(slide(fwd.seen, "::view-transition-old(root)")?.name).toBe("phone-slide-out-left");
     expect(slide(fwd.seen, "::view-transition-new(root)")?.name).toBe("phone-slide-in-right");
     expect(slide(fwd.seen, "::view-transition-new(root)")?.duration).toBe(220);
@@ -67,10 +87,7 @@ test.describe("view-harness / the phone's bar screens slide by bar order", () =>
     expect(fwd.barNamed).toBe(true);
     // Nothing animates the bar's own group.
     expect(fwd.seen.filter((s) => s.pseudo.includes("phone-bar") && s.name.startsWith("phone-slide"))).toHaveLength(0);
-
-    const back = await tapAndWatch(page, "chats");
-    expect(slide(back.seen, "::view-transition-old(root)")?.name).toBe("phone-slide-out-right");
-    expect(slide(back.seen, "::view-transition-new(root)")?.name).toBe("phone-slide-in-left");
+    await expect(page.locator(".view-sessions")).toHaveAttribute("data-jarvis-open", "");
 
     // The direction flag is gone once the slide ends.
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.slide ?? "")).toBe("");
@@ -79,11 +96,12 @@ test.describe("view-harness / the phone's bar screens slide by bar order", () =>
 
   test("with reduced motion the screens swap at once and nothing slides", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
+    await fakeRecorder(page);
     await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
     await expect(page.locator(".view-sessions #session-pane")).toBeVisible();
-    const r = await tapAndWatch(page, "dash");
+    const r = await tapAndWatch(page, "voice");
     expect(r.seen.filter((s) => s.name.startsWith("phone-slide"))).toHaveLength(0);
-    await expect(page.locator('#app > .view-slot[data-slot="dashboard"]:not([data-hidden])')).toHaveCount(1);
+    await expect(page.locator('#app > .view-slot[data-slot="voice"]:not([data-hidden])')).toHaveCount(1);
   });
 });
 // Reviewed 2026-12-17 (pc-2007 round 7: a swipe lands without the view-transition slide, a tap still slides): what this spec asserts is unchanged, run after it and passing.

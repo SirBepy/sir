@@ -24,8 +24,13 @@ describe("sidemenu markup", () => {
     // Statistics was absorbed into the dashboard's widget registry and its
     // nav entry deleted (multi-account milestone 05) - see
     // src/views/dashboard/widget-registry.ts.
-    for (const view of ["dashboard", "schedule", "settings"]) {
+    for (const view of ["schedule", "settings"]) {
       expect(html).toMatch(new RegExp(`data-view="${view}"`));
+    }
+    // The menu names Jarvis, Schedule and Settings (Jarvis home R4): the Usage card's chart opens
+    // the Dashboard, and Jarvis is the way into the chats.
+    for (const view of ["dashboard", "sessions"]) {
+      expect(html).not.toMatch(new RegExp(`data-view="${view}"`));
     }
     // News is retired; Characters lives in Settings and Skills is reached by clicking
     // a skill (a mention, a slash-menu row, a Home widget), so none of them has a nav entry.

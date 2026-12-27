@@ -72,15 +72,16 @@ describe("two slide transitions in a row", () => {
       transitions.push(end);
       return { finished };
     };
+    // The recorder stands before Chats on the bar: there and back is one slide each way.
     await router.navigateTo("voice");
-    expect(document.documentElement.dataset.slide).toBe("forward");
-    await router.navigateTo("sessions");
     expect(document.documentElement.dataset.slide).toBe("back");
+    await router.navigateTo("sessions");
+    expect(document.documentElement.dataset.slide).toBe("forward");
     // The browser aborts the first transition when the second starts: its `finished` settles while the second still runs.
     transitions[0]();
     await Promise.resolve();
     await Promise.resolve();
-    expect(document.documentElement.dataset.slide).toBe("back");
+    expect(document.documentElement.dataset.slide).toBe("forward");
     transitions[1]();
     await Promise.resolve();
     await Promise.resolve();

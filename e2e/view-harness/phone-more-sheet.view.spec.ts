@@ -193,9 +193,9 @@ test.describe("view-harness / the phone's chat sheet", () => {
     await chatsLoaded(page);
     const bar = page.locator(".heads-bar.is-open");
     await expect(bar).toBeVisible();
-    // Chats, Dashboard, Jarvis, Settings (and the recorder only in the Android app).
-    await expect(bar.locator(".heads-bar-btn:visible")).toHaveCount(4);
-    await expect(bar.locator('[data-bar="chats"]')).toHaveClass(/is-on/);
+    // Jarvis and Settings (and the recorder only in the Android app).
+    await expect(bar.locator(".heads-bar-btn:visible")).toHaveCount(2);
+    await expect(bar.locator('[data-bar="jarvis"]')).toHaveClass(/is-on/);
     await expect(bar.locator('[data-bar="menu"]')).toHaveCount(0);
     const heights = await bar.locator(".heads-bar-btn:visible").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
     expect(Math.min(...heights)).toBeGreaterThanOrEqual(56);

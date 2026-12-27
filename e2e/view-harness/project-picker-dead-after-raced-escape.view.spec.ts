@@ -59,7 +59,7 @@ async function raceEscapePastTheLocationStep(page: Page): Promise<void> {
   // Widens loadScopes()'s own gap well past the 150ms morph, so the race
   // below isn't pinned to a single-digit-ms CSS-animation window.
   await delayInvokes(page, ["list_claude_md_scopes"], DELAY_MS);
-  await page.locator(".view-sessions .view-header").waitFor();
+  await page.locator(".view-sessions .sessions-layout").waitFor();
   await page.keyboard.press("Control+n");
   await page.locator(".project-picker-row").click();
   // Lands while list_claude_md_scopes is still in flight - the project

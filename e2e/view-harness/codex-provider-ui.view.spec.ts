@@ -134,7 +134,7 @@ test.describe("view-harness / ChatGPT provider mark, pickers and slash popup, de
         load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
       },
     });
-    await page.locator(".view-sessions .view-header").waitFor();
+    await page.locator(".view-sessions .sessions-layout").waitFor();
     await page.keyboard.press("Control+n");
     await page.locator(".project-picker-row").click();
     await page.locator("#session-pane .session-composer .composer-textarea").waitFor();

@@ -353,7 +353,7 @@ test.describe("@changelog-assets", () => {
         },
       },
     });
-    await page.locator(".view-sessions .view-header").waitFor();
+    await page.locator(".view-sessions .sessions-layout").waitFor();
     await page.keyboard.press("Control+n");
     await page.locator(".project-picker-row").click();
     await page.locator("#session-pane .session-composer .composer-textarea").waitFor();

@@ -5,19 +5,23 @@ import { isRemote } from "../../shared/transport";
 export function template() {
   return html`
     <div class="view view-sessions">
-      <div class="view-header">
+      <!--
+        The desktop has no top bar: the window is always this view, Jarvis is the home, and
+        the right rail carries the menu and the when-done countdown (Joe 2026-12-27). The phone
+        keeps the band only as the source mobile-header-merge.ts moves its dials and ⋮ from.
+      -->
+      ${isRemote() ? html`<div class="view-header">
         ${menuLead()}
-        <h2>Chats</h2>
-        <span class="when-done-hchip" id="when-done-chip-host" hidden></span>
+        <h2>Jarvis</h2>
         <span class="usage-dial-row" id="usage-dial-host" hidden></span>
-        ${isRemote() ? html`<button
+        <button
           class="icon-btn more-btn"
           id="viewMoreBtn"
           title="More options"
         >
           <i class="ph ph-dots-three-vertical"></i>
-        </button>` : ""}
-      </div>
+        </button>
+      </div>` : ""}
       <!--
         Never shown: the New chat button the view binds by id at mount, which
         the end-to-end helper clicks to start a chat (e2e/helpers/new-chat.js).

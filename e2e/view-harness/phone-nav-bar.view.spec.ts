@@ -3,11 +3,13 @@
 import { test, expect, type Page } from "@playwright/test";
 import { capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat as selectChat } from "./harness";
 
-// The phone's one navigation (Joe 2026-12-11): a bottom bar on the top-level screens
-// (Chats list, Dashboard, Settings), no burger anywhere, and no bar on any screen that
-// hangs off one of those: an open chat, a setting's page, History, Schedule, Skills.
+// The phone's one navigation (Joe 2026-12-11): a bottom bar on the top-level screens, no burger
+// anywhere, and no bar on any screen that hangs off one of those: a project's chat, a setting's
+// page, History, Schedule, Skills. Since the Jarvis home (docs/design/jarvis-home/14-phone-nav-bar.png)
+// the bar names only the recorder, Jarvis and Settings, and it stands over Jarvis's own chat.
 
 const PLAIN = sessionInstance({ session_id: "plain", name: "Fix the footer", pid: 202, cwd: "C:/Projects/conductor", project_id: "p-cc" });
+const JARVIS = sessionInstance({ session_id: "jarvis", name: "Jarvis", pid: 900, cwd: "C:/Projects/jarvis", project_id: "p-jv", jarvis: true });
 const INVOKE = {
   ...SESSIONS_BASE_INVOKE,
   list_instances: [PLAIN], get_active_sessions: [PLAIN],
@@ -19,6 +21,7 @@ const INVOKE = {
   get_skill_usage_detail: { skill: "x", invocations: { total: 0, manual: 0, skill: 0, auto: 0 }, events: [] },
   load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
 };
+const WITH_JARVIS = { ...INVOKE, list_instances: [JARVIS, PLAIN], get_active_sessions: [JARVIS, PLAIN], ensure_jarvis_session: { session_id: "jarvis" } };
 
 test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
 
@@ -50,18 +53,17 @@ async function openChat(page: Page): Promise<void> {
 }
 
 test.describe("view-harness / the phone's bottom navigation bar", () => {
-  test("the Chats list, the Dashboard and the Settings index each carry the bar, lit on their own place", async ({ page }) => {
+  test("the Chats screen and the Settings index carry the bar, lit on their own place, and the Dashboard goes without", async ({ page }) => {
     await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
     await settled(page, true);
-    await expect(bar(page).locator('[data-bar="chats"]')).toHaveClass(/is-on/);
+    // Chats is where Jarvis lives, so it lights Jarvis.
+    await expect(bar(page).locator('[data-bar="jarvis"]')).toHaveClass(/is-on/);
     await shot(page, "phone-nav-chats-list");
 
+    // Nothing on the phone links to the Dashboard any more (the Usage card's chart is its way in).
     await go(page, "dashboard");
-    await settled(page, true);
-    await expect(bar(page).locator('[data-bar="dash"]')).toHaveClass(/is-on/);
-    await expect(bar(page).locator('[data-bar="chats"]')).not.toHaveClass(/is-on/);
-    await expect(page.locator("body")).toHaveAttribute("data-phone-nav", "on");
-    await shot(page, "phone-nav-dashboard");
+    await settled(page, false);
+    await expect(page.locator("body")).toHaveAttribute("data-phone-nav", "off");
 
     await go(page, "settings");
     await settled(page, true);
@@ -69,21 +71,48 @@ test.describe("view-harness / the phone's bottom navigation bar", () => {
     await shot(page, "phone-nav-settings");
   });
 
-  test("the bar's places open their screens, Jarvis and the recorder leave the page", async ({ page }) => {
-    await mountViewPhone(page, { view: "dashboard", invoke: INVOKE });
+  test("the bar holds Jarvis and Settings, and each opens its screen", async ({ page }) => {
+    await mountViewPhone(page, { view: "settings", invoke: WITH_JARVIS });
     await settled(page, true);
-    await bar(page).locator('[data-bar="settings"]').tap();
-    await expect(page.locator(".view-settings")).toBeVisible();
-    await bar(page).locator('[data-bar="chats"]').tap();
-    await expect(page.locator(".view-sessions")).toBeVisible();
-    await bar(page).locator('[data-bar="dash"]').tap();
-    await expect(page.locator(".view-dashboard")).toBeVisible();
     // The recorder lives in the Android app only: no bridge here, no button.
     await expect(bar(page).locator('[data-bar="voice"]')).toBeHidden();
-    await expect(bar(page).locator("[data-bar]:visible")).toHaveCount(4);
+    expect(await bar(page).locator("[data-bar]:visible").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.bar))).toEqual(["jarvis", "settings"]);
+    await bar(page).locator('[data-bar="jarvis"]').tap();
+    await expect(page.locator(".view-sessions")).toBeVisible();
+    await expect(page.locator(".view-sessions")).toHaveAttribute("data-jarvis-open", "");
+    await bar(page).locator('[data-bar="settings"]').tap();
+    await expect(page.locator(".view-settings")).toBeVisible();
+    await expect(bar(page).locator('[data-bar="settings"]')).toHaveClass(/is-on/);
   });
 
-  test("in the Android app the bar has five places, the recorder second, and it opens the recorder", async ({ page }) => {
+  test("the bar stands over Jarvis's chat, leaves for a project's chat and comes back with Jarvis", async ({ page }) => {
+    await mountViewPhone(page, { view: "sessions", invoke: WITH_JARVIS });
+    await bar(page).locator('[data-bar="jarvis"]').tap();
+    await expect(page.locator(".view-sessions")).toHaveAttribute("data-jarvis-open", "");
+    await settled(page, true);
+    await expect(page.locator("body")).toHaveAttribute("data-phone-nav", "on");
+    await expect(bar(page).locator('[data-bar="jarvis"]')).toHaveAttribute("aria-current", "page");
+    // Jarvis's page ends above the bar instead of under it.
+    // The pane's padding follows the bar's slide, so read it once both rest.
+    await expect.poll(() => page.evaluate(() => {
+      const el = document.getElementById("session-pane")!;
+      const pane = el.getBoundingClientRect();
+      const nav = document.getElementById("phone-nav")!.getBoundingClientRect();
+      return Math.round(nav.top - (pane.bottom - parseFloat(getComputedStyle(el).paddingBottom)));
+    })).toBeGreaterThanOrEqual(-1);
+    await shot(page, "phone-nav-over-jarvis");
+
+    await openChat(page);
+    await expect(page.locator(".view-sessions")).not.toHaveAttribute("data-jarvis-open", "");
+    await settled(page, false);
+    await expect(page.locator("body")).toHaveAttribute("data-phone-nav", "off");
+
+    await page.evaluate(async () => (await import("/shared/open-jarvis-safely.ts")).openJarvisSafely());
+    await expect(page.locator(".view-sessions")).toHaveAttribute("data-jarvis-open", "");
+    await settled(page, true);
+  });
+
+  test("in the Android app the bar has three places, the recorder first, and it opens the recorder", async ({ page }) => {
     await page.addInitScript(() => {
       (window as unknown as { __recorderOpened: number }).__recorderOpened = 0;
       (window as unknown as { ConductorVoice: unknown }).ConductorVoice = {
@@ -91,21 +120,20 @@ test.describe("view-harness / the phone's bottom navigation bar", () => {
         state: () => '{"status":"idle"}',
       };
     });
-    await mountViewPhone(page, { view: "dashboard", invoke: INVOKE });
+    await mountViewPhone(page, { view: "settings", invoke: INVOKE });
     await settled(page, true);
     const places = bar(page).locator("[data-bar]:visible");
-    await expect(places).toHaveCount(5);
-    expect(await places.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.bar))).toEqual(["chats", "voice", "dash", "jarvis", "settings"]);
-    await shot(page, "phone-nav-dashboard-five-tabs");
+    await expect(places).toHaveCount(3);
+    expect(await places.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.bar))).toEqual(["voice", "jarvis", "settings"]);
     await bar(page).locator('[data-bar="voice"]').tap();
     expect(await page.evaluate(() => (window as unknown as { __recorderOpened: number }).__recorderOpened)).toBe(1);
     await go(page, "settings");
     await settled(page, true);
-    await expect(places).toHaveCount(5);
-    await shot(page, "phone-nav-settings-five-tabs");
+    await expect(places).toHaveCount(3);
+    await shot(page, "phone-nav-settings-three-tabs");
     await go(page, "sessions");
     await settled(page, true);
-    await shot(page, "phone-nav-chats-list-five-tabs");
+    await shot(page, "phone-nav-chats-list-three-tabs");
   });
 
   test("no screen has a burger, and no side menu exists", async ({ page }) => {
@@ -119,7 +147,7 @@ test.describe("view-harness / the phone's bottom navigation bar", () => {
     await expect(page.locator("#sidemenu, #sidemenuBackdrop")).toHaveCount(0);
   });
 
-  test("an open chat has no bar", async ({ page }) => {
+  test("a project's open chat has no bar", async ({ page }) => {
     await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
     await settled(page, true);
     await openChat(page);
@@ -161,7 +189,7 @@ test.describe("view-harness / the phone's bottom navigation bar", () => {
   });
 
   test("the bar slides away and fades rather than vanishing, and comes back the same way", async ({ page }) => {
-    await mountViewPhone(page, { view: "dashboard", invoke: INVOKE });
+    await mountViewPhone(page, { view: "settings", invoke: INVOKE });
     await settled(page, true);
     const style = () => bar(page).evaluate((el) => {
       const cs = getComputedStyle(el);

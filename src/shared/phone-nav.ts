@@ -1,13 +1,13 @@
-// The phone's navigation bar along the foot of the screen: Chats, the voice recorder
-// (the Android app only), Dashboard, Jarvis and Settings, thumb-sized (Joe 2026-12-11:
-// the bar is the main navigation on the phone, and there is no burger menu). It is one
-// node on <body>, patched in place and kept while it slides away, so every screen
+// The phone's navigation bar along the foot of the screen: the voice recorder (the Android
+// app only), Jarvis and Settings, thumb-sized (Joe 2026-12-11: the bar is the main navigation
+// on the phone, and there is no burger menu; Joe's Jarvis home design names only these three).
+// It is one node on <body>, patched in place and kept while it slides away, so every screen
 // shares it instead of drawing its own.
 //
-// It stands only on a top-level screen: the Chats list (no chat open, or the heads stack
-// fanned open over a chat), the Dashboard and the Settings index. A chat, a settings
-// page, History, Schedule, Skills, Characters and every other detail screen go without,
-// so the bar leaves with a slide and comes back when the user returns.
+// It stands only on a top-level screen: Jarvis (the home, a chat in the Chats view), the
+// recorder and the Settings index. Any other chat, a settings page, History, Schedule, Skills,
+// Characters and every other detail screen go without, so the bar leaves with a slide and
+// comes back when the user returns.
 
 import "./phone-nav.css";
 import { getActiveView, showView } from "./navigation";
@@ -16,53 +16,47 @@ import { isRemote } from "./transport";
 import { noteRecorderOpened } from "./screen-prefetch";
 import { openVoiceRecorder, voiceEntryAvailable, voiceRecording, watchVoiceChanges } from "./mobile/voice-entry";
 
-/** What the Chats screen tells the bar about its heads stack; null where there is no stack yet. */
-export interface HeadsBarState {
-  /** The stack is fanned out: the chat list itself, or a switcher laid over an open chat. */
-  open: boolean;
-}
-
 export interface PhoneNavInput {
-  /** The router view on screen ("dashboard", "settings", "sessions", "settings-voice", ...). */
+  /** The router view on screen ("settings", "sessions", "voice", "settings-voice", ...). */
   view: string;
-  /** The Chats screen's stack, or null/undefined when it has nothing to stack. */
-  heads: HeadsBarState | null | undefined;
   /** A chat's pane fills the screen (`data-mobile-pane="chat"`). */
   chatOpen: boolean;
+  /** The open chat is Jarvis (`data-jarvis-open`, set where a chat is selected). */
+  jarvisOpen: boolean;
 }
 
-/** Whether the bar stands on this screen. Top-level screens only; the one place the answer
- *  is not just the view is Chats, where an open chat hides it unless the stack is fanned. */
+/** Whether the bar stands on this screen. Top-level screens only; on Chats that is Jarvis, or
+ *  the bare page before any chat opens, and never another chat. */
 export function phoneNavShown(i: PhoneNavInput): boolean {
-  if (i.view === "dashboard" || i.view === "settings" || i.view === "voice") return true;
+  if (i.view === "settings" || i.view === "voice") return true;
   if (i.view !== "sessions") return false;
-  return i.heads ? i.heads.open : !i.chatOpen;
+  return !i.chatOpen || i.jarvisOpen;
 }
 
-/** The bar button a screen lights up; Jarvis leaves the page, so it never does. */
-export function phoneNavOn(view: string): "chats" | "voice" | "dash" | "settings" | null {
-  if (view === "sessions") return "chats";
+/** The bar button a screen lights up: Chats is where Jarvis lives, so it lights Jarvis. */
+export function phoneNavOn(view: string): "voice" | "jarvis" | "settings" | null {
+  if (view === "sessions") return "jarvis";
   if (view === "voice") return "voice";
-  if (view === "dashboard") return "dash";
   if (view === "settings") return "settings";
   return null;
 }
 
 const BUTTONS = [
-  { key: "chats", icon: "chats-circle", label: "Chats" },
   { key: "voice", icon: "microphone", label: "Record a voice note" },
-  { key: "dash", icon: "squares-four", label: "Dashboard" },
   { key: "jarvis", icon: "user-sound", label: "Jarvis" },
   { key: "settings", icon: "gear", label: "Settings" },
 ];
 
 let bar: HTMLElement | null = null;
 let view = "";
-let heads: HeadsBarState | null | undefined;
 let paneObserver: MutationObserver | null = null;
 
 function chatOpen(): boolean {
   return document.querySelector(".view-sessions")?.getAttribute("data-mobile-pane") === "chat";
+}
+
+function jarvisOpen(): boolean {
+  return document.querySelector(".view-sessions")?.hasAttribute("data-jarvis-open") ?? false;
 }
 
 function create(): HTMLElement {
@@ -85,13 +79,7 @@ function press(key: string): void {
   // The recorder is a screen of this app where the bridge can drive it (views/voice), else the shell page.
   if (key === "voice") { if (getActiveView() !== "voice" && openVoiceRecorder()) noteRecorderOpened(); return; }
   if (key === "jarvis") { void openJarvisSafely(); return; }
-  if (key === "chats") {
-    // On Chats the stack stands over the page, so Chats puts it away, back onto the open chat.
-    if (getActiveView() !== "sessions") showView("sessions");
-    else if (chatOpen()) document.dispatchEvent(new Event("phone-nav-chats"));
-    return;
-  }
-  showView(key === "dash" ? "dashboard" : key);
+  showView(key);
 }
 
 function paint(): void {
@@ -109,7 +97,7 @@ function paint(): void {
     if (lit) btn.setAttribute("aria-current", "page");
     else btn.removeAttribute("aria-current");
   }
-  const shown = phoneNavShown({ view, heads, chatOpen: chatOpen() });
+  const shown = phoneNavShown({ view, chatOpen: chatOpen(), jarvisOpen: jarvisOpen() });
   bar.classList.toggle("is-open", shown);
   bar.inert = !shown;
   // The pages and the stack make room for the bar from this flag (phone-nav.css).
@@ -123,11 +111,11 @@ export function mountPhoneNav(): void {
   document.body.appendChild(bar);
   // A style read, so a bar born open still slides in from below.
   void bar.offsetHeight;
-  // A chat opening or closing flips the pane attribute without any router change.
+  // A chat opening or closing, or Jarvis giving way to another chat, flips these without any router change.
   const app = document.getElementById("app");
   if (app) {
     paneObserver = new MutationObserver(paint);
-    paneObserver.observe(app, { attributes: true, attributeFilter: ["data-mobile-pane"], subtree: true });
+    paneObserver.observe(app, { attributes: true, attributeFilter: ["data-mobile-pane", "data-jarvis-open"], subtree: true });
   }
   // The recorder's live dot follows it, including a note started from the tile or the notification.
   if (voiceEntryAvailable()) watchVoiceChanges(paint, "phone-nav");
@@ -138,14 +126,6 @@ export function mountPhoneNav(): void {
 /** Router hook: repaints the bar for the screen just shown. */
 export function syncPhoneNav(next: string): void {
   view = next;
-  // A screen with no stack of its own has no say in the bar from the Chats screen.
-  if (next !== "sessions") heads = undefined;
-  paint();
-}
-
-/** The Chats screen's hook, from its heads render. */
-export function setPhoneNavHeads(state: HeadsBarState | null): void {
-  heads = state;
   paint();
 }
 
@@ -156,6 +136,5 @@ export function resetPhoneNavForTests(): void {
   bar?.remove();
   bar = null;
   view = "";
-  heads = undefined;
   delete document.body.dataset.phoneNav;
 }

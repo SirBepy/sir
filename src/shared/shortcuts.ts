@@ -17,7 +17,7 @@ export interface ShortcutDef {
 const SHORTCUT_DEFS: ShortcutDef[] = [
   // Global
   { id: "new-chat",   defaultKeys: "ctrl+n",       label: "New chat",       description: "Open project picker to start a chat",   context: "sessions", suppressInInput: false },
-  { id: "go-home",    defaultKeys: "ctrl+shift+h",  label: "Go to Home",     description: "Navigate to the Home view",              suppressInInput: true },
+  { id: "go-home",    defaultKeys: "ctrl+shift+h",  label: "Go to Jarvis",   description: "Open Jarvis, the home",              suppressInInput: true },
   { id: "go-chats",   defaultKeys: "ctrl+shift+c",  label: "Go to Chats",    description: "Navigate to the Chats view",             suppressInInput: true },
   { id: "command-palette", defaultKeys: "ctrl+shift+p", label: "Command palette", description: "Search every action, chat, project and setting", suppressInInput: false },
   // No default keys: it is reached through the palette's "Mode" command, and a key can be bound in Settings.

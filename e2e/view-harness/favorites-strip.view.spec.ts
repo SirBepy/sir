@@ -143,3 +143,4 @@ test("no favourites set means no strip at all", async ({ page }) => {
 // Checked after the mode popup, the Mode shortcut and Settings > Modes landed: this spec's contract still holds.
 // Checked against boot.ts when the mode popup's command opened on a phone: nothing asserted here changed.
 // Reviewed 2026-12-27 for round R3b (one back arrow a level up, Jarvis's header reads Jarvis alone, header and chips on the grid's edge): passes unchanged.
+// Reviewed 2026-12-27 (Jarvis home R4: the desktop has no top bar, the rail is Jarvis / Schedule / Settings with the when-done countdown at its foot, the phone bar is recorder / Jarvis / Settings and stands over Jarvis, go-home opens Jarvis): what this spec asserts is unchanged, run after it and passing.

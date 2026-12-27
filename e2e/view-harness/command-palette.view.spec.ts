@@ -61,7 +61,7 @@ test("Ctrl+Shift+P lists the open chat's actions, other chats, projects, shortcu
   const all = await titles(page);
   expect(all).toContain("Change account");
   expect(all).toContain("Switch branch");
-  expect(all).toContain("Go to Home");
+  expect(all).toContain("Go to Jarvis");
   await capture(page, "command-palette-open");
 
   await page.locator(`${OVERLAY} .cp-input`).fill("account");

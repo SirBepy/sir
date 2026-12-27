@@ -1,9 +1,9 @@
-// asserts: src/views/sessions/chats-by-project.ts, src/views/sessions/chats-by-project.css, src/views/sessions/mobile-header-merge.ts
-import { test, expect } from "@playwright/test";
+// asserts: src/views/sessions/chats-by-project.ts, src/views/sessions/chats-by-project.css, src/views/sessions/mobile-header-merge.ts, src/views/sessions/when-done-chip.ts
+import { test, expect, type Page } from "@playwright/test";
 import { capture, mountView, mountViewPhone, sessionInstance, SESSIONS_BASE_INVOKE } from "./harness";
 
-// "Chats by project": the "N chats" half of the shutdown pill lists the open chats under their
-// project; the phone has no pill and no button for the list.
+// "Chats by project": the rail countdown's card says "Waiting on N chats", and that line lists the
+// open chats under their project; the phone has no countdown and no button for the list.
 
 const sub = (id: string, name: string, over: Parameters<typeof sessionInstance>[0] = {}) =>
   sessionInstance({ session_id: id, name, subchat_of: "main", busy: true, awaiting: null, ...over });
@@ -35,12 +35,30 @@ const INVOKE = {
   },
 };
 
+/** The Chats window's standalone rail, mounted the way boot does, with the countdown at its foot. */
+async function mountRail(page: Page): Promise<void> {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mountView(page, { view: "sessions", invoke: INVOKE });
+  await page.evaluate(async () => {
+    document.body.classList.add("chats-window-mode");
+    (await import("/shared/app-rail.ts")).mountAppRail();
+  });
+}
+
+/** Opens the countdown's card and its "Waiting on N chats" line. */
+async function openList(page: Page): Promise<void> {
+  await page.locator("#app-rail [data-when-done-chip]").click();
+  await page.locator(".when-done-popover [data-wd-chats]").click();
+}
+
 test.describe("view-harness / chats by project", () => {
-  test("the pill's chat count opens the open chats under their project", async ({ page }) => {
-    await mountView(page, { view: "sessions", invoke: INVOKE });
-    const count = page.locator("[data-when-done-count]");
-    await expect(count).toHaveText("5 chats");
+  test("the countdown card's chat count opens the open chats under their project", async ({ page }) => {
+    await mountRail(page);
+    await page.locator("#app-rail [data-when-done-chip]").click();
+    const count = page.locator(".when-done-popover [data-wd-chats]");
+    await expect(count).toHaveText("Waiting on 5 chats");
     await count.click();
+    await expect(page.locator(".when-done-popover")).toHaveCount(0);
 
     const list = page.locator(".cbp-popover");
     await expect(list.locator(".cbp-project .cbp-name")).toHaveText(["alpha", "beta"]);
@@ -53,28 +71,29 @@ test.describe("view-harness / chats by project", () => {
     await expect(list).toBeVisible();
     await capture(page, "chats-by-project-desktop-expanded");
 
-    // The other half of the pill still opens the postpone card.
-    await page.locator("[data-when-done-chip]").click();
+    // The countdown itself still opens the postpone card.
+    await page.locator("#app-rail [data-when-done-chip]").click();
     await expect(page.locator(".when-done-popover")).toBeVisible();
     await expect(page.locator(".cbp-popover")).toHaveCount(0);
   });
 
   test("the copy that fades out keeps the list's width", async ({ page }) => {
-    await mountView(page, { view: "sessions", invoke: INVOKE });
-    await page.locator("[data-when-done-count]").click();
+    await mountRail(page);
+    await openList(page);
     await expect(page.locator(".cbp-popover")).toBeVisible();
     // Read in the same task as the close, before the 150ms fade can remove the copy.
-    const [open, leaving] = await page.evaluate(() => {
+    const [open, leaving] = await page.evaluate(async () => {
+      const cbp = await import("/views/sessions/chats-by-project.ts");
       const width = document.querySelector<HTMLElement>(".cbp-popover")!.offsetWidth;
-      document.querySelector<HTMLElement>("[data-when-done-count]")!.click();
+      cbp.closeChatsByProjectPopover();
       return [width, document.querySelector<HTMLElement>(".cbp-leaving")!.offsetWidth];
     });
     expect(leaving).toBe(open);
   });
 
   test("a click on a chat closes the list and opens it", async ({ page }) => {
-    await mountView(page, { view: "sessions", invoke: INVOKE });
-    await page.locator("[data-when-done-count]").click();
+    await mountRail(page);
+    await openList(page);
     await page.locator('.cbp-popover .cbp-chat [data-cbp-open="solo"]').click();
     await expect(page.locator(".cbp-popover")).toHaveCount(0);
     await expect(page.locator(".session-header")).toContainText("Solo chat");
@@ -86,6 +105,7 @@ test.describe("view-harness / chats by project", () => {
     await expect(page.locator("#viewMoreBtn")).toHaveCount(1);
     await expect(page.locator("#chatsByProjectBtn")).toHaveCount(0);
     await expect(page.locator("[data-when-done-count]")).toHaveCount(0);
+    await expect(page.locator("[data-when-done-chip]")).toHaveCount(0);
   });
 });
 

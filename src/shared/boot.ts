@@ -34,6 +34,7 @@ import { toggleCommandPalette } from "../views/command-palette";
 import { toggleModePopup } from "./mode-popup/mode-popup";
 import { showFavoritesStrip, hideFavoritesStrip } from "../views/sessions/favorites-strip";
 import { showView } from "./navigation";
+import { openJarvisSafely } from "./open-jarvis-safely";
 import { isRemote } from "./transport";
 import { isChatsWindow, ownsAppToasts } from "./window-roles";
 import { wireDaemonStatusToasts, wireRamWarningToasts } from "./daemon-status-toast";
@@ -371,7 +372,8 @@ export function initBoot(): void {
     if (hint.favorites) showFavoritesStrip(triggerNewSessionFavoriteGlobal);
     else hideFavoritesStrip();
   });
-  shortcuts.register("go-home", () => showView("dashboard"));
+  // Jarvis is the home (Joe's Jarvis home design).
+  shortcuts.register("go-home", () => void openJarvisSafely());
   shortcuts.register("go-chats", () => showView("sessions"));
   shortcuts.register("command-palette", toggleCommandPalette);
   // The phone may switch the mode too (get_mode, mode_preview and set_mode are phone rows), so it offers the command.

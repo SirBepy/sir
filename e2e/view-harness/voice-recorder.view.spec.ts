@@ -93,7 +93,7 @@ async function openFromBar(page: Page): Promise<void> {
 test.describe("view-harness / the phone's recorder screen", () => {
   test("the bar opens the recorder inside the app, lit, with no page load and no shell page", async ({ page }) => {
     await fakeBridge(page);
-    await mountViewPhone(page, { view: "dashboard", invoke: INVOKE });
+    await mountViewPhone(page, { view: "settings", invoke: INVOKE });
     await expect(bar(page)).toBeVisible();
     await page.evaluate(() => { (window as unknown as VoiceWindow).__spaMarker = "same-page"; });
     await openFromBar(page);
@@ -102,7 +102,7 @@ test.describe("view-harness / the phone's recorder screen", () => {
     expect((await voice(page)).openRecorderCalls).toBe(0);
     await expect(bar(page)).toBeVisible();
     await expect(bar(page).locator('[data-bar="voice"]')).toHaveClass(/is-on/);
-    await expect(bar(page).locator('[data-bar="dash"]')).not.toHaveClass(/is-on/);
+    await expect(bar(page).locator('[data-bar="settings"]')).not.toHaveClass(/is-on/);
     await expect(page.locator("body")).toHaveAttribute("data-phone-nav", "on");
     // Idle: a quiet screen, no hint text, the button on Start.
     await expect(page.locator(".vv-btn")).toHaveAttribute("aria-label", "Start recording");
@@ -112,8 +112,8 @@ test.describe("view-harness / the phone's recorder screen", () => {
     await page.waitForTimeout(450);
     await capture(page, "voice-recorder-idle");
     // The bar leads on to the other screens and back.
-    await bar(page).locator('[data-bar="dash"]').tap();
-    await expect(page.locator(".view-dashboard")).toBeVisible();
+    await bar(page).locator('[data-bar="settings"]').tap();
+    await expect(page.locator(".view-settings")).toBeVisible();
     await openFromBar(page);
   });
 
@@ -212,8 +212,8 @@ test.describe("view-harness / the phone's recorder screen", () => {
     await capture(page, "voice-recorder-link-dropped");
 
     // Leaving for another screen and coming back does not touch the note either.
-    await bar(page).locator('[data-bar="dash"]').tap();
-    await expect(page.locator(".view-dashboard")).toBeVisible();
+    await bar(page).locator('[data-bar="settings"]').tap();
+    await expect(page.locator(".view-settings")).toBeVisible();
     expect((await voice(page)).status).toBe("recording");
     await openFromBar(page);
     await expect(page.locator(".vv-btn")).toHaveAttribute("aria-label", "Stop recording");

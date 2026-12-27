@@ -1,13 +1,14 @@
 // The Chats window's right-hand rail, global half. The window is the app's one
-// desktop window now, so the Dashboard, Schedule and Settings are reached from here
-// instead of from their own windows, and Jarvis sits on the boundary between
-// this chat's panels (split.ts's strip) and these screens.
+// desktop window and it has no top bar, so this is the desktop's menu: Jarvis (the
+// home, and the way back to it), Schedule and Settings. The Dashboard has no entry:
+// the Usage card's chart button on Jarvis opens it (Joe's Jarvis home design).
+// Below them a status slot holds what must stay in sight, the when-done countdown.
 //
 // One rail, two homes: while a chat's split strip is on screen the global group
 // is appended to that strip (globalGroupHtml), so chat tools and global screens
-// read as one column. Everywhere else (Dashboard, Schedule, Settings, History, and
-// Chats with no chat open) there is no strip, so a standalone column with the
-// same look carries the group plus a way back to Chats.
+// read as one column. Everywhere else (Schedule, Settings, History, and Chats with
+// no chat open) there is no strip, so a standalone column with the same look
+// carries the group.
 
 import { getActiveView, showView } from "./navigation";
 import { isTauri } from "./transport";
@@ -21,7 +22,6 @@ import "./app-rail.css";
 
 /** Rail entries that route in-window. `view` is the router name. */
 const GLOBAL_ENTRIES = [
-  { view: "dashboard", ...GLOBAL_PANEL_META.dashboard },
   { view: "schedule", ...GLOBAL_PANEL_META.schedule },
   { view: "settings", label: "Settings", icon: "ph-gear" },
 ] as const;
@@ -54,11 +54,22 @@ function jarvisButton(): string {
   return tab(`data-rail-jarvis`, "Jarvis", "ph-sparkle", false);
 }
 
-/** The bottom half of the rail: Jarvis on the boundary, then the global screens. */
+/** What the rail's status slot holds, from whoever owns it (the when-done countdown, when-done-chip.ts).
+ *  A function, not a fixed string, so a strip rebuilt mid-countdown is drawn with the time of the moment. */
+let statusSource: () => string = () => "";
+
+/** The owner of the status slot registers its markup here; every slot in the page is filled from it. */
+export function setRailStatusSource(fn: () => string): void {
+  statusSource = fn;
+}
+
+/** The bottom half of the rail: Jarvis on the boundary, then the global screens, then the status slot. */
 export function globalGroupHtml(activeView: string): string {
   const active = railActiveFor(activeView);
   const entries = GLOBAL_ENTRIES.map((e) => tab(`data-rail-go="${e.view}"`, e.label, e.icon, active === e.view)).join("");
-  return `<div class="sp-global" role="group" aria-label="Global">${jarvisButton()}<span class="sp-global-label">GLOBAL</span>${entries}</div>`;
+  const status = statusSource();
+  return `<div class="sp-global" role="group" aria-label="Global">${jarvisButton()}<span class="sp-global-label">GLOBAL</span>${entries}`
+    + `<div class="sp-status"${status ? "" : " hidden"}>${status}</div></div>`;
 }
 
 /** Handles a click on any rail control. Returns true when it was one. */
@@ -86,9 +97,7 @@ function syncSolo(view: string): void {
   solo.hidden = !show;
   document.body.classList.toggle("app-rail-solo", show);
   if (!show) return;
-  const active = railActiveFor(view);
-  solo.innerHTML =
-    tab(`data-rail-go="sessions"`, "Chats", "ph-chats-circle", active === "sessions") + globalGroupHtml(view);
+  solo.innerHTML = globalGroupHtml(view);
 }
 
 /** Router hook: repaints the standalone rail for the view just shown. */

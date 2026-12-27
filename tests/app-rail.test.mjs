@@ -2,7 +2,8 @@
 
 // The Chats window's global rail group: which entry each router view lights up,
 // what the group renders, and that a click routes in-window (the window is the
-// app's one desktop window, so Dashboard/Schedule/Settings must be reachable from it).
+// app's one desktop window and has no top bar, so Jarvis, Schedule and Settings
+// must be reachable from it, and the Dashboard is not a place of its own).
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
@@ -65,18 +66,31 @@ describe("railActiveFor", () => {
 });
 
 describe("globalGroupHtml", () => {
-  it("renders Jarvis then Dashboard, Schedule and Settings as plain icons, with no News entry", () => {
+  it("renders Jarvis then Schedule and Settings as plain icons, with no Dashboard, Chats or News entry", () => {
     const host = document.createElement("div");
-    host.innerHTML = rail.globalGroupHtml("dashboard");
+    host.innerHTML = rail.globalGroupHtml("schedule");
     const jarvis = host.querySelector("[data-rail-jarvis]");
     expect(jarvis).not.toBeNull();
     // A plain strip tab: no bespoke orb styling to shout over its neighbours.
     expect(jarvis.classList.contains("sp-tab")).toBe(true);
-    expect(host.querySelector('[data-rail-go="dashboard"] i').classList.contains("ph-squares-four")).toBe(true);
-    expect([...host.querySelectorAll("[data-rail-go]")].map((e) => e.dataset.railGo)).toEqual(["dashboard", "schedule", "settings"]);
-    expect(host.querySelector('[data-rail-go="dashboard"]').classList.contains("is-on")).toBe(true);
-    expect(host.querySelector('[data-rail-go="schedule"]').classList.contains("is-on")).toBe(false);
-    expect(host.innerHTML).not.toMatch(/news/i);
+    expect([...host.querySelectorAll("[data-rail-go]")].map((e) => e.dataset.railGo)).toEqual(["schedule", "settings"]);
+    expect(host.querySelector('[data-rail-go="schedule"]').classList.contains("is-on")).toBe(true);
+    expect(host.querySelector('[data-rail-go="settings"]').classList.contains("is-on")).toBe(false);
+    expect(host.innerHTML).not.toMatch(/news|dashboard|squares-four|chats-circle/i);
+  });
+
+  it("ends in a status slot filled from its owner, hidden while the owner has nothing to show", () => {
+    const host = document.createElement("div");
+    host.innerHTML = rail.globalGroupHtml("sessions");
+    expect(host.querySelector(".sp-global > .sp-status").hidden).toBe(true);
+    rail.setRailStatusSource(() => `<button class="rail-wd">35m</button>`);
+    host.innerHTML = rail.globalGroupHtml("sessions");
+    const slot = host.querySelector(".sp-global > .sp-status");
+    expect(slot.hidden).toBe(false);
+    expect(slot.textContent).toBe("35m");
+    // Last in the group, under the screens it is not one of.
+    expect(host.querySelector(".sp-global").lastElementChild).toBe(slot);
+    rail.setRailStatusSource(() => "");
   });
 });
 
@@ -88,19 +102,19 @@ describe("handleRailClick", () => {
     expect(showView).toHaveBeenCalledWith("settings");
   });
 
-  it("in the Chats window the pressed Dashboard entry closes its panel instead of routing", () => {
+  it("in the Chats window the pressed Schedule entry closes its panel instead of routing", () => {
     document.body.classList.add("chats-window-mode");
     const host = document.createElement("div");
     host.innerHTML = rail.globalGroupHtml("sessions");
-    const dash = host.querySelector('[data-rail-go="dashboard"] i');
+    const sched = host.querySelector('[data-rail-go="schedule"] i');
 
     // Not open yet: the click routes, and showView is what opens the panel.
-    rail.handleRailClick(dash);
-    expect(showView).toHaveBeenCalledWith("dashboard");
+    rail.handleRailClick(sched);
+    expect(showView).toHaveBeenCalledWith("schedule");
 
-    setGlobalPanel("dashboard");
+    setGlobalPanel("schedule");
     showView.mockClear();
-    rail.handleRailClick(dash);
+    rail.handleRailClick(sched);
     expect(showView).not.toHaveBeenCalled();
     expect(getGlobalPanel()).toBeNull();
   });
@@ -120,12 +134,14 @@ describe("handleRailClick", () => {
 });
 
 describe("standalone rail", () => {
-  it("shows off Chats, hides while a split strip carries the group, and offers a way back to Chats", () => {
+  it("shows off Chats, hides while a split strip carries the group, and leads home through Jarvis", () => {
     rail.mountAppRail();
     const solo = document.getElementById("app-rail");
-    rail.syncAppRail("dashboard");
+    rail.syncAppRail("schedule");
     expect(solo.hidden).toBe(false);
-    expect(solo.querySelector('[data-rail-go="sessions"]')).not.toBeNull();
+    // Jarvis is the home, so he is the way back; there is no Chats place to go back to.
+    expect(solo.querySelector("[data-rail-jarvis]")).not.toBeNull();
+    expect(solo.querySelector('[data-rail-go="sessions"]')).toBeNull();
     expect(document.body.classList.contains("app-rail-solo")).toBe(true);
 
     // On Chats with no strip (no chat open) the column still has to be there.

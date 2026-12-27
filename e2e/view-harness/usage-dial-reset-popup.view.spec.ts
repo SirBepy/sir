@@ -42,14 +42,18 @@ async function mountHeaderWithDials(page: Page): Promise<void> {
     view: "sessions",
     invoke: { ...BASE_INVOKE, list_accounts: [ACCOUNT], get_usage_map: { "acc-1": usageSnapshot(now) } },
   });
-  await page.locator(".view-sessions .view-header").waitFor();
+  await page.locator(".view-sessions .sessions-layout").waitFor();
   // usage-dials.ts only self-mounts when isRemote() (window.__TAURI__ absent),
   // which the harness's fake Tauri global deliberately isn't - drive the
-  // module directly instead of faking a whole transport swap.
+  // module directly instead of faking a whole transport swap. The desktop draws
+  // no header band, so the phone's (template.ts) is put in for the dials.
   await page.evaluate(async () => {
     const { mountUsageDials } = await import("/views/sessions/usage-dials.ts");
-    const host = document.querySelector<HTMLElement>("#usage-dial-host")!;
-    mountUsageDials(host);
+    const view = document.querySelector<HTMLElement>(".view-sessions")!;
+    if (!document.getElementById("usage-dial-host")) {
+      view.insertAdjacentHTML("afterbegin", `<div class="view-header"><h2>Jarvis</h2><span class="usage-dial-row" id="usage-dial-host"></span></div>`);
+    }
+    mountUsageDials(document.getElementById("usage-dial-host")!);
   });
   await page.locator(".oc-cell").first().waitFor();
 }
@@ -58,10 +62,14 @@ test("a reopened phone paints the last dials before list_accounts / get_usage_ma
   await mountHeaderWithDials(page);
   await delayInvokes(page, ["list_accounts", "get_usage_map"], 600_000);
   await page.reload();
-  await page.locator(".view-sessions .view-header").waitFor();
+  await page.locator(".view-sessions .sessions-layout").waitFor();
   await page.evaluate(async () => {
     const { mountUsageDials } = await import("/views/sessions/usage-dials.ts");
-    mountUsageDials(document.querySelector<HTMLElement>("#usage-dial-host")!);
+    const view = document.querySelector<HTMLElement>(".view-sessions")!;
+    if (!document.getElementById("usage-dial-host")) {
+      view.insertAdjacentHTML("afterbegin", `<div class="view-header"><h2>Jarvis</h2><span class="usage-dial-row" id="usage-dial-host"></span></div>`);
+    }
+    mountUsageDials(document.getElementById("usage-dial-host")!);
   });
   await expect(page.locator(".oc-cell[data-acc-id='acc-1']")).toBeVisible({ timeout: 2000 });
 });

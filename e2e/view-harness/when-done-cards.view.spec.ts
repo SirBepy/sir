@@ -31,7 +31,7 @@ async function show(page: import("@playwright/test").Page, patch: object) {
 
 test("the reminder and the countdown cards", async ({ page }) => {
   await mountView(page, { view: "sessions", invoke: { ...SESSIONS_BASE_INVOKE, list_instances: [], get_active_sessions: [] } });
-  await page.locator(".view-sessions .view-header").waitFor();
+  await page.locator(".view-sessions .sessions-layout").waitFor();
   const now = Date.now();
   const card = page.locator("#toastStack .wd-card");
 

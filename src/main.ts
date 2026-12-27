@@ -391,8 +391,7 @@ if (detachedSessionId) {
   document.querySelectorAll<HTMLElement>(".sidemenu-nav-item").forEach((item) => {
     item.onclick = () => {
       const view = item.dataset.view;
-      // Jarvis has no route of its own: desktop opens its dedicated
-      // window, the phone opens it in the Chats view (see open-jarvis.ts).
+      // Jarvis has no route of its own: he opens in the Chats view (see open-jarvis.ts).
       if (item.dataset.action === "jarvis") {
         void openJarvisSafely();
         closeSidemenu();
@@ -409,11 +408,6 @@ if (detachedSessionId) {
       closeSidemenu();
     };
   });
-
-  if (!isRemote()) {
-    const chatsNavItem = document.getElementById("sm-chats");
-    if (chatsNavItem) chatsNavItem.style.display = "none";
-  }
 
   // Static legacy back buttons still present in index.html.
   const graphBackBtn = document.getElementById("graphDetailBackBtn");

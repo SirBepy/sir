@@ -275,12 +275,12 @@ test("a push with the split closed opens Preview in it", async ({ page }) => {
   await expect(panel(page)).toBeVisible();
 });
 
-test("in the Chats window the strip ends in a GLOBAL group: Jarvis on the boundary, then Dashboard / Schedule / Settings", async ({ page }) => {
+test("in the Chats window the strip ends in a GLOBAL group: Jarvis on the boundary, then Schedule / Settings, and no Dashboard (the Usage card's chart button opens it)", async ({ page }) => {
   await mountPane(page, {}, 1280, true);
   const group = page.locator(".sp-strip .sp-global");
   await expect(group.locator("[data-rail-jarvis]")).toHaveCount(1);
   const go = await group.locator("[data-rail-go]").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.railGo));
-  expect(go).toEqual(["dashboard", "schedule", "settings"]);
+  expect(go).toEqual(["schedule", "settings"]);
   // Chat tools stay on top and the group is pushed to the strip's bottom edge.
   const geo = await page.evaluate(() => {
     const strip = document.querySelector(".sp-strip")!.getBoundingClientRect();
@@ -301,7 +301,8 @@ test("in the Chats window with no chat open, the standalone rail carries the GLO
   // The last chat closes: the strip leaves with the FAB host.
   await page.evaluate(() => (window as any).__fab.setSessionScope(null, null));
   await expect(solo).toBeVisible();
-  await expect(solo.locator('[data-rail-go="dashboard"]')).toBeVisible();
+  await expect(solo.locator('[data-rail-go="schedule"]')).toBeVisible();
+  await expect(solo.locator('[data-rail-go="dashboard"]')).toHaveCount(0);
 
   await page.evaluate(() => (window as any).__fab.setSessionScope("sess-A", "/proj"));
   await expect(solo).toBeHidden();
@@ -331,6 +332,9 @@ const GLOBAL_MOCKS = {
 
 const globalTab = (page: Page, view: string) => page.locator(`.sp-strip:not(#app-rail) [data-rail-go="${view}"]`);
 
+/** The rail has no Dashboard entry: the Usage card's chart button routes to it the way the tray does. */
+const openDashboard = (page: Page) => page.evaluate(async () => (await import("/shared/navigation.ts")).showView("dashboard"));
+
 /** The Chats window with a chat open on a blank router view, so no second
  *  full-screen dashboard competes with the panel's, and the standalone rail
  *  mounted the way boot does. Blank also settles the boot navigation inside
@@ -349,7 +353,7 @@ async function mountChatsWindow(page: Page, mocks: Record<string, unknown> = GLO
 
 test("a Preview pushed while the Dashboard panel is open leaves the panel and dots Preview's icon", async ({ page }) => {
   await mountChatsWindow(page, { ...GLOBAL_MOCKS, ...PREVIEW_MOCKS });
-  await globalTab(page, "dashboard").click();
+  await openDashboard(page);
   await expect(panel(page)).toHaveAttribute("data-active", "dashboard");
 
   await fireEvent(page, "preview", [{ snapshot: { ...PREVIEW_MOCKS.list_previews[0], id: "snap-2", version: 3 } }]);
@@ -375,16 +379,16 @@ test("Escape on the Settings popup leaves an open chat panel as it is", async ({
   await expect(panel(page)).toHaveAttribute("data-active", "backlog");
 });
 
-test("Dashboard in the GLOBAL group opens the real dashboard in a 400px panel; the same icon closes it", async ({ page }) => {
+test("a route into the Dashboard opens the real dashboard in a 400px panel; its X closes it", async ({ page }) => {
   await mountChatsWindow(page);
-  await globalTab(page, "dashboard").click();
+  await openDashboard(page);
 
   await expect(panel(page)).toBeVisible();
   await expect(panel(page)).toHaveAttribute("data-active", "dashboard");
   await expect(panel(page).locator(".sp-title")).toHaveText("Dashboard");
   await expect(panel(page).locator(".view-dashboard")).toHaveCount(1);
-  await expect(globalTab(page, "dashboard")).toHaveAttribute("aria-pressed", "true");
-  await expect(globalTab(page, "dashboard")).toHaveClass(/is-on/);
+  // No rail entry lights up for it: Schedule and Settings stay off.
+  await expect(globalTab(page, "schedule")).toHaveAttribute("aria-pressed", "false");
 
   const p = (await panel(page).boundingBox())!;
   expect(Math.abs(p.width - 400)).toBeLessThanOrEqual(2);
@@ -396,7 +400,7 @@ test("Dashboard in the GLOBAL group opens the real dashboard in a 400px panel; t
   await expect(panel(page).locator("#dashMoreBtn")).toBeVisible();
   await page.screenshot({ path: `${SCREENSHOT_DIR}/global-panel-dashboard-with-chat.png` });
 
-  await globalTab(page, "dashboard").click();
+  await panel(page).locator('[data-sp-act="close"]').click();
   await expect(panel(page)).toBeHidden();
   await expect(panel(page).locator(".view-dashboard")).toHaveCount(0);
   expect(Math.round(await chatWidth(page))).toBe(1280 - STRIP_W);
@@ -411,7 +415,7 @@ test("Schedule opens in the same panel, without its own title row or Chats butto
   await expect(panel(page).locator(".view-header")).toBeHidden();
 
   // Swapping to Dashboard tears Schedule down: one panel at a time.
-  await globalTab(page, "dashboard").click();
+  await openDashboard(page);
   await expect(panel(page)).toHaveAttribute("data-active", "dashboard");
   await expect(panel(page).locator(".view-schedule")).toHaveCount(0);
   await expect(globalTab(page, "schedule")).toHaveAttribute("aria-pressed", "false");
@@ -419,13 +423,12 @@ test("Schedule opens in the same panel, without its own title row or Chats butto
 
 test("a global panel stays open across chat switches and is never written into a chat's remembered panel", async ({ page }) => {
   await mountChatsWindow(page);
-  await globalTab(page, "dashboard").click();
+  await openDashboard(page);
   await expect(panel(page)).toBeVisible();
 
   await scopeTo(page, "sess-B");
   await expect(panel(page)).toHaveAttribute("data-active", "dashboard");
   await expect(panel(page).locator(".view-dashboard")).toHaveCount(1);
-  await expect(globalTab(page, "dashboard")).toHaveAttribute("aria-pressed", "true");
 
   const stored = await page.evaluate(() => localStorage.getItem("cc.split.active"));
   expect(stored ?? "").not.toMatch(/dashboard|schedule/);
@@ -434,13 +437,12 @@ test("a global panel stays open across chat switches and is never written into a
 test("a chat tool replaces the global panel, and closing a global panel brings back the chat's own", async ({ page }) => {
   await mountChatsWindow(page);
   await tab(page, "backlog").click();
-  await globalTab(page, "dashboard").click();
+  await openDashboard(page);
   await expect(panel(page)).toHaveAttribute("data-active", "dashboard");
   await expect(tab(page, "backlog")).toHaveAttribute("aria-pressed", "false");
 
   await tab(page, "todos").click();
   await expect(panel(page)).toHaveAttribute("data-active", "todos");
-  await expect(globalTab(page, "dashboard")).toHaveAttribute("aria-pressed", "false");
   await expect(panel(page).locator(".view-dashboard")).toHaveCount(0);
 
   await tab(page, "backlog").click();
@@ -460,22 +462,19 @@ test("with no chat open the panel is still reachable, and the standalone rail an
   await expect(solo).toBeVisible();
   await expect(strips).toHaveCount(0);
 
-  // The standalone rail's own Dashboard opens the panel.
-  await solo.locator('[data-rail-go="dashboard"]').click();
+  // The standalone rail's own Schedule opens the panel.
+  await solo.locator('[data-rail-go="schedule"]').click();
   await expect(panel(page)).toBeVisible();
-  await expect(panel(page).locator(".view-dashboard")).toHaveCount(1);
+  await expect(panel(page).locator(".view-schedule")).toHaveCount(1);
   await expect(solo).toBeHidden();
   await expect(strips).toHaveCount(1);
   // No chat, so no chat tools: only the way to close it or switch screens.
   await expect(page.locator(".sp-strip .sp-tab[data-sp-k]")).toHaveCount(0);
-  await expect(globalTab(page, "dashboard")).toHaveAttribute("aria-pressed", "true");
+  await expect(globalTab(page, "schedule")).toHaveAttribute("aria-pressed", "true");
   const p = (await panel(page).boundingBox())!;
   expect(Math.abs(p.width - 400)).toBeLessThanOrEqual(2);
   expect(Math.round(p.x + p.width)).toBe(1280 - STRIP_W);
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/global-panel-dashboard-no-chat.png` });
-
-  await globalTab(page, "schedule").click();
-  await expect(panel(page)).toHaveAttribute("data-active", "schedule");
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/global-panel-schedule-no-chat.png` });
 
   await globalTab(page, "schedule").click();
   await expect(panel(page)).toBeHidden();
@@ -486,7 +485,7 @@ test("with no chat open the panel is still reachable, and the standalone rail an
 
 test("a global panel keeps its own width, apart from the chat panels' shared fraction", async ({ page }) => {
   await mountChatsWindow(page);
-  await globalTab(page, "dashboard").click();
+  await openDashboard(page);
   const div = (await page.locator(".sp-divider").boundingBox())!;
   await page.mouse.move(div.x + div.width / 2, div.y + 200);
   await page.mouse.down();
@@ -502,7 +501,7 @@ test("a global panel keeps its own width, apart from the chat panels' shared fra
   expect(await page.evaluate(() => localStorage.getItem("cc.split.fraction"))).toBeNull();
 
   // And the dashboard comes back at the width he left it.
-  await globalTab(page, "dashboard").click();
+  await openDashboard(page);
   expect(Math.abs((await panel(page).boundingBox())!.width - widened)).toBeLessThanOrEqual(2);
 });
 
@@ -514,7 +513,7 @@ test("the tray's route into the dashboard opens the panel instead of replacing t
   expect(await page.evaluate(async () => (await import("/shared/navigation.ts")).getActiveView())).toBe("sessions");
 });
 
-test("Dashboard from the rail still opens after a window that mounted phone-narrow is widened", async ({ page }) => {
+test("a route into the Dashboard still opens after a window that mounted phone-narrow is widened", async ({ page }) => {
   // Mounted at 700px the chat view picked the pane windows, so no split exists
   // to host a panel; widening alone never remounts it.
   await mountPane(page, GLOBAL_MOCKS, 700, true, "blank");
@@ -525,7 +524,7 @@ test("Dashboard from the rail still opens after a window that mounted phone-narr
   await expect(page.locator(".sp-strip:not(#app-rail)")).toHaveCount(0);
   await page.setViewportSize({ width: 1280, height: 800 });
 
-  await page.locator('#app-rail [data-rail-go="dashboard"]').click();
+  await openDashboard(page);
 
   await expect(page.locator("#app .view-dashboard")).toHaveCount(1);
   expect(await page.evaluate(async () => (await import("/shared/navigation.ts")).getActiveView())).toBe("dashboard");
@@ -546,7 +545,7 @@ test("the dashboard's account cards stack in the 400px panel, with no ring past 
     ],
     get_usage_map: { "acc-1": snap(40, 20), "acc-2": snap(15, 60) },
   });
-  await globalTab(page, "dashboard").click();
+  await openDashboard(page);
   await expect(panel(page).locator(".dash-acard .dash-ring").first()).toBeVisible();
 
   const cards = await panel(page).locator(".dash-acard").evaluateAll((els) =>

@@ -179,7 +179,10 @@ export async function selectSession(sessionId: string, pane: HTMLElement): Promi
   // this attribute inside the ≤768px media query, so desktop is unaffected).
   // Set before the same-session early return so re-tapping the open chat from
   // the list overlay still switches away from the list.
-  document.querySelector(".view-sessions")?.setAttribute("data-mobile-pane", "chat");
+  const view = document.querySelector(".view-sessions");
+  view?.setAttribute("data-mobile-pane", "chat");
+  // Jarvis is the phone's home, so its bar stands over him and over no other chat (phone-nav.ts).
+  view?.toggleAttribute("data-jarvis-open", opened?.jarvis === true);
   if (state.selectedId === sessionId) {
     // Re-opening the chat already on screen (the phone's list-to-chat tap, a
     // sidebar click): nothing remounts, so a question card left collapsed by an

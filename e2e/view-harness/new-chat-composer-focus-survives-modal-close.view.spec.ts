@@ -101,7 +101,7 @@ async function assertComposerHoldsFocus(page: Page): Promise<void> {
 test.describe("view-harness / new-chat composer focus after the picker closes", () => {
   test("desktop: composer holds focus once the picker resolves", async ({ page }) => {
     await mountSessionsEntry(page);
-    await page.locator(".view-sessions .view-header").waitFor();
+    await page.locator(".view-sessions .sessions-layout").waitFor();
     await page.keyboard.press("Control+n");
     await pickProjectIntoDraft(page);
     await assertComposerHoldsFocus(page);

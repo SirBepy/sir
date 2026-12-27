@@ -5,9 +5,10 @@
 import { test, expect, type Page } from "@playwright/test";
 import { assistantMsg, capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
-// pc-2007 round 2: the phone keeps its bar screens (Chats, Dashboard) mounted but hidden, so a
-// switch between them is an unhide: no loading skeleton, no remount, no entrance animation, and
-// nothing a hidden screen does leaks a listener or a timer.
+// pc-2007 round 2: the phone keeps its kept screens (Chats, the recorder, Dashboard) mounted but
+// hidden, so a switch between them is an unhide: no loading skeleton, no remount, no entrance
+// animation, and nothing a hidden screen does leaks a listener or a timer. The bar no longer names
+// the Dashboard (the Usage card's chart opens it), so these switch by route, the way that button does.
 
 const PLAIN = sessionInstance({ session_id: "plain", name: "Fix the footer", pid: 202, cwd: "C:/Projects/conductor", project_id: "p-cc" });
 const OTHER = sessionInstance({ session_id: "other", name: "Write the docs", pid: 203, cwd: "C:/Projects/conductor", project_id: "p-cc" });
@@ -41,8 +42,8 @@ const INVOKE = {
 
 test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
 
-const bar = (page: Page) => page.locator("#phone-nav");
-const press = (page: Page, key: "chats" | "dash") => bar(page).locator(`[data-bar="${key}"]`).tap();
+const press = (page: Page, key: "chats" | "dash") =>
+  page.evaluate((v) => (window as unknown as { navigateTo: (n: string) => Promise<void> }).navigateTo(v), key === "dash" ? "dashboard" : "sessions");
 
 /** What each frame shows, recorded from the first one after a tap: which screen stands, whether it
  *  draws its content or a skeleton, and whether any head is in its entrance animation. */

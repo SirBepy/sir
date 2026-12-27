@@ -10,31 +10,30 @@ const { neighbourOf, swipeOrder, commits, COMMIT_SHARE, FLING_PX_MS, EDGE_PX, LO
 describe("phone swipe: which screen a drag brings in", () => {
   const all = swipeOrder(true);
 
-  it("goes in bar order, Chats then Record then Dashboard", () => {
-    expect(all).toEqual(["sessions", "voice", "dashboard"]);
+  it("goes in bar order, Record then Chats (where Jarvis lives)", () => {
+    expect(all).toEqual(["voice", "sessions"]);
   });
 
   it("a finger moving left brings in the next screen along the bar, moving right the one before", () => {
-    expect(neighbourOf("sessions", -1, all)).toBe("voice");
-    expect(neighbourOf("voice", -1, all)).toBe("dashboard");
-    expect(neighbourOf("dashboard", 1, all)).toBe("voice");
-    expect(neighbourOf("voice", 1, all)).toBe("sessions");
+    expect(neighbourOf("voice", -1, all)).toBe("sessions");
+    expect(neighbourOf("sessions", 1, all)).toBe("voice");
   });
 
   it("has nothing past either end", () => {
-    expect(neighbourOf("sessions", 1, all)).toBeNull();
-    expect(neighbourOf("dashboard", -1, all)).toBeNull();
+    expect(neighbourOf("voice", 1, all)).toBeNull();
+    expect(neighbourOf("sessions", -1, all)).toBeNull();
   });
 
-  it("skips Record where the app cannot run it", () => {
-    const two = swipeOrder(false);
-    expect(two).toEqual(["sessions", "dashboard"]);
-    expect(neighbourOf("sessions", -1, two)).toBe("dashboard");
-    expect(neighbourOf("dashboard", 1, two)).toBe("sessions");
+  it("skips Record where the app cannot run it, which leaves Chats nothing to swipe to", () => {
+    const one = swipeOrder(false);
+    expect(one).toEqual(["sessions"]);
+    expect(neighbourOf("sessions", -1, one)).toBeNull();
+    expect(neighbourOf("sessions", 1, one)).toBeNull();
   });
 
-  it("knows no neighbour of a screen outside the bar", () => {
+  it("knows no neighbour of a screen outside the bar, the Dashboard and Settings included", () => {
     expect(neighbourOf("settings", -1, all)).toBeNull();
+    expect(neighbourOf("dashboard", 1, all)).toBeNull();
   });
 });
 

@@ -34,7 +34,7 @@ describe("shortcut rows", () => {
   it("lists only shortcuts with a live handler, with their binding", () => {
     shortcuts.register("go-home", () => {});
     const rows = shortcutCommands();
-    expect(rows.map((r) => r.title)).toEqual(["Go to Home"]);
+    expect(rows.map((r) => r.title)).toEqual(["Go to Jarvis"]);
     expect(rows[0].keys).toBe("ctrl+shift+h");
   });
 

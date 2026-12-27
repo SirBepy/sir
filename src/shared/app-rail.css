@@ -26,6 +26,19 @@
   color: var(--color-text-muted);
 }
 
+/* What must stay in sight (the when-done countdown, when-done-chip.ts), under the screens it is not one of. */
+.sp-status {
+  align-self: stretch;
+  display: flex;
+  justify-content: center;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border);
+}
+
+.sp-status[hidden] {
+  display: none;
+}
+
 /* Standalone column: same look as .sp-strip, pinned to the window edge. */
 .app-rail {
   position: fixed;
