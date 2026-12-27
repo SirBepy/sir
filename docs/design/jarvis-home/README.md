@@ -2,7 +2,7 @@
 
 The agreed direction (Joe, 2026-12-25, decisions D4053, D4054, D4067): Jarvis is the home screen on desktop and phone, and there is ONE layout with two scopes, every project (Jarvis) and one project (that project's main chat dashboard). Round 1 is the all-project Feed with the asks moved inside it, plus a proper spot for usage. Joe's first look (D4162) added: no chat heads anywhere, Jarvis is the only way into a chat, the Dashboard and Chats buttons go. His second look (D4162 follow-up): no breadcrumb, always a back button, and the header gives back the space the chat heads held.
 
-The dev server's TEST BUILD strip is hidden in the pictures (an installed app has none). Every picture is drawn from the real components (the main chat dashboard, the Feed, the Projects card, the tray's usage dials, the phone's account card) in the dark Void theme, by `e2e/view-harness/design-jarvis-home.view.spec.ts`. The spec only adds what does not exist yet (faces on Feed cards, a project's back arrow, the Usage card frame, skeletons, and hiding what goes) with the app's own classes and tokens. `index.html` shows them all on one page.
+The dev server's TEST BUILD strip is hidden in the pictures (an installed app has none). Every picture was drawn from the real components (the main chat dashboard, the Feed, the Projects card, the tray's usage dials, the phone's account card) in the dark Void theme, by a design spec that injected what did not exist yet (faces on Feed cards, a project's back arrow, the Usage card frame, skeletons, and hiding what goes) with the app's own classes and tokens. The home is built now (rounds R1 to R8), so that spec is gone and these pictures stay as the agreed record; where a later decision of Joe's beats a picture (no bars across the top of Jarvis, D4597; the right rail as the desktop menu; the phone bar of picture 14, D4587; the round 8 Projects card in `docs/design/jarvis-projects-card/`), the built app follows the decision. `index.html` shows them all on one page.
 
 ## Pictures
 
@@ -49,10 +49,10 @@ The dev server's TEST BUILD strip is hidden in the pictures (an installed app ha
 - The Usage card's dial hover uses the tray's reset popup; the chart icon button needs the app's icon-button hover and focus.
 - Cards appear and reorder with the app's motion tokens; no layout shift when the skeletons give way to content (same card heights).
 
-## Regenerate
+## The built app beside these pictures
 
-```powershell
-$env:JH_SHOTS='1'; $env:VIEW_HARNESS_PORT='4733'; pnpm exec playwright test e2e/view-harness/design-jarvis-home.view.spec.ts --workers=1
+```bash
+pnpm run visual-review -- jarvis-home --viewports phone,desktop
 ```
 
-The spec is skipped unless `JH_SHOTS` is set, so the normal view suite lists it as skipped and writes nothing.
+The `jarvis-home` scene (`e2e/view-harness/visual-review-scene-jarvis-home.ts`) shoots the BUILT app in the state of every picture here, its state names starting with the picture's number, plus the round 8 Projects card states the `jarvis` scene does not draw. Nothing is injected. Run it from Bash: PowerShell splits `phone,desktop`.

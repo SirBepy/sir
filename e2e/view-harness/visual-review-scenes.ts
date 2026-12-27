@@ -1,5 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, type InvokeMap, openChat } from "./harness";
+// A circular import on purpose: the jarvis-home scene reuses openJarvis, read only inside its states.
+import { JARVIS_HOME } from "./visual-review-scene-jarvis-home";
 
 // Scenes for `pnpm run visual-review` (docs/architecture/visual-review.md). A scene says how to mount one
 // surface through the view harness and which named states it can be driven into; the spec
@@ -1505,7 +1507,7 @@ const JARVIS: Scene = {
   },
 };
 
-export const SCENES: Record<string, Scene> = { jarvis: JARVIS, "plan-card": PLAN_CARD, narrow: NARROW, feed: FEED, "feed-jobs": FEED_JOBS, "feed-kinds": FEED_KINDS_SCENE, "settings-feed": SETTINGS_FEED, "status-icon": STATUS_ICON };
+export const SCENES: Record<string, Scene> = { jarvis: JARVIS, "jarvis-home": JARVIS_HOME,"plan-card": PLAN_CARD, narrow: NARROW, feed: FEED, "feed-jobs": FEED_JOBS, "feed-kinds": FEED_KINDS_SCENE, "settings-feed": SETTINGS_FEED, "status-icon": STATUS_ICON };
 
 export function sceneFor(target: string): Scene {
   return SCENES[target] ?? viewScene(target);
