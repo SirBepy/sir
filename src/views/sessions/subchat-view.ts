@@ -104,10 +104,12 @@ export async function backToMain(sub: Instance, nav: Pick<SubchatNav, "open">): 
 
 /** One level up from `sess`, for the header's back arrow and the phone's back button: a sub goes
  *  to its main chat, every other chat to Jarvis, and Jarvis is the top (Joe, 2026-12-25: one
- *  arrow a level up, never a breadcrumb). */
+ *  arrow a level up, never a breadcrumb). A sub whose main chat is not in the list goes to
+ *  Jarvis too: opening a missing id draws a "not found" pane with no way back out. */
 export function upTarget(sess: Instance): "main" | "jarvis" | null {
   if (sess.jarvis) return null;
-  return isSubchat(sess) ? "main" : "jarvis";
+  if (!isSubchat(sess)) return "jarvis";
+  return state.sessions.some((s) => s.session_id === sess.subchat_of) ? "main" : "jarvis";
 }
 
 /** Goes one level up from `sess`; false when there is none (Jarvis). Jarvis's opener is
@@ -182,12 +184,11 @@ export function decorateSubchatHeader(header: SessionHeader, sess: Instance, nav
   }
 
   const main = state.sessions.find((s) => s.session_id === sess.subchat_of);
-  const mainName = main ? sessionSubtitle(main) : "the main chat";
   header.el.classList.add("is-sub-view");
   header.onProjectClick = null;
   header.setMeta(subMetaText(sess, main));
 
-  prependBack(header, `Back to ${mainName}`, sess, nav);
+  prependBack(header, main ? `Back to ${sessionSubtitle(main)}` : "Back to Jarvis", sess, nav);
 
   // "Pin to sidemenu" is in the chat menu (chat-menu-items.ts), not a header button:
   // Joe once clicked the old Move to sidebar by accident and it is not a move he makes often.
