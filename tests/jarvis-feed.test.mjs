@@ -8,7 +8,7 @@
 // yes/no from another project names that project; and an ask never ages out of the Feed.
 
 import { describe, it, expect } from "vitest";
-import { askCandidate, jarvisAskCandidates, withJarvisAsks } from "../src/shared/chat/dashboard/jarvis-feed.ts";
+import { askCandidate, jarvisAskCandidates, withJarvisAsks, parkedDraftCandidate, PARKED_TITLE } from "../src/shared/chat/dashboard/jarvis-feed.ts";
 import { buildTopics, FEED_MAX_AGE_MS } from "../src/shared/chat/dashboard/topic-model.ts";
 import { deriveDashboard } from "../src/shared/chat/dashboard/dashboard-model.ts";
 import { tinyCandidates, tinyPromptsOf } from "../src/shared/chat/dashboard/tiny-model.ts";
@@ -105,6 +105,34 @@ describe("which asks reach the Feed", () => {
     const list = [{ id: "q", event: "question-requested", payload: { tiny: true, session_id: "far-chat", questions: [{ question: "Ship it?" }] } }];
     expect(tinyPromptsOf(list, JARVIS, new Map(), NOW)).toEqual([]);
     expect(tinyPromptsOf(list, JARVIS, new Map(), NOW, true).map((p) => p.asker)).toEqual(["far-chat"]);
+  });
+});
+
+// Since the chat heads went (3b1148491) an unsent new-chat draft that a later new chat put aside is a Jarvis Feed card
+// (Joe, 2026-12-27): opening it reopens the draft, its x deletes it (feed-card.ts, pending-flow.ts).
+describe("a put-aside new-chat draft", () => {
+  const parked = (id, over = {}) => ({ id, projectName: "rg", text: "Fix the login\nand the logout too", at: NOW - 60_000, ...over });
+
+  it("is its own card that waits on Joe, titled by its first line, named for its project", () => {
+    const c = parkedDraftCandidate(parked("pending-1"), 0);
+    expect(c.key).toBe("parked:pending-1");
+    expect(c.parkedDraft).toBe("pending-1");
+    expect(c.asks).toBe(true);
+    expect(c.verdict).toBe("Fix the login");
+    expect(c.text).toBe("and the logout too");
+    expect(c.writer).toEqual({ id: null, name: "rg", own: false });
+    // Never the "draft" row kind: that renderer reads the drafts store, which holds no new-chat draft.
+    expect(c.kind).not.toBe("draft");
+    expect(parkedDraftCandidate(parked("pending-2", { text: "  " }), 1).verdict).toBe(PARKED_TITLE);
+  });
+
+  it("reaches the Jarvis Feed, one card per draft, on the phone too", () => {
+    const s = side({ asks: null, parked: [parked("pending-1"), parked("pending-2")] });
+    const keys = withJarvisAsks([], s, JARVIS).map((c) => c.key);
+    expect(keys).toEqual(["parked:pending-1", "parked:pending-2"]);
+    const cards = topicsOf(deriveDashboard({ messages: [], plans: [], now: NOW, sessionId: JARVIS, jarvis: s }));
+    expect(cards.live.map((c) => c.key).sort()).toEqual(["parked:pending-1", "parked:pending-2"]);
+    expect(cards.live.map((c) => c.parkedDraft).sort()).toEqual(["pending-1", "pending-2"]);
   });
 });
 

@@ -236,8 +236,8 @@ export async function launchNewSession(
   launchConfig: SessionConfig,
 ): Promise<void> {
   const { draftText, ...config } = launchConfig;
-  // If there's an unsent draft, park it as a sidebar row the user can return
-  // to or dismiss manually. If it already sent its first message ("starting...")
+  // If there's an unsent draft, park it as a Jarvis Feed card the user can return
+  // to or delete (jarvis-feed.ts). If it already sent its first message ("starting...")
   // just drop the frontend tracking — the backend process keeps running and
   // will surface as a normal session row once SessionStarted fires.
   if (state.pendingNewSession) {
@@ -247,6 +247,7 @@ export async function launchNewSession(
         projectPath: state.pendingNewSession.projectPath,
         projectName: state.pendingNewSession.projectName,
         config: state.pendingNewSession.config,
+        parkedAt: Date.now(),
       };
       state.parkedDrafts = [...state.parkedDrafts, parked];
       saveParkedDrafts(state.parkedDrafts);
@@ -289,10 +290,8 @@ export async function launchNewSession(
 /**
  * Take a parked draft out of the parked list and make it the active pending
  * draft again. `launchNewSession` always mints a fresh placeholderId, so the
- * composer's staged text for the old one has to be moved across. Shared by
- * the sidebar's parked-draft row click and the Ctrl+Num shortcut path, which
- * must not diverge on this - both start from the caller having already
- * removed `draft` from `state.parkedDrafts`.
+ * composer's staged text for the old one has to be moved across. The caller
+ * has already removed `draft` from `state.parkedDrafts` (openParkedDraft).
  */
 export async function resumeParkedDraft(pane: HTMLElement, draft: ParkedDraft): Promise<void> {
   const oldPid = draft.placeholderId;
@@ -302,6 +301,28 @@ export async function resumeParkedDraft(pane: HTMLElement, draft: ParkedDraft): 
     moveComposerDraft(oldPid, newPid);
     state.composer?.setSessionId(newPid, { readOnly: false });
   }
+}
+
+/** Takes the parked draft `placeholderId` out of the list (and its stored copy); null when it is not parked. */
+function unpark(placeholderId: string): ParkedDraft | null {
+  const draft = state.parkedDrafts.find((d) => d.placeholderId === placeholderId);
+  if (!draft) return null;
+  state.parkedDrafts = state.parkedDrafts.filter((d) => d !== draft);
+  saveParkedDrafts(state.parkedDrafts);
+  return draft;
+}
+
+/** A parked draft's Jarvis Feed card was opened: the draft is the pending new chat again, with its text. */
+export async function openParkedDraft(pane: HTMLElement, placeholderId: string): Promise<void> {
+  const draft = unpark(placeholderId);
+  if (draft) await resumeParkedDraft(pane, draft);
+}
+
+/** A parked draft's Jarvis Feed card was dismissed: the draft, its text and any chat scheduled from it are deleted. */
+export function discardParkedDraft(placeholderId: string): void {
+  if (!unpark(placeholderId)) return;
+  discardComposerDraft(placeholderId);
+  void cancelOwnedSchedule(placeholderId);
 }
 
 export { renderPendingPane } from "./pending-pane";

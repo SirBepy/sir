@@ -10,8 +10,8 @@ import { describe, it, expect, beforeEach } from "vitest";
 const { saveParkedDrafts, loadParkedDrafts, PARKED_DRAFTS_KEY } = await import(
   "../src/views/sessions/pending-draft-storage.ts"
 );
-const { saveDraft, clearDraft } = await import("../src/shared/chat/composer-persistence.ts");
-const { loadAndRestoreParkedDrafts } = await import("../src/views/sessions/pending-flow.ts");
+const { saveDraft, clearDraft, loadDraft } = await import("../src/shared/chat/composer-persistence.ts");
+const { loadAndRestoreParkedDrafts, discardParkedDraft } = await import("../src/views/sessions/pending-flow.ts");
 const { state } = await import("../src/views/sessions/state.ts");
 
 function draft(placeholderId, overrides = {}) {
@@ -81,5 +81,30 @@ describe("parked-drafts-persistence: loadAndRestoreParkedDrafts hydration", () =
     expect(state.parkedDrafts).toEqual([withText]);
     // The orphan is also pruned from disk, not just from the in-memory list.
     expect(loadParkedDrafts()).toEqual([withText]);
+  });
+});
+
+// Since the chat heads went (3b1148491) a parked draft's only way back is its Jarvis Feed card, whose x deletes it.
+describe("parked-drafts-persistence: deleting a parked draft from its Feed card", () => {
+  it("drops it from the list, from disk and its typed text, and leaves the others", () => {
+    const gone = draft("pending-gone");
+    const kept = draft("pending-kept");
+    state.parkedDrafts = [gone, kept];
+    saveParkedDrafts([gone, kept]);
+    saveDraft("pending-gone", "throw me away");
+    saveDraft("pending-kept", "keep me");
+
+    discardParkedDraft("pending-gone");
+
+    expect(state.parkedDrafts).toEqual([kept]);
+    expect(loadParkedDrafts()).toEqual([kept]);
+    expect(loadDraft("pending-gone")).toBe("");
+    expect(loadDraft("pending-kept")).toBe("keep me");
+  });
+
+  it("does nothing for a draft that is not parked (its text stays)", () => {
+    saveDraft("pending-live", "the open draft");
+    discardParkedDraft("pending-live");
+    expect(loadDraft("pending-live")).toBe("the open draft");
   });
 });

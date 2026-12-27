@@ -7,10 +7,11 @@ import { dayLabel, type FeedRow } from "../../../shared/chat/dashboard/feed-mode
 import { markKeysOf } from "../../../shared/chat/dashboard/topic-feed";
 import { showToast } from "../../../shared/toast";
 
-/** The cards a Clear all takes: not pinned (a pin says keep), not one being checked (it has no dismiss), and
- *  not a History line. */
+/** The cards a Clear all takes: not pinned (a pin says keep), not one being checked (it has no dismiss), not a
+ *  History line, and not a put-aside new-chat draft (its x deletes the draft, which a bulk clear must never do, and
+ *  clearing it to History would leave the draft stored with no way back to it). */
 export function clearableCards(rows: readonly FeedRow[]): FeedRow[] {
-  return rows.filter((r) => !r.live && !r.pinned && !r.reason);
+  return rows.filter((r) => !r.live && !r.pinned && !r.reason && !r.parkedDraft);
 }
 
 /** The cards a day's Clear takes, by the day header they sit under. It walks the rows the way the list draws its headers

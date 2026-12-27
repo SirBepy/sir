@@ -7,7 +7,7 @@
 import type { FeedAskRef, FeedCandidate, FeedKind, FeedTone } from "./feed-model";
 import type { TopicCandidate } from "./topic-keys";
 import type { TopicKind } from "./topic-kind";
-import type { JarvisAsk, JarvisAskKind, JarvisSide } from "./jarvis-model";
+import type { JarvisAsk, JarvisAskKind, JarvisParkedDraft, JarvisSide } from "./jarvis-model";
 
 /** How each kind of ask draws as a Feed card. A draft and a reminder of another chat carry none of their own buttons here
  *  (the drafts store and the reminder's source are that chat's), so they are plain cards of their kind, not draft rows. */
@@ -51,6 +51,24 @@ export function jarvisAskCandidates(side: JarvisSide | undefined, jarvisId: stri
   return side.asks.filter((a) => a.chatId !== jarvisId && a.kind !== "yes_no").map(askCandidate);
 }
 
+/** The verdict a put-aside draft's card leads with when nothing was typed on its first line. */
+export const PARKED_TITLE = "An unsent new chat";
+
+/** A put-aside new-chat draft as its Feed card: its first typed line is the title, the rest the body. It waits on Joe like an
+ *  ask (never ages out), and its key is its own, so two drafts are two cards. */
+export function parkedDraftCandidate(d: JarvisParkedDraft, order: number): TopicCandidate {
+  const text = d.text.trim();
+  const nl = text.indexOf("\n");
+  const first = (nl < 0 ? text : text.slice(0, nl)).trim();
+  return {
+    key: `parked:${d.id}`, kind: "other", tone: "primary", topicKind: "draft",
+    verdict: first || PARKED_TITLE, text: nl < 0 ? "" : text.slice(nl + 1).trim(), at: d.at, order,
+    writer: { id: null, name: d.projectName, own: false },
+    turn: null, live: false, cleared: null, contextKey: null,
+    asks: true, parkedDraft: d.id,
+  };
+}
+
 /** A tiny yes/no another project's chat asked: its card names that project, and its face opens it. Jarvis's own (and its
  *  subs') stay as they are. */
 function withProject<C extends FeedCandidate>(c: C, side: JarvisSide, jarvisId: string | null | undefined): C {
@@ -62,7 +80,9 @@ function withProject<C extends FeedCandidate>(c: C, side: JarvisSide, jarvisId: 
   return { ...c, writer: { ...c.writer, name: face.name }, ask };
 }
 
-/** The Jarvis chat's Feed candidates: its own, with every tiny yes/no from another project named, plus every project's asks. */
+/** The Jarvis chat's Feed candidates: its own, with every tiny yes/no from another project named, plus every project's asks
+ *  and every put-aside new-chat draft. */
 export function withJarvisAsks(cands: readonly FeedCandidate[], side: JarvisSide, jarvisId: string | null | undefined): FeedCandidate[] {
-  return [...cands.map((c) => withProject(c, side, jarvisId)), ...jarvisAskCandidates(side, jarvisId)];
+  const parked = (side.parked ?? []).map((d, i) => parkedDraftCandidate(d, i));
+  return [...cands.map((c) => withProject(c, side, jarvisId)), ...jarvisAskCandidates(side, jarvisId), ...parked];
 }

@@ -97,6 +97,20 @@ export interface JarvisSide {
   phone?: boolean;
   /** Each project's facts by its `cwd` once read: a missing key has not landed yet (its chips shimmer), null failed. */
   facts?: Readonly<Record<string, JarvisFacts | null>>;
+  /** This window's unsent new-chat drafts that a later new chat put aside (state.parkedDrafts): each is a Feed card that
+   *  reopens it, and its x deletes it (Joe, 2026-12-27: the chat heads that held them are gone). */
+  parked?: readonly JarvisParkedDraft[];
+}
+
+/** One put-aside new-chat draft as its Jarvis Feed card knows it. */
+export interface JarvisParkedDraft {
+  /** The draft's placeholder id (`pending-...`): its composer text is stored under it. */
+  id: string;
+  projectName: string;
+  /** The words typed so far, as stored. */
+  text: string;
+  /** When it was put aside (ms), 0 for one put aside by an older build. */
+  at: number;
 }
 
 /** One chat slot row has seven places; more than seven chats show six and a "+N". */

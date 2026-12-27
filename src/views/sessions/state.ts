@@ -17,6 +17,8 @@ export interface ParkedDraft {
   projectPath: string;
   projectName: string;
   config: SessionConfig;
+  /** When a later new chat put it aside (ms): its Jarvis Feed card's time. Absent on one an older build stored. */
+  parkedAt?: number;
 }
 
 export interface PendingNewSession {

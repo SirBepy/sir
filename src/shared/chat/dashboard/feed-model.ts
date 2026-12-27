@@ -86,6 +86,9 @@ export interface FeedCandidate {
   releaseVersion?: string;
   /** Only a card on the Jarvis Feed that waits in another project's chat (jarvis-feed.ts): where it waits and whose it is. */
   ask?: FeedAskRef;
+  /** Only a put-aside new-chat draft's card on the Jarvis Feed (jarvis-feed.ts): its placeholder id. Opening the card reopens the
+   *  draft, its x deletes it. */
+  parkedDraft?: string;
 }
 
 /** An ask another project's chat holds, as its Jarvis Feed card knows it. */

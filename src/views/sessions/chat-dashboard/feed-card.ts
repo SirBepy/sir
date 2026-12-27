@@ -204,7 +204,15 @@ export class FeedCard {
 
   /** Dismisses rows: they animate out at once, the daemon keeps the mark, and Ctrl+Z can bring them back. */
   dismiss(keys: string[], how: "swipe" | "swipe-left" = "swipe"): void {
-    this.clearing.dismiss(keys, how);
+    // A put-aside draft's x (or swipe) deletes the draft itself: with it gone its card leaves the derive, so it never sits
+    // in History holding a draft nothing else can reach.
+    const rest: string[] = [];
+    for (const key of keys) {
+      const parked = this.parkedOf(key);
+      if (parked) this.deps.parkedDrafts!.discard(parked);
+      else rest.push(key);
+    }
+    if (rest.length) this.clearing.dismiss(rest, how);
   }
 
   /** Brings cards back: each card's messages are restored. */
@@ -404,8 +412,20 @@ export class FeedCard {
     return this.host?.closest('[data-chat-view="pages"]') ? "inline" : "side";
   }
 
+  /** The placeholder id of the put-aside draft the live card `key` stands for, when its source can act on it. */
+  private parkedOf(key: string): string | null {
+    const row = this.rows.get(key);
+    return row?.parkedDraft && !row.reason && this.deps.parkedDrafts ? row.parkedDraft : null;
+  }
+
   /** Opens or closes a card. A draft card swaps its closed look (words and buttons) for the editor, so its markup is drawn again. */
   private toggleOpen(key: string): void {
+    // A put-aside draft's card has nothing to unfold: opening it reopens the draft (click, Enter and Reply all land here).
+    const parked = this.parkedOf(key);
+    if (parked) {
+      this.deps.parkedDrafts!.open(parked);
+      return;
+    }
     // Words typed into a rodge draft that rodge does not hold yet are never folded away by a stray click.
     if (this.open.has(key) && this.rodge.dirty(key)) {
       showToast("Save the draft first, or press its back arrow.");
@@ -764,6 +784,10 @@ export class FeedCard {
     const row = this.rows.get(key);
     // A topic in History is a record, not something to answer.
     if (!row || row.reason) return;
+    if (this.parkedOf(key)) {
+      this.toggleOpen(key);
+      return;
+    }
     // An unanswered tiny yes/no takes the typed words as its answer (the card leaves, Ctrl+Z inside the undo window brings it back).
     if (row.tiny && row.tiny.answer === undefined && !row.tiny.choices?.length) {
       this.deps.reply(row, () => {}, (text) => this.clearing.answerTiny(key, text));

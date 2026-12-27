@@ -30,7 +30,8 @@ import { handleCommitRefClick, handleCommitRefKeydown, resolveCommitRefs } from 
 import { linkifyTickets } from "../../../shared/chat/ticket-refs";
 import { hydrateAttachments } from "../../../shared/chat/attachment-hydrator";
 import { clampUserMessages } from "../../../shared/chat/turn-collapse";
-import { state } from "../state";
+import { state, type ParkedDraft } from "../state";
+import { loadDraft } from "../../../shared/chat/composer-persistence";
 import { handleDrillAnchorClick, handleDrillClick, linkifyDrillRefs } from "../../../shared/chat/drill-links";
 import { handleFileRefClick, handleFileRefContextMenu, handleFileRefKeydown, linkifyFilePaths } from "../../../shared/chat/file-refs";
 import { createShownBadlyContextMenu } from "../../../shared/chat/shown-badly";
@@ -86,7 +87,7 @@ import { feedPending, markFeedUploaded } from "./feed-legacy-marks";
 import { attachSubHover } from "./sub-hover";
 import { JarvisSource } from "./jarvis-source";
 import { ProjectsCardPops } from "./projects-card-pops";
-import type { ProjectsState } from "../../../shared/chat/dashboard/jarvis-model";
+import type { JarvisParkedDraft, ProjectsState } from "../../../shared/chat/dashboard/jarvis-model";
 import { hydrateProjectTechIcons } from "../../../shared/projects";
 import "./chat-dashboard.css";
 import "./dashboard-extras.css";
@@ -103,6 +104,11 @@ function isDashboardMainChat(sid: string | null | undefined): boolean {
   if (!sid) return false;
   const inst = state.sessions.find((x) => x.session_id === sid);
   return !inst?.subchat_of && showsSubs(sid, state.sessions);
+}
+
+/** This window's put-aside new-chat drafts as the Jarvis Feed's cards read them. */
+function parkedDraftsOf(list: readonly ParkedDraft[]): JarvisParkedDraft[] {
+  return list.map((d) => ({ id: d.placeholderId, projectName: d.projectName, text: loadDraft(d.placeholderId), at: d.parkedAt ?? 0 }));
 }
 
 /** The chat is the Jarvis chat: it draws the Projects card (jarvis-model.ts) and every project's asks in its Feed (jarvis-feed.ts). */
@@ -285,6 +291,10 @@ export class ChatDashboard {
       sessionId: () => renderer.sessionId ?? null,
       projectId: () => state.sessions.find((s) => s.session_id === renderer.sessionId)?.project_id ?? null,
       jarvis: () => isJarvisChat(renderer.sessionId),
+      parkedDrafts: {
+        open: (id) => void import("../pending-flow").then((m) => m.openParkedDraft(pane, id)),
+        discard: (id) => void import("../pending-flow").then((m) => { m.discardParkedDraft(id); this.schedule(); }),
+      },
       task: (id) => this.subKinds.tasks.get(id) ?? "",
       previews: () => this.previews.list,
       openSub: async (subId) => {
@@ -550,7 +560,7 @@ export class ChatDashboard {
     if (isJarvisChat(this.renderer.sessionId)) {
       this.jarvis ??= new JarvisSource(() => this.schedule());
       this.jarvis.ensure();
-      jarvis = this.jarvis.side(state.sessions, this.phone !== null);
+      jarvis = { ...this.jarvis.side(state.sessions, this.phone !== null), parked: parkedDraftsOf(state.parkedDrafts) };
     } else if (this.jarvis) {
       // This dashboard now shows another chat: stop reading the queue for it.
       this.jarvis.dispose();

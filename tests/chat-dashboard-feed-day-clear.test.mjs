@@ -18,6 +18,14 @@ const row = (key, when, over = {}) => ({
 });
 const keys = (rows) => (rows ?? []).map((r) => r.key);
 
+describe("clearableCards", () => {
+  it("never takes a put-aside new-chat draft's card: only its own x deletes the draft", () => {
+    const rows = [row("t1", at(0)), row("parked:p1", at(0), { parkedDraft: "p1" })];
+    expect(keys(clearableCards(rows))).toEqual(["t1"]);
+    expect(keys(clearableByDay(rows, NOW).get("Today"))).toEqual(["t1"]);
+  });
+});
+
 describe("clearableByDay", () => {
   it("groups the clearable cards under the header they sit below, and no other day's cards", () => {
     const rows = [row("t1", at(0, 14)), row("t2", at(0, 9)), row("y1", at(1)), row("o1", at(5))];
