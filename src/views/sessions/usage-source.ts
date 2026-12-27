@@ -112,7 +112,10 @@ export function createUsageSource(deps: UsageSourceDeps): UsageSource {
     if (deps.needsProvider(accounts)) {
       try {
         providerUsage = await deps.getProviderUsage();
-      } catch { /* keep the figures already drawn */ }
+      } catch {
+        // Keep the figures drawn now: an overlapping read may have painted newer ones during the await.
+        providerUsage = snap?.providerUsage ?? providerUsage;
+      }
       if (stale()) return;
     }
     done = true;

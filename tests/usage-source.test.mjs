@@ -156,6 +156,42 @@ describe("usage source", () => {
     expect(src.settled()).toBe(true);
   });
 
+  it("a read whose provider figures fail keeps the ones an overlapping read painted meanwhile", async () => {
+    const { d } = deps({ listAccounts: vi.fn(async () => [claude, google]) });
+    const src = createUsageSource(d);
+    let releaseFirst;
+    let failSecond;
+    d.getProviderUsage
+      .mockImplementationOnce(() => new Promise((r) => { releaseFirst = r; }))
+      .mockImplementationOnce(() => new Promise((_, rej) => { failSecond = rej; }));
+    let last;
+    src.subscribe((s) => { last = s; });
+    await flush();
+    const second = src.refresh();
+    await flush();
+    releaseFirst({ "acc-g": { account_id: "acc-g", windows: [], fresh: true } });
+    await flush();
+    expect(last?.providerUsage["acc-g"].fresh).toBe(true);
+    failSecond(new Error("agy down"));
+    await second;
+    expect(last?.providerUsage["acc-g"].fresh).toBe(true);
+  });
+
+  it("an older read that fails after a newer one painted changes nothing", async () => {
+    const { d } = deps();
+    const src = createUsageSource(d);
+    let failOld;
+    d.listAccounts.mockImplementationOnce(() => new Promise((_, rej) => { failOld = rej; }));
+    const seen = vi.fn();
+    src.subscribe(seen);
+    await src.refresh();
+    const calls = seen.mock.calls.length;
+    failOld(new Error("tunnel down"));
+    await flush();
+    expect(seen.mock.calls.length).toBe(calls);
+    expect(src.snapshot()?.accounts).toEqual([claude]);
+  });
+
   it("a view that comes back after the last left starts from the cache again, not a copy in memory", async () => {
     const storage = memoryStorage();
     const { d } = deps({ storage });
