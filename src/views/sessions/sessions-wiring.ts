@@ -73,7 +73,14 @@ export function wireRateLimitBanner(
   if (rlHost) rateLimitBanner.mount(rlHost);
 
   const usageDialHost = root.querySelector<HTMLElement>("#usage-dial-host");
-  const teardownUsageDials = usageDialHost && isRemote() ? mountUsageDials(usageDialHost) : null;
+  const pane = root.querySelector<HTMLElement>("#session-pane");
+  // The desktop shows usage in the Jarvis chat's Usage card instead (chat-dashboard/usage-card.ts).
+  const teardownUsageDials = usageDialHost && isRemote()
+    ? mountUsageDials(usageDialHost, pane ? {
+      pane,
+      jarvisOpen: () => !!state.selectedId && !!state.sessions.find((s) => s.session_id === state.selectedId)?.jarvis,
+    } : undefined)
+    : null;
   rateLimitBanner.setSelectedSessionGetter(() => state.selectedId);
   rateLimitBanner.setOnSwitchAccount(async (sessionId) => {
     await changeAccountForSession(sessionId, selectSession);

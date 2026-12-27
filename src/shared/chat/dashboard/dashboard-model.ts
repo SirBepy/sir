@@ -490,6 +490,18 @@ export function deriveChanges({ input, lastJoe }: DeriveCtx): ChangesState | nul
 }
 
 
+/** The Jarvis chat's Usage card on a desktop (agreed picture docs/design/jarvis-home/4-usage-spot.png). Its dials draw
+ *  from the window's shared usage source (usage-card.ts), so the zone only says where the card stands. */
+export interface UsageZoneState {
+  readonly jarvis: true;
+}
+const USAGE_ZONE: UsageZoneState = { jarvis: true };
+
+/** Usage: only on the Jarvis chat, and only on a desktop layout; the phone keeps its dials in Jarvis's header. */
+export function deriveUsage({ input }: DeriveCtx): UsageZoneState | null {
+  return input.jarvis && !input.jarvis.phone ? USAGE_ZONE : null;
+}
+
 export type Column = "left" | "right";
 
 interface ZoneDef<T> {
@@ -508,6 +520,8 @@ function zone<T>(def: ZoneDef<T>): ZoneDef<T> {
 export const ZONES = {
   // The Jarvis chat's screen (jarvis-model.ts): its projects lead the right column, and every project's asks are cards
   // of its Feed (jarvis-feed.ts). Any other chat draws no Projects card.
+  // Usage stands above Projects on the Jarvis chat's desktop screen.
+  usage: zone({ column: "right", order: 4, derive: deriveUsage }),
   jarvisProjects: zone({ column: "right", order: 6, derive: ({ input }) => deriveJarvisProjects(input.jarvis) }),
   // The Feed leads the left column: it replaced the Answers, Waiting on you, Result, Waiting-elsewhere, Notes and Drafts cards.
   feed: zone({ column: "left", order: 5, derive: deriveFeed }),

@@ -1,0 +1,184 @@
+// asserts: src/views/sessions/chat-dashboard/usage-card.ts, src/views/sessions/chat-dashboard/usage-card.css, src/views/sessions/chat-dashboard/dashboard-zones.ts, src/shared/chat/dashboard/dashboard-model.ts
+// asserts: src/views/sessions/usage-dials.ts, src/views/sessions/usage-source.ts, src/views/sessions/sessions-wiring.ts, src/views/sessions/sessions-mobile.css, src/views/sessions/chat-dashboard/chat-dashboard.ts
+import { test, expect, type Locator, type Page } from "@playwright/test";
+import { delayInvokes, openChat, type InvokeMap } from "./harness";
+import { openJarvis } from "./visual-review-scenes";
+
+// Usage lives on Jarvis (docs/design/jarvis-home/ pictures 1, 4, 5, 6, 8 and 10; .for_bepy/jarvis-home-build/plan.md
+// round R6): on a desktop a Usage card above Projects with the tray's dials, one per subscription, grouped by provider
+// with names, the reset popup on hover and a chart button to the Dashboard; on the phone the header's dial row stands in
+// Jarvis's own header and nowhere else, and a tap opens the account's card. Before the first figures both draw three
+// round placeholders, never an empty card or a gap.
+
+const NOW = Date.now();
+const base = { config_dir: "", chrome_profile_dir: "", email: "", org_uuid: "", subscription_tier: "", created_at: "", fleet_eligible: false };
+const ACCOUNTS = [
+  { ...base, id: "acc-personal", label: "personal", colour: "#8b5cf6", icon: "user", kind: "subscription" },
+  { ...base, id: "acc-work", label: "work", colour: "#f59e0b", icon: "briefcase", kind: "subscription" },
+  { ...base, id: "acc-google", label: "Google", colour: "#4285f4", icon: "user", kind: "harness",
+    harness: { provider: "google", models: [{ id: "m", label: "M", efforts: ["low"] }], default_model: "m", tier: "t" } },
+];
+const inHours = (h: number): string => new Date(NOW + h * 3_600_000).toISOString();
+const snap = (five: number, seven: number, fiveIn: number, sevenIn: number) => ({
+  captured_at: new Date(NOW).toISOString(),
+  five_hour: { utilization: five, resets_at: inHours(fiveIn) },
+  seven_day: { utilization: seven, resets_at: inHours(sevenIn) },
+});
+const win = (label: string, used: number, resets: string) => ({ label, used_pct: used, used: null, limit: null, resets_at: resets, group: "Gemini Models" });
+const USAGE: InvokeMap = {
+  list_accounts: ACCOUNTS,
+  get_usage_map: { "acc-personal": snap(38, 15, 2.2, 114), "acc-work": snap(71, 48, 0.8, 64) },
+  get_provider_usage: {
+    usage: { "acc-google": { account_id: "acc-google", fetched_at: new Date(NOW).toISOString(), balances: [], spend: null, available: null, error: null, source: "antigravity",
+      windows: [win("5h limit", 4.5, inHours(4.4)), win("Weekly limit", 21.4, inHours(102.6))] } },
+    tokens: {}, plan_usage: {},
+  },
+  get_auth_state_map: {},
+};
+
+const selectedId = (page: Page) => page.evaluate(async () => (await import("/views/sessions/state.ts")).state.selectedId);
+const box = async (l: Locator) => {
+  const b = await l.boundingBox();
+  if (!b) throw new Error("no box");
+  return b;
+};
+
+test.describe("desktop", () => {
+  test("Jarvis's right column leads with the Usage card, its dials grouped by provider, and a project's chat has none", async ({ page }) => {
+    await openJarvis(page, "desktop", { inChats: true, invoke: USAGE });
+    const right = page.locator("#session-pane .cdash-right");
+    const card = right.locator('[data-zone="usage"] .cdash-usage');
+    await card.locator(".oc-cell").first().waitFor();
+    // The first card of the column, right above Projects.
+    expect(await right.locator(":scope > .cdash-slot").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.zone))).toEqual(
+      expect.arrayContaining(["usage", "jarvisProjects"]),
+    );
+    const zones = await right.locator(":scope > .cdash-slot").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.zone));
+    expect(zones.slice(0, 2)).toEqual(["usage", "jarvisProjects"]);
+    expect((await box(card)).y + (await box(card)).height).toBeLessThan((await box(right.locator(".jv-projects"))).y);
+    await expect(card.locator(".cdash-h-t")).toHaveText("Usage");
+    // One dial per subscription, each provider's under its name, a hairline between.
+    expect(await card.locator(".oc-cell").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.accId))).toEqual(["acc-personal", "acc-work", "acc-google"]);
+    expect(await card.locator(".oc-prov-name").allTextContents()).toEqual(["Claude", "Gemini"]);
+    await expect(card.locator(".oc-prov-rule")).toHaveCount(1);
+    // A project's own chat shows its own screen: no Usage card.
+    await openChat(page, "cc");
+    await expect.poll(() => selectedId(page)).toBe("cc");
+    await expect(page.locator("#session-pane .cdash-right")).toBeVisible();
+    await expect(page.locator('#session-pane [data-zone="usage"]')).toHaveCount(0);
+  });
+
+  test("hovering a dial shows its reset popup on screen, and moves nothing in the card", async ({ page }) => {
+    await openJarvis(page, "desktop", { inChats: true, invoke: USAGE });
+    const card = page.locator('#session-pane [data-zone="usage"] .cdash-usage');
+    const work = card.locator('.oc-cell[data-acc-id="acc-work"]');
+    await work.waitFor();
+    await page.mouse.move(2, 2);
+    const rest = await Promise.all([card, ...await card.locator(".oc-cell").all()].map(box));
+    await work.hover();
+    const pop = work.locator(".oc-reset-pop");
+    await expect(pop).toBeVisible();
+    await expect.poll(() => pop.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
+    await expect(pop).toContainText("5h");
+    await expect(pop).toContainText("7d");
+    // Inside the window and not cut by the column it hangs from.
+    const p = await box(pop);
+    const vp = page.viewportSize()!;
+    expect(p.x).toBeGreaterThanOrEqual(0);
+    expect(p.y).toBeGreaterThanOrEqual(0);
+    expect(p.x + p.width).toBeLessThanOrEqual(vp.width);
+    // The popup takes no pointer events, so no hit test: every clipping ancestor's box must hold it whole.
+    const clippedBy = await pop.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      for (let a = el.parentElement; a; a = a.parentElement) {
+        const s = getComputedStyle(a);
+        if (s.overflowX === "visible" && s.overflowY === "visible") continue;
+        const b = a.getBoundingClientRect();
+        if (r.top < b.top - 0.5 || r.left < b.left - 0.5 || r.right > b.right + 0.5 || r.bottom > b.bottom + 0.5) return a.className;
+      }
+      return null;
+    });
+    expect(clippedBy, "no parent cuts the popup").toBeNull();    expect(await Promise.all([card, ...await card.locator(".oc-cell").all()].map(box))).toEqual(rest);
+  });
+
+  test("the chart button opens the Dashboard", async ({ page }) => {
+    await openJarvis(page, "desktop", { inChats: true, invoke: USAGE });
+    const open = page.locator('#session-pane [data-zone="usage"] .ug-open');
+    await open.waitFor();
+    await expect(open).toHaveAccessibleName("Open the usage dashboard");
+    await expect(page.locator(".view-dashboard")).toHaveCount(0);
+    await open.click();
+    await expect(page.locator(".view-dashboard").first()).toBeVisible();
+  });
+
+  test("before the first figures the card shows three round dial places, and keeps its height when the dials land", async ({ page }) => {
+    await openJarvis(page, "desktop", { inChats: true, invoke: USAGE, beforeOpen: (p) => delayInvokes(p, ["list_accounts", "get_usage_map"], 4000) });
+    const card = page.locator('#session-pane [data-zone="usage"] .cdash-usage');
+    const skel = card.locator(".ug-skel");
+    await expect(skel).toBeVisible();
+    await expect(skel.locator(".ug-skel-dial.v-skeleton")).toHaveCount(3);
+    const loading = await box(card);
+    await card.locator(".oc-cell").first().waitFor({ timeout: 15_000 });
+    await expect(skel).toHaveCount(0);
+    await card.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished)));
+    expect(Math.abs((await box(card)).height - loading.height)).toBeLessThanOrEqual(1);
+  });
+});
+
+test.describe("phone", () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  const header = (page: Page) => page.locator("#session-pane > .session-header");
+
+  test("the dial row stands in Jarvis's header and in no other chat's", async ({ page }) => {
+    await openJarvis(page, "phone", { invoke: USAGE });
+    const row = header(page).locator(".session-header-trail > #usage-dial-host");
+    await row.locator('.oc-cell[data-acc-id="acc-personal"]').waitFor();
+    await expect(row).toBeVisible();
+    // Ahead of the chat's ⋮, one row of dials.
+    expect(await header(page).locator(".session-header-trail > *").evaluateAll((els) => els.map((e) => e.id))).toEqual(["usage-dial-host", "viewMoreBtn"]);
+    // The phone keeps no Usage card on Jarvis's pages: the header is where it lives.
+    await expect(page.locator('#session-pane [data-zone="usage"]')).toHaveCount(0);
+    await page.evaluate(async () => (await import("/views/sessions/session-controls.ts")).openChatById("cc"));
+    await expect.poll(() => selectedId(page)).toBe("cc");
+    await expect(header(page).locator("#usage-dial-host")).toHaveCount(0);
+    await expect(page.locator("#usage-dial-host")).toBeHidden();
+    await page.evaluate(async () => { await (await import("/views/sessions/open-jarvis.ts")).openJarvis(); });
+    await expect.poll(() => selectedId(page)).toBe("jarvis");
+    await expect(header(page).locator(".session-header-trail > #usage-dial-host")).toBeVisible();
+  });
+
+  test("a tap on a dial opens that account's card", async ({ page }) => {
+    await openJarvis(page, "phone", { invoke: USAGE });
+    const dial = header(page).locator('#usage-dial-host .oc-cell[data-acc-id="acc-personal"]');
+    await dial.waitFor();
+    await dial.tap();
+    const menu = page.locator(".usage-detail-menu");
+    await expect(menu).toBeVisible();
+    await expect(menu.locator(".dash-acard")).toHaveCount(1);
+    await expect(menu).toContainText("personal");
+  });
+
+  test("before the first figures the header row shows three round dial places", async ({ page }) => {
+    await openJarvis(page, "phone", {
+      invoke: USAGE,
+      // A route added later runs first: the reads wait, then go on to the harness's own answers.
+      beforeOpen: async (p) => {
+        await p.route("**/api/rpc", async (route) => {
+          const method = (route.request().postDataJSON() as { method?: string } | null)?.method;
+          if (method === "list_accounts" || method === "get_usage_map") await new Promise((r) => setTimeout(r, 5000));
+          await route.fallback();
+        });
+        await p.reload();
+      },
+    });
+    const row = header(page).locator(".session-header-trail > #usage-dial-host");
+    await expect(row).toBeVisible();
+    await expect(row.locator(".usage-dial-skel.v-skeleton")).toHaveCount(3);
+    const placeholder = await box(row.locator(".usage-dial-skel").first());
+    await row.locator(".oc-cell").first().waitFor({ timeout: 15_000 });
+    await expect(row.locator(".usage-dial-skel")).toHaveCount(0);
+    const dial = await box(row.locator(".oc-dial").first());
+    expect(Math.abs(dial.height - placeholder.height)).toBeLessThanOrEqual(1.5);
+  });
+});

@@ -1,14 +1,15 @@
-// Multi-account usage dials in the Chats header (remote/phone only - see
-// sessions.ts's `isRemote()` mount guard). Replaces the old single-account
-// text "usage-chip": Joe wanted to see BOTH configured payment accounts at a
-// glance, each with its own colour icon, reusing the overlay window's exact
-// dial-ring visuals (shared/usage-dial.ts + overlay.css) instead of a new
-// component drifting from that look. Tapping a dial opens its real dashboard
-// account card (account-selector.ts) in a popover - a phone has no hover, so
-// that's the touch-reachable replacement for the desktop overlay's hover-only
-// `.oc-info`. A hand-built detail layout was tried first and twice rejected
-// as "ugly"/"awkward" (Joe, 2026-10-18) before landing on reusing the real,
-// already-shipped home-screen component instead of a third custom one.
+// Multi-account usage dials in the phone's header (remote only - see sessions-wiring.ts's `isRemote()` mount guard).
+// Replaces the old single-account text "usage-chip": Joe wanted to see BOTH configured payment accounts at a
+// glance, each with its own colour icon, reusing the overlay window's exact dial-ring visuals (shared/usage-dial.ts +
+// overlay.css) instead of a new component drifting from that look. Tapping a dial opens its real dashboard account
+// card (account-selector.ts) in a popover - a phone has no hover, so that's the touch-reachable replacement for the
+// desktop overlay's hover-only `.oc-info`. A hand-built detail layout was tried first and twice rejected as
+// "ugly"/"awkward" (Joe, 2026-10-18) before landing on reusing the real, already-shipped home-screen component
+// instead of a third custom one.
+//
+// The row sits in the Chats header while no chat is open and moves into the Jarvis chat's own header (agreed
+// picture docs/design/jarvis-home/6-phone-all-projects.png): usage is Jarvis's, so every other chat's header leaves
+// it out. The figures come from usage-source.ts, which the desktop Jarvis Usage card shares.
 
 import { api, type UsageRecord } from "../../shared/api";
 import type { Account, ProviderUsage } from "../../types/ipc.generated";
@@ -19,45 +20,59 @@ import "../dashboard/dashboard.css";
 import { cellHtml, providerGroupsHtml, tickOverlayResetPopups } from "../../shared/usage-dial";
 import { buildOverlayCodexRows, buildOverlayGoogleRows, buildOverlayRows, type OverlayRow } from "../overlay/overlay-logic";
 import { visibleInterval } from "../../shared/visible-interval";
+import { isMobileViewport, onMobileViewportChange } from "../../shared/mobile-viewport";
 import { createMoreMenu } from "./more-menu-base";
 import { buildAccountCardsHTML, buildGoogleCardsHTML, wireAccountCardClicks, wireGoogleCardClicks, tickAccountCardCountdowns } from "../dashboard/account-selector";
+import { usageSource, type UsageSnapshot } from "./usage-source";
 
-const POLL_MS = 60_000;
 const RESET_TICK_MS = 1_000;
 // Compact size for the header row - no backing disc (the row itself sits
 // inline in the header, not floating over the desktop), scaled down from the
 // overlay's full-size dial.
 const DIAL_SCALE = 0.6;
+/** One placeholder per dial until the first figures land, so the header never shows an empty gap. */
+const SKELETON_DIALS = 3;
 
-/** The last dials the phone showed, so a reopened app paints them before the
- *  tunnel answers. Account labels, colours and usage numbers only. */
-const DIALS_CACHE_KEY = "cc_usage_dials_v1";
-
-interface CachedDials {
-  accounts: Account[];
-  usageMap: Record<string, UsageRecord>;
-  /** Google accounts' `agy usage` figures; absent in a cache written before they were drawn. */
-  providerUsage?: Partial<Record<string, ProviderUsage>>;
+/** Every provider's dials, a hairline apart, from one snapshot. `cell` draws one account's dial. */
+export function dialGroupsHtml(snap: UsageSnapshot, cell: (row: OverlayRow, provider: boolean) => string, showNames: boolean): string {
+  return providerGroupsHtml([
+    { name: "Claude", cells: buildOverlayRows(snap.accounts, snap.usageMap).map((r) => cell(r, false)).join("") },
+    { name: "Gemini", cells: buildOverlayGoogleRows(snap.accounts, snap.providerUsage).map((r) => cell(r, true)).join("") },
+    { name: "ChatGPT", cells: buildOverlayCodexRows(snap.accounts, snap.providerUsage).map((r) => cell(r, true)).join("") },
+  ], showNames);
 }
 
-function loadCachedDials(): CachedDials | null {
-  try {
-    const raw = localStorage.getItem(DIALS_CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<CachedDials>;
-    if (!Array.isArray(parsed.accounts) || !parsed.accounts.length || !parsed.usageMap) return null;
-    return { accounts: parsed.accounts, usageMap: parsed.usageMap, providerUsage: parsed.providerUsage ?? {} };
-  } catch {
-    return null;
-  }
+/** Plays the dials' one-shot entrance (sessions.css `ud-arrive`) and takes the class off once it ran, so a dial a
+ *  later poll swaps in does not play it again. */
+function arrive(el: HTMLElement): void {
+  el.classList.add("ud-arrive");
+  const done = (): void => el.classList.remove("ud-arrive");
+  el.addEventListener("animationend", done, { once: true });
+  // No animationend when nothing animates (reduced motion off by the OS, a hidden row).
+  setTimeout(done, 600);
 }
 
-function saveCachedDials(accounts: Account[], usageMap: Record<string, UsageRecord>, providerUsage: Partial<Record<string, ProviderUsage>>): void {
-  try {
-    localStorage.setItem(DIALS_CACHE_KEY, JSON.stringify({ accounts, usageMap, providerUsage }));
-  } catch {
-    // Quota or private mode: the next mount just waits for the network.
+/** Puts new dial markup into `el`, replacing only the dials whose figures changed when the accounts are the same, so
+ *  a poll never rebuilds the dial under Joe's finger or pointer and no hover fade replays on an unchanged dial. */
+export function patchDials(el: HTMLElement, html: string): void {
+  const next = document.createElement("template");
+  next.innerHTML = html;
+  const ids = (root: ParentNode): string => [...root.querySelectorAll<HTMLElement>(".oc-cell")].map((c) => c.dataset["accId"] ?? "").join(",");
+  const oldCells = [...el.querySelectorAll<HTMLElement>(".oc-cell")];
+  if (oldCells.length === 0 || ids(el) !== ids(next.content) || el.querySelectorAll(".oc-prov").length !== next.content.querySelectorAll(".oc-prov").length) {
+    const fromPlaceholders = !!el.querySelector(".v-skeleton");
+    el.innerHTML = html;
+    if (fromPlaceholders) arrive(el);
+    return;
   }
+  const newCells = [...next.content.querySelectorAll<HTMLElement>(".oc-cell")];
+  oldCells.forEach((old, i) => {
+    const fresh = newCells[i]!;
+    if (old.outerHTML === fresh.outerHTML) return;
+    // A dial mid-refresh keeps its spinner until the refresh that set it ends.
+    if (old.classList.contains("oc-refreshing")) fresh.classList.add("oc-refreshing");
+    old.replaceWith(fresh);
+  });
 }
 
 /** Tap-opened detail panel for one account - the real dashboard account card
@@ -93,88 +108,104 @@ const usageDetailMenu = createMoreMenu<[Account, UsageRecord | undefined, Provid
   },
 });
 
-/** Mounts the dial row into an already-present header host element; returns a
- * teardown that stops the poll. Safe to call with a host that stays hidden
- * (no accounts yet) - it just re-checks on the next poll tick. */
-export function mountUsageDials(host: HTMLElement): () => void {
-  let lastAccounts: Account[] = [];
-  let lastUsageMap: Record<string, UsageRecord> = {};
-  let lastProvider: Partial<Record<string, ProviderUsage>> = {};
+/** Where the row stands: the Jarvis chat's header on a phone, else its home in the Chats header. */
+export interface DialPlacement {
+  /** The sessions view's chat pane; its `.session-header` is rebuilt per chat. */
+  pane: HTMLElement;
+  /** The chat on screen is the Jarvis chat. */
+  jarvisOpen(): boolean;
+}
 
-  const paint = (accounts: Account[], usageMap: Record<string, UsageRecord>, providerUsage: Partial<Record<string, ProviderUsage>>): void => {
-    lastAccounts = accounts;
-    lastUsageMap = usageMap;
-    lastProvider = providerUsage;
+/** Moves the row into the Jarvis chat's header trail (ahead of the ⋮ mobile-header-merge.ts parks there) or back
+ *  home. Returns a stop that sends it home. The node moves, never a copy: its tap listener stays bound. */
+function followJarvisHeader(host: HTMLElement, place: DialPlacement): () => void {
+  const home = host.parentElement;
+  const view = place.pane.closest(".view-sessions");
+  const goHome = (): void => {
+    host.classList.remove("is-in-chat");
+    if (!home || host.parentElement === home) return;
+    if (!home.isConnected) {
+      host.remove();
+      return;
+    }
+    // Its place in the Chats header: after the when-done chip, before the ⋮ when that is home too.
+    const anchor = home.querySelector(":scope > #when-done-chip-host");
+    if (anchor) anchor.after(host);
+    else home.append(host);
+  };
+  const apply = (): void => {
+    const trail = place.pane.querySelector<HTMLElement>(":scope > .session-header .session-header-trail");
+    const chatShowing = view?.getAttribute("data-mobile-pane") === "chat";
+    if (!trail || !chatShowing || !isMobileViewport() || !place.jarvisOpen()) {
+      goHome();
+      return;
+    }
+    host.classList.add("is-in-chat");
+    if (trail.firstElementChild !== host) trail.prepend(host);
+  };
+  apply();
+  // The pane is rebuilt for every chat (its header with it), and several paths flip list and chat.
+  const paneObserver = new MutationObserver(apply);
+  paneObserver.observe(place.pane, { childList: true });
+  const viewObserver = new MutationObserver(apply);
+  if (view) viewObserver.observe(view, { attributes: true, attributeFilter: ["data-mobile-pane"] });
+  const offViewport = onMobileViewportChange(apply);
+  return () => {
+    paneObserver.disconnect();
+    viewObserver.disconnect();
+    offViewport();
+    goHome();
+  };
+}
+
+/** Mounts the dial row into an already-present header host element; returns a teardown that stops listening. Safe to
+ *  call with a host that stays hidden (no accounts yet): it shows once the source has figures. */
+export function mountUsageDials(host: HTMLElement, place?: DialPlacement): () => void {
+  const source = usageSource();
+  let last: UsageSnapshot | null = null;
+
+  const paint = (snap: UsageSnapshot | null): void => {
+    last = snap;
+    if (!snap) {
+      // Before the first answer: placeholders. A first read that failed with nothing cached hides the row, as a
+      // tunnel that cannot answer has no figures to promise.
+      if (source.settled()) {
+        host.hidden = true;
+        return;
+      }
+      host.hidden = false;
+      if (!host.querySelector(".usage-dial-skel")) {
+        host.innerHTML = Array.from({ length: SKELETON_DIALS }, () => '<span class="usage-dial-skel v-skeleton" aria-hidden="true"></span>').join("");
+      }
+      return;
+    }
     const settings = getSettings();
-    const rows: OverlayRow[] = buildOverlayRows(accounts, usageMap);
-    const googleRows: OverlayRow[] = buildOverlayGoogleRows(accounts, providerUsage);
-    const codexRows: OverlayRow[] = buildOverlayCodexRows(accounts, providerUsage);
-    const cellOf = (r: OverlayRow): string => cellHtml(r, settings, false, DIAL_SCALE, true);
     // Google's and ChatGPT's dials follow Claude's behind a hairline; no provider name, a phone header has no room.
-    host.innerHTML = providerGroupsHtml([
-      { name: "Claude", cells: rows.map(cellOf).join("") },
-      { name: "Gemini", cells: googleRows.map(cellOf).join("") },
-      { name: "ChatGPT", cells: codexRows.map(cellOf).join("") },
-    ], false);
-    host.hidden = rows.length + googleRows.length + codexRows.length === 0;
+    const html = dialGroupsHtml(snap, (r) => cellHtml(r, settings, false, DIAL_SCALE, true), false);
+    patchDials(host, html);
+    host.hidden = !host.querySelector(".oc-cell");
   };
-
-  const render = async (): Promise<void> => {
-    let accounts: Account[];
-    let usageMap: Record<string, UsageRecord>;
-    try {
-      [accounts, usageMap] = await Promise.all([api.listAccounts(), api.getUsageMap()]);
-    } catch {
-      // A failed fetch keeps whatever is painted (cached or last live): a
-      // tunnel blip should not blank the dials.
-      if (!lastAccounts.length) host.hidden = true;
-      return;
-    }
-    if (!accounts.length) {
-      host.hidden = true;
-      return;
-    }
-    // Only a Google account makes the daemon read `agy usage`; a failed read keeps the last figures.
-    let providerUsage = lastProvider;
-    if (accounts.some(isHarnessAccount)) {
-      try {
-        providerUsage = (await api.getProviderUsage()).usage;
-      } catch { /* keep the figures already drawn */ }
-    }
-    paint(accounts, usageMap, providerUsage);
-    saveCachedDials(accounts, usageMap, providerUsage);
-  };
-  const cached = loadCachedDials();
-  if (cached) paint(cached.accounts, cached.usageMap, cached.providerUsage ?? {});
-  void render();
+  const stopSource = source.subscribe(paint);
 
   const onClick = (e: MouseEvent): void => {
     const cell = (e.target as HTMLElement | null)?.closest<HTMLElement>(".oc-cell[data-acc-id]");
     const id = cell?.dataset["accId"];
-    const account = lastAccounts.find((a) => a.id === id);
-    if (cell && account) usageDetailMenu.toggle(cell, account, lastUsageMap[account.id], lastProvider[account.id], render);
+    const account = last?.accounts.find((a) => a.id === id);
+    if (cell && account) usageDetailMenu.toggle(cell, account, last?.usageMap[account.id], last?.providerUsage[account.id], () => source.refresh());
   };
   host.addEventListener("click", onClick);
 
-  // PAUSE-WHEN-HIDDEN (todo 1008): this header row has nothing to show a
-  // hidden window. The existing onVisible below already re-renders on regain
-  // (unconditionally, not gated on a full hidden period), so it stays - it
-  // is not an exact duplicate of visibleInterval's own flush-on-return.
-  const disposeRender = visibleInterval(() => void render(), POLL_MS);
   const disposeTick = visibleInterval(() => {
     tickOverlayResetPopups(host);
     const menu = usageDetailMenu.element();
     if (menu) tickAccountCardCountdowns(menu);
   }, RESET_TICK_MS);
-  const onVisible = () => {
-    if (document.visibilityState === "visible") void render();
-  };
-  document.addEventListener("visibilitychange", onVisible);
+  const stopPlacement = place ? followJarvisHeader(host, place) : null;
 
   return () => {
-    disposeRender();
+    stopSource();
     disposeTick();
-    document.removeEventListener("visibilitychange", onVisible);
+    stopPlacement?.();
     host.removeEventListener("click", onClick);
     usageDetailMenu.close();
   };

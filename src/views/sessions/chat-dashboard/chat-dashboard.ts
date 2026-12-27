@@ -52,6 +52,7 @@ import { askInstruction, askRoute, buildCheckPrompt } from "../../../shared/chat
 import { handleOf } from "../../../shared/message-draft-utils";
 import { PicksCard } from "./picks-card";
 import { fillRunAges, TestProgressCard } from "./test-progress-card";
+import { UsageCard } from "./usage-card";
 import { FeaturesCard } from "./features-card";
 import { featuresDeps } from "./features-wiring";
 import { inCardTranscript, outsideCardTranscript } from "./chat-card-transcript";
@@ -176,6 +177,8 @@ export class ChatDashboard {
   private readonly picks: PicksCard;
   /** The Test progress card (test-progress-card.ts). */
   private readonly tests: TestProgressCard;
+  /** The Jarvis chat's desktop Usage card (usage-card.ts): fills the zone's host while it is drawn. */
+  private readonly usage = new UsageCard();
   /** A main chat's feature lines in the Plan card (features-card.ts), the finished subs the daemon still
    *  knows (done-history.ts) and the kinds it stored on the subs. */
   private readonly features: FeaturesCard;
@@ -606,6 +609,7 @@ export class ChatDashboard {
     this.renderFeed(derived);
     this.renderPicks(derived);
     this.renderTests(derived);
+    this.renderUsage(derived);
     this.renderFeatures(derived);
     // The status icon replaces the status line above the box and the Plan card's foot, on the phone
     // too: the open sheet carries the line at its foot.
@@ -760,6 +764,13 @@ export class ChatDashboard {
     const host = this.zoneEls.get("tests")?.el.querySelector<HTMLElement>(".tp-host") ?? null;
     if (zone && zone.id === "tests" && host) this.tests.update(host, zone.state);
     else this.tests.detach();
+  }
+
+  private renderUsage(state: DashboardState): void {
+    const drawn = state.right.some((z) => z.id === "usage");
+    const host = this.zoneEls.get("usage")?.el.querySelector<HTMLElement>(".ug-host") ?? null;
+    if (drawn && host) this.usage.update(host);
+    else this.usage.detach();
   }
 
   private renderFeatures(state: DashboardState): void {
@@ -1289,6 +1300,7 @@ export class ChatDashboard {
     this.feed.dispose();
     this.picks.dispose();
     this.tests.dispose();
+    this.usage.detach();
     this.features.dispose();
     this.jarvis?.dispose();
     this.projectPops?.dispose();

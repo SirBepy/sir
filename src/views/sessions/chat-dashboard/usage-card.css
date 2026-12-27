@@ -1,0 +1,51 @@
+/* The Jarvis chat's desktop Usage card (usage-card.ts), agreed picture docs/design/jarvis-home/4-usage-spot.png: the
+   tray's dials (overlay.css .oc-*) centred in a dashboard card, each provider's under its small grey name, a hairline
+   between providers. The reset popup hangs above a hovered dial over the card's own title row, so nothing here
+   clips it. */
+
+.cdash-usage {
+  overflow: visible;
+  /* The headroom the reset popup takes above a dial, as in the tray's row. */
+  --oc-pop-headroom: 40px;
+}
+
+/* The chart button sits at the title row's end, a full-size icon button (hover and press from .icon-btn) as in the
+   agreed picture. */
+.cdash-usage .ug-open { margin-left: auto; }
+.cdash-usage .ug-open:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.ug-dials {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 2px 0 0;
+  /* One box for the placeholders and the dials: the card keeps its height when they land. */
+  min-height: 73px;
+}
+.ug-dials .oc-prov { gap: 2px; }
+.ug-dials .oc-prov-cells { gap: 6px; }
+.ug-dials .oc-prov-rule { align-self: stretch; height: auto; margin: 6px 10px 18px; }
+/* Pinned to the top of the headroom like the tray's row, so a taller popup grows down over the info circle. */
+.ug-dials .oc-reset-pop { top: calc(2px - var(--oc-pop-headroom)); bottom: auto; }
+
+/* Loading: one round placeholder per dial, at the dial's own 55px. */
+.ug-skel { gap: 14px; }
+.ug-skel-dial {
+  flex: none;
+  width: 55px;
+  height: 55px;
+  border-radius: 50%;
+}
+
+.ug-none {
+  margin: 0;
+  padding: 6px 0 4px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}

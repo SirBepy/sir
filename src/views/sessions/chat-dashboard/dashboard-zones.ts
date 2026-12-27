@@ -287,7 +287,16 @@ function renderTests(): string {
   return `<section class="cdash-zone cdash-card cdash-tests">${head("ph-test-tube", "Tests")}<div class="tp-host"></div></section>`;
 }
 
+/** A fixed host like the Feed's: the Usage card (usage-card.ts) draws its dials inside `.ug-host` and patches them in
+ *  place, so a re-derive never rebuilds a dial under the pointer. The chart button opens the Dashboard view. */
+function renderUsage(): string {
+  return `<section class="cdash-zone cdash-card cdash-usage">${head("ph-gauge", "Usage",
+    `<button type="button" class="icon-btn ug-open" title="Usage charts, skills and schedule" aria-label="Open the usage dashboard"><i class="ph ph-chart-line-up"></i></button>`)}`
+    + `<div class="ug-host"></div></section>`;
+}
+
 export const ZONE_VIEWS: { [K in ZoneId]: (state: ZoneState<K>, ctx: ZoneCtx) => string } = {
+  usage: renderUsage,
   jarvisProjects: (s, ctx) => renderJarvisProjects(s, ctx.ui.jvOpen),
   feed: renderFeed,
   picks: renderPicks,

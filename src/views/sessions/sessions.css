@@ -230,6 +230,38 @@
 .usage-dial-row .oc-prov-cells { gap: 2px; align-items: center; }
 .usage-dial-row .oc-prov-rule { height: 28px; margin: 0 8px; align-self: center; }
 
+/* Until the first figures land (usage-dials.ts): one round placeholder per dial, the
+   compact dial's own 29px box, so the row keeps its size when the dials arrive. */
+.usage-dial-row .usage-dial-skel {
+  flex: none;
+  width: 29px;
+  height: 29px;
+  margin: 0 1px;
+  border-radius: 50%;
+}
+
+/* The dials replacing the placeholders (header row and the Jarvis Usage card): a one-shot
+   fade and settle on a class usage-dials.ts removes at animationend, so a later poll that
+   patches a dial never replays it. */
+@keyframes ud-arrive {
+  from { opacity: 0; transform: scale(0.94); }
+}
+@keyframes ud-arrive-fade {
+  from { opacity: 0; }
+}
+.ud-arrive .oc-cell,
+.ud-arrive .oc-prov-rule,
+.ud-arrive .oc-prov-name {
+  animation: ud-arrive var(--motion-slow) var(--motion-ease) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ud-arrive .oc-cell,
+  .ud-arrive .oc-prov-rule,
+  .ud-arrive .oc-prov-name {
+    animation-name: ud-arrive-fade;
+  }
+}
+
 /* Joe, 2026-10-18 (round 2): dim the HEADER dial itself (top-right of the
    screen) - not the tap-popover's card, which should stay full saturation.
    Covers both the ring svg and .oc-ic (nested inside .oc-dial) in one filter,
