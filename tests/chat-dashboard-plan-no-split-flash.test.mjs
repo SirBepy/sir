@@ -53,9 +53,12 @@ describe("the first frame is never a split plan", () => {
     expect(plan(d).features.pending).toBeFalsy();
   });
 
-  it("a pending Plan card is drawn as no content, and a settled one draws its host", () => {
+  it("a pending Plan card holds its place with shimmering lines and no line, and a settled one draws its host", () => {
     const pending = renderPlan(plan(derive({ subsWaiting: new Set(subs.map((s) => s.id)) })), ctx());
     expect(pending).toContain("is-pending");
+    // Never a blank column while the briefs are read (Jarvis home R8): five lines in a line's shape.
+    expect(pending.match(/class="pf-skel-line"/g)).toHaveLength(5);
+    expect(pending).toContain('aria-busy="true"');
     expect(pending).not.toContain("pf-host");
     expect(pending).not.toContain("No chats in progress");
     const ready = renderPlan(plan(derive({ subsWaiting: new Set() })), ctx());

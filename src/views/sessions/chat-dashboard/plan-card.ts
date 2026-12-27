@@ -195,6 +195,9 @@ function listHtml(earlier: readonly PlanJob[], ui: PlanUi, now: number): string 
 /** A main chat's lines: features-card.ts patches inside this fixed host and the dashboard carries it
  *  across a redraw. Lines start at the card's top edge: the card has no header. */
 const FEAT_HOST = `<div class="pf-host"></div>`;
+/** Five lines in a line's shape (a title, then the trail), while the briefs that group them are read. */
+const PLAN_SKELETON = `<div class="pf-skel" aria-hidden="true">${[46, 34, 54, 28, 40].map((w, i) =>
+  `<div class="pf-skel-line" style="--pf-i:${i}"><span class="pf-skel-t v-skeleton" style="width:${w}%"></span><span class="pf-skel-trail v-skeleton"></span></div>`).join("")}</div>`;
 
 const head = (icon: string, title: string, extra = ""): string =>
   `<h4 class="cdash-h"><i class="ph ${icon}"></i><span class="cdash-h-t">${title}</span>${extra}</h4>`;
@@ -247,9 +250,10 @@ function featuresPlan(s: PlanState, ctx: PlanCtx): string {
   const wrap = (inner: string): string => `<section class="cdash-zone cdash-card cdash-plan is-features">${inner}</section>`;
   // A sub's brief is still being read, so which line each chat belongs to is not known: the lines wait
   // instead of drawing a split form that merges a moment later. With a missed question to answer the card
-  // draws that and nothing else; with none it is not drawn at all (display:none, like the Feed's `is-loading`).
+  // draws that and nothing else; with none it holds its place with shimmering lines at the list's own
+  // height (never a blank column, Joe 2026-12-25), so nothing moves when the lines land.
   if (s.features?.pending) {
-    if (s.questions.length === 0) return `<section class="cdash-zone cdash-card cdash-plan is-features is-pending" aria-hidden="true"></section>`;
+    if (s.questions.length === 0) return `<section class="cdash-zone cdash-card cdash-plan is-features is-pending" aria-busy="true" aria-label="Loading the plan">${PLAN_SKELETON}</section>`;
     return wrap(questionsHtml(s, ctx));
   }
   return wrap(`${questionsHtml(s, ctx)}${FEAT_HOST}`);

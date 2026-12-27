@@ -1,4 +1,5 @@
 // asserts: src/index.html, src/shared/boot-splash.ts, src/router.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-card.css, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/shared/chat/dashboard/dashboard-feed.ts
+// asserts: src/views/sessions/chat-dashboard/plan-card.ts, src/views/sessions/chat-dashboard/features-card-lines.css, src/views/sessions/chat-dashboard/sub-kinds.ts
 import { test, expect, type Page, type Route } from "@playwright/test";
 import { capture, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
@@ -117,6 +118,74 @@ test.describe("the desktop's Needs you never sits blank", () => {
     await expect(skeleton(page).first()).toBeHidden();
     await page.waitForTimeout(500);
     await capture(page.locator("#session-pane"), "never-blank-desktop-needs-you-final");
+  });
+});
+
+// A main chat's Plan card waits for its subs' briefs before it groups their lines (so it never draws a split plan that
+// merges a moment later). It used to wait as no card at all, which left the desktop's right column and the phone's
+// Progress page bare; it now keeps its place with shimmering lines at the card's shut height (Jarvis home R8).
+const planCard = (page: Page) => page.locator("#session-pane .cdash-plan.is-features").first();
+const planSkeleton = (page: Page) => page.locator("#session-pane .cdash-plan.is-pending .pf-skel .pf-skel-line");
+const height = (page: Page) => planCard(page).evaluate((el) => el.getBoundingClientRect().height);
+
+test.describe("a main chat's Plan card never sits blank while its subs' briefs are read", () => {
+  test("desktop: shimmering lines at the card's own height, then the lines in the same box", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await mountView(page, { view: "sessions", chatView: "dashboard", invoke: INVOKE });
+    await installFeedMarks(page);
+    // The briefs are slow: the read waits until the test lets it answer (well inside the card's 2.5 s give-up).
+    await page.evaluate(() => {
+      const w = window as unknown as { __TAURI__: { core: { invoke: (cmd: string, a?: unknown) => Promise<unknown> } }; __releaseBriefs: () => void };
+      const core = w.__TAURI__.core;
+      const orig = core.invoke;
+      let open!: () => void;
+      const gate = new Promise<void>((res) => { open = res; });
+      w.__releaseBriefs = open;
+      core.invoke = (cmd, a) => (cmd === "get_sub_brief" ? gate.then(() => orig(cmd, a)) : orig(cmd, a));
+    });
+    await openChat(page, "main");
+    await expect(planSkeleton(page)).toHaveCount(5);
+    await expect(planSkeleton(page).first()).toBeVisible();
+    await expect(planCard(page)).toHaveAttribute("aria-busy", "true");
+    const loading = await height(page);
+    expect(loading).toBeGreaterThan(300);
+    // Past the lines' staggered fade-in, so the picture shows them.
+    await page.waitForTimeout(600);
+    await capture(page.locator("#session-pane"), "never-blank-desktop-plan-loading");
+
+    await page.evaluate(() => (window as unknown as { __releaseBriefs: () => void }).__releaseBriefs());
+    await expect(page.locator("#session-pane .cdash-plan .pf-host .pf-list")).toBeVisible({ timeout: 5000 });
+    await expect(planSkeleton(page)).toHaveCount(0);
+    expect(Math.abs((await height(page)) - loading)).toBeLessThanOrEqual(1);
+    await capture(page.locator("#session-pane"), "never-blank-desktop-plan-final");
+  });
+
+  test.describe("phone", () => {
+    test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+    test("the Progress page holds the card's place with shimmering lines, then the lines in the same box", async ({ page }) => {
+      await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
+      const held: Route[] = [];
+      let holding = true;
+      await page.route("**/api/rpc", async (route) => {
+        const body = route.request().postDataJSON() as { method: string };
+        if (holding && body.method === "get_sub_brief") { held.push(route); return; }
+        await route.fallback();
+      });
+      await openChat(page, "main");
+      await page.locator("#session-pane .session-composer").waitFor();
+      // The Progress page sits beside the Feed's, laid out whether or not it is scrolled to: a blank page is a card of
+      // no height there.
+      await expect(planSkeleton(page)).toHaveCount(5);
+      const loading = await height(page);
+      expect(loading).toBeGreaterThan(300);
+
+      holding = false;
+      for (const r of held) await r.fallback();
+      await expect(page.locator("#session-pane .cdash-plan .pf-host .pf-list")).toHaveCount(1, { timeout: 5000 });
+      await expect(planSkeleton(page)).toHaveCount(0);
+      expect(Math.abs((await height(page)) - loading)).toBeLessThanOrEqual(1);
+    });
   });
 });
 // pc-2034 reviewed: a report counts once its turn ended, a "working" end too (dashboard-feed.ts turnEnded); this spec's contract holds.

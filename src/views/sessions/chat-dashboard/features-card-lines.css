@@ -9,8 +9,41 @@
 /* No header: the first line starts 6px under the card's edge (the agreed page's `.cdash-card` padding). */
 .cdash-plan.is-features { padding-top: 6px; }
 
-/* A sub's brief is not read yet, so the lines cannot be grouped: nothing of the card is drawn, not even its frame. */
-.cdash-plan.is-pending { display: none; }
+/* A sub's brief is not read yet, so the lines cannot be grouped: the card keeps its place and its shut height with
+   shimmering lines (plan-card.ts PLAN_SKELETON), laid out like `.pf-host > .pf-list`, so the lines land without a
+   shift. */
+.pf-skel {
+  display: flex;
+  flex-direction: column;
+  height: 324px;
+  margin: 0 -6px -4px;
+  padding-top: 4px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.pf-skel-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 32px;
+  flex: none;
+  padding: 0 8px;
+}
+.pf-skel-t { height: 10px; border-radius: 5px; }
+.pf-skel-trail { width: 56px; height: 14px; margin-left: auto; border-radius: 7px; }
+.pf-skel :is(.pf-skel-t, .pf-skel-trail) {
+  animation:
+    pf-skel-in var(--motion-slow) var(--motion-ease) calc(150ms + var(--pf-i, 0) * 45ms) both,
+    v-shimmer 1.6s ease-in-out infinite;
+}
+@keyframes pf-skel-in {
+  from { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pf-skel :is(.pf-skel-t, .pf-skel-trail) {
+    animation: pf-skel-in var(--motion-slow) ease calc(150ms + var(--pf-i, 0) * 45ms) both !important;
+  }
+}
 
 /* ---- The lines ----------------------------------------------------------------------------- */
 
