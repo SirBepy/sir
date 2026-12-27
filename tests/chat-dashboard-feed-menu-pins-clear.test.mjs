@@ -346,6 +346,8 @@ describe("Clear all", () => {
     expect(all.textContent).toBe("Clear all");
     all.click();
     await vi.waitFor(() => expect(standing(pane).map((c) => c.dataset.fdKey)).toEqual(["a1"]), { timeout: 3000 });
+    // A write leaves once the one before it was answered (feed-card-marks.ts `sync`), so the call follows the redraw.
+    await vi.waitFor(() => expect(db.calls.some((c) => c.verb === "clear")).toBe(true), { timeout: 3000 });
     const sent = db.calls.find((c) => c.verb === "clear");
     expect(sent.batch).toMatch(/^clear-/);
     // The d1 dismissal also marked its topic gone (reason dismissed); the batch holds only the one card it cleared.
@@ -354,7 +356,7 @@ describe("Clear all", () => {
 
     undo();
     await vi.waitFor(() => expect(standing(pane).map((c) => c.dataset.fdKey).sort()).toEqual(["a1", "b1"]), { timeout: 3000 });
-    expect(db.calls.find((c) => c.verb === "unclear").batch).toBe(sent.batch);
+    await vi.waitFor(() => expect(db.calls.find((c) => c.verb === "unclear")?.batch).toBe(sent.batch), { timeout: 3000 });
     // The card dismissed before the clear stays dismissed, and the pin stays.
     expect(db.dismissed.d1).toBeTruthy();
     expect(db.restored.d1).toBeUndefined();

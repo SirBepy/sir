@@ -57,6 +57,9 @@ export class FeedMarks {
   gen = 0;
   /** Marks sent so far, and how many of them are not answered yet. */
   private sent = 0;
+  /** Writes reach the daemon one at a time: it serves concurrent calls in any order, and the newest reply (the only one read)
+   *  holds only the writes it had already seen, so a restore's two writes sent together could drop the first from the screen. */
+  private tail: Promise<unknown> = Promise.resolve();
   inflight = 0;
   /** After a failed read, not before this time (ms). */
   private retryAt = 0;
@@ -172,9 +175,13 @@ export class FeedMarks {
    *  whole state after every earlier mark, while an older reply would drop a mark Joe made since. */
   async sync(sid: string, write: () => Promise<FeedMarkMaps>): Promise<boolean> {
     const seq = ++this.sent;
+    // An idle line sends in the tick of the click that made the write; only a write behind another waits.
+    const behind = this.inflight > 0;
     this.inflight++;
     try {
-      const maps = await write();
+      const run = behind ? this.tail.then(write) : write();
+      this.tail = run.catch(() => undefined);
+      const maps = await run;
       if (this.disposed) return true;
       // The reply belongs to this chat even when Joe has moved on: the copy a return to it draws from must not predate his mark.
       if (seq === this.sent) rememberMarks(sid, maps);

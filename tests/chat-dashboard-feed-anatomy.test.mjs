@@ -137,9 +137,7 @@ describe("Feed card anatomy", () => {
     feed(r, [userEvent("go"), ...send({ kind: "answer", verdict: "First", text: "One." }, "r1"), ...done("s1"), ...send({ kind: "answer", verdict: "Second", text: "Two." }, "r2")]);
     await vi.waitFor(() => expect(card(pane, "own:answer")?.querySelector(".fd-upd-t")).toBeTruthy(), { timeout: 3000 });
     card(pane, "own:answer").querySelector(".fd-x").click();
-    await vi.waitFor(() => expect(marks.length).toBeGreaterThan(0), { timeout: 3000 });
-    const keys = marks.filter((m) => m.state === "dismissed").flatMap((m) => m.keys).sort();
-    expect(keys).toEqual(["r1", "r2"]);
+    await vi.waitFor(() => expect(marks.filter((m) => m.state === "dismissed").flatMap((m) => m.keys).sort()).toEqual(["r1", "r2"]), { timeout: 3000 });
     await vi.waitFor(() => expect(items(pane)).toHaveLength(0), { timeout: 3000 });
   });
 

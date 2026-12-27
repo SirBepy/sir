@@ -117,7 +117,7 @@ describe("Feed reply", () => {
     // Sending clears the row: the daemon is told it was dismissed.
     await vi.waitFor(() => expect(marks.filter((m) => m.state !== "seen")).toEqual([{ keys: ["a1"], state: "dismissed" }]), { timeout: 3000 });
     // A sent reply is an answer: History reads it as Answered. `gone` is keyed by the topic, `dismissed` by the message.
-    expect(gones).toEqual([{ keys: ["own:answer"], reason: "answered" }]);
+    await vi.waitFor(() => expect(gones).toEqual([{ keys: ["own:answer"], reason: "answered" }]), { timeout: 3000 });
     expect(strip.hidden).toBe(true);
   });
 

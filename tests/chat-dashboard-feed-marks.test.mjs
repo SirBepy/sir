@@ -78,3 +78,40 @@ describe("FeedMarks.ensureLoaded", () => {
     h.marks.dispose();
   });
 });
+
+describe("FeedMarks.sync", () => {
+  it("sends the next write only after the one before it was answered, so the daemon applies a restore's two writes in order", async () => {
+    const calls = [];
+    const release = [];
+    const gate = (name) => () => new Promise((resolve) => {
+      calls.push(name);
+      release.push(() => resolve({ dismissed: {}, restored: {} }));
+    });
+    setFeedApi({ mark: gate("mark"), unclear: gate("unclear") });
+    const h = host("s");
+    h.marks.restoreMarks(["a"]);
+    h.marks.liftGone(["t"]);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(calls).toEqual(["mark"]);
+    release[0]();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls).toEqual(["mark", "unclear"]);
+    release[1]();
+    h.marks.dispose();
+  });
+
+  it("goes on with the next write after one failed", async () => {
+    const calls = [];
+    setFeedApi({
+      mark: () => { calls.push("mark"); return Promise.reject(new Error("down")); },
+      unclear: () => { calls.push("unclear"); return Promise.resolve({ dismissed: {}, restored: {} }); },
+    });
+    const h = host("s");
+    h.marks.restoreMarks(["a"]);
+    h.marks.liftGone(["t"]);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls).toEqual(["mark", "unclear"]);
+    h.marks.dispose();
+  });
+});
