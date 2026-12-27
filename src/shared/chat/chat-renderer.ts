@@ -28,7 +28,7 @@ import { onTranscriptTail } from "./chat-resync";
 import { flushRenderNow } from "./flush-scheduler";
 import { handleChatEvent, type HandleEventOpts } from "./chat-event-handler";
 import { bulkLoadEvents, type BulkLoadOpts } from "./chat-event-bulk-load";
-import { splitNewestPage } from "./chat-open-window";
+import { heldTotals, splitNewestPage } from "./chat-open-window";
 import { ElidedImageLoader } from "./elided-image-loader";
 import { getCta } from "./cta-registry";
 import { onFailedSendsChange, paintFailedSends, withFailedSends } from "./failed-sends";
@@ -654,6 +654,8 @@ export class ChatRenderer {
     const { older, newest } = from >= 0 ? { older: all.slice(0, from), newest: all.slice(from) } : splitNewestPage(all);
     this.olderHeld = older;
     this.firstDrawn = newest[0] ?? null;
+    // The replay below adds the drawn window's usage on top of the held events' totals.
+    ({ meta: this.meta, cumulative: this._cumulative } = heldTotals(older));
     const merged = mergeSubCards(newest, this.subCardPool, this.subCardsPlaced, this.hasOlderAbove());
     await bulkLoadEvents(this, merged, opts);
     // A newer load superseded this one while it yielded: it owns the DOM and

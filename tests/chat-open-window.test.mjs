@@ -168,6 +168,41 @@ describe("a reopen draws only the newest page of the cached events", () => {
   });
 });
 
+describe("the totals a reopen shows cover every cached event", () => {
+  const usage = (ts) => ({
+    type: "turn_usage", input_tokens: 10, output_tokens: 2, cache_creation_input_tokens: 0, cache_read_input_tokens: 0,
+    total_cost_usd: 0.5, duration_ms: 0, has_thinking: false, model: "claude-opus-5-5", timestamp: ts,
+  });
+  /** `n` turns of a user message, a reply and its usage line. */
+  function paidTurns(n) {
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      out.push(userEvent(`q-${i}`, 1000 + i * 10));
+      out.push(assistantEvent(`a-${i}`, 1000 + i * 10 + 1));
+      out.push(usage(1000 + i * 10 + 2));
+    }
+    return out;
+  }
+
+  it("counts the cost and turns of the held events, once, across a reload", async () => {
+    invokeRouter.queueOnce("load_history_page", { events: paidTurns(150), oldest_seq: 0, newest_seq: 1, has_more: false });
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const renderer = new ChatRenderer(container);
+    await renderer.attach("sess-open-window-totals");
+    await renderer.loadFromStore();
+    expect(renderer.olderHeld.length).toBeGreaterThan(0);
+    expect(renderer.getMeta().totalCostUsd).toBe(75);
+    expect(renderer.getMeta().model).toBe("claude-opus-5-5");
+    expect(renderer.cumulativeUsage.turns).toBe(150);
+    expect(renderer.cumulativeUsage.output).toBe(300);
+    // A reload of the same cached events (a resync, a late sub card) counts each line once.
+    await renderer.loadFromStore();
+    expect(renderer.getMeta().totalCostUsd).toBe(75);
+    expect(renderer.cumulativeUsage.turns).toBe(150);
+  });
+});
+
 describe("the bulk load's yield", () => {
   it("goes to the back of the task queue at least every 100ms, so timers run and a frame paints", async () => {
     const { yieldToMain } = await import("../src/shared/chat/chat-event-bulk-load.ts");

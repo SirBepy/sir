@@ -7,6 +7,7 @@
 // open's older pages are.
 
 import type { ChatEvent } from "../../types/ipc.generated";
+import type { CumulativeUsage, SessionMeta } from "./chat-renderer";
 
 /** Same cap as MAX_PAGE_EVENTS in src-tauri/src/chat/history_page.rs, which
  *  is sized for a ~300ms first paint. */
@@ -39,4 +40,33 @@ export function splitNewestPage(events: readonly ChatEvent[], size = OPEN_WINDOW
   }
   if (cut <= 0) cut = plain;
   return { older: events.slice(0, cut), newest: events.slice(cut) };
+}
+
+/** The session meta and cumulative usage the held events add up to, by the same
+ *  rules the replay applies per event (chat-event-handler-lifecycle.ts): a
+ *  session start restarts the meta, every usage line adds to both. A load seeds
+ *  the renderer with these before it replays the drawn window, so the cost chip,
+ *  /cost and the model cover every cached event, not only the newest page, and a
+ *  reload of the same events counts each line once. */
+export function heldTotals(events: readonly ChatEvent[]): { meta: SessionMeta; cumulative: CumulativeUsage } {
+  let meta: SessionMeta = { model: null, inputTokens: 0, hasThinking: false, totalCostUsd: 0, hasUsage: false };
+  const cumulative: CumulativeUsage = { input: 0, output: 0, cacheCreate: 0, cacheRead: 0, turns: 0, costUsd: 0 };
+  for (const ev of events) {
+    if (ev.type === "session_started") {
+      meta = { model: ev.model || null, inputTokens: 0, hasThinking: false, totalCostUsd: 0, hasUsage: false };
+    } else if (ev.type === "turn_usage") {
+      meta.inputTokens = Number(ev.input_tokens) + Number(ev.cache_creation_input_tokens) + Number(ev.cache_read_input_tokens);
+      meta.totalCostUsd += ev.total_cost_usd;
+      meta.hasUsage = true;
+      if (ev.has_thinking) meta.hasThinking = true;
+      if (ev.model) meta.model = ev.model;
+      cumulative.input += Number(ev.input_tokens) || 0;
+      cumulative.output += Number(ev.output_tokens) || 0;
+      cumulative.cacheCreate += Number(ev.cache_creation_input_tokens) || 0;
+      cumulative.cacheRead += Number(ev.cache_read_input_tokens) || 0;
+      cumulative.costUsd += Number(ev.total_cost_usd) || 0;
+      cumulative.turns += 1;
+    }
+  }
+  return { meta, cumulative };
 }
