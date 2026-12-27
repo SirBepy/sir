@@ -128,18 +128,19 @@ impl Watch {
 
     /// Drains and writes under `write_lock`, so two flushes never interleave and none
     /// lands after the `pc_off` mark: once stopped, only `stop`'s own flush writes.
-    /// `minute` is the request counters' record, for their own file.
+    /// `minute` is the request counters' record, for their own file: written even
+    /// after the stop, since a pass that rolled it before `stop` ran holds the only copy.
     fn flush(&self, last: bool, minute: Option<serde_json::Value>) {
         let _w = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(rec) = minute {
+            Self::write_to(&self.req_store, &[rec]);
+        }
         if self.stopped() && !last {
             return;
         }
         let (records, lines) = self.lock().drain();
         for l in lines {
             log::info!("{l}");
-        }
-        if let Some(rec) = minute {
-            Self::write_to(&self.req_store, &[rec]);
         }
         self.write(&records);
     }

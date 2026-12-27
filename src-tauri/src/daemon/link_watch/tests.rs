@@ -219,6 +219,18 @@ async fn request_counters_reach_their_own_file_once_a_minute_linked_to_the_open_
     assert_eq!(of(&reqs, "req_minute")[1]["methods"][0]["slow"], 1);
 }
 
+/// A pass that rolled its minute just before the exit stopped the watch still writes
+/// it: nothing else holds that minute, and its own file has no `pc_off` mark to land after.
+#[tokio::test]
+async fn a_minute_rolled_before_the_stop_is_still_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = rig(dir.path(), sample(Some(2), true));
+    r.watch.stop("shutdown");
+    r.watch.flush(false, Some(serde_json::json!({"t": "req_minute", "n": 1})));
+    assert_eq!(of(&request_records(dir.path()), "req_minute").len(), 1);
+    assert_eq!(of(&records(dir.path()), "req_minute").len(), 0);
+}
+
 /// The request counters' file rotates on its own: a full one never pushes an incident
 /// out, and the incidents' file never rotates for it.
 #[test]
