@@ -32,7 +32,8 @@ pub(crate) enum Delivery {
     /// The chat's transcript holds the answer.
     Landed,
     /// Nothing to do: the chat ended or finished, a newer card is open, the card is
-    /// open again, or there is no transcript to judge by (a non-Claude chat).
+    /// open again, or there is no transcript to judge by (neither a Claude transcript nor a
+    /// core chat's driver journal).
     Moot,
     /// The chat is mid-turn, so the answer may still be on its way.
     Pending,
@@ -118,7 +119,10 @@ pub(crate) async fn check(
         return Delivery::Moot;
     }
     let (id, sid) = (id.to_string(), sid.to_string());
-    let read = tokio::task::spawn_blocking(move || transcript_of(&sid).map(|p| transcript_names_answer(&p, &id))).await;
+    // A Google or Codex core chat writes no Claude transcript: its answer lands in the driver
+    // journal its row names, which is on disk once the turn that carried it ended.
+    let journal = inst.transcript_path.clone().filter(|p| crate::chat_core::journal_fmt::is_journal_path(p));
+    let read = tokio::task::spawn_blocking(move || journal.or_else(|| transcript_of(&sid)).map(|p| transcript_names_answer(&p, &id))).await;
     match read {
         Ok(Some(true)) => Delivery::Landed,
         Ok(Some(false)) => Delivery::Lost,
@@ -268,6 +272,26 @@ mod tests {
         state.add_prompt("w-q2", "question-requested", json!({"session_id": "w-sub", "seq": 2}), true).await;
         let p = path.clone();
         assert_eq!(check(&state, &record, move |_| Some(p.clone())).await, Delivery::Moot, "the sub asked something newer");
+    }
+
+    /// A core chat's transcript is its driver journal, where the answer is a
+    /// `_conductor/user_message` event: the check reads it, not the Claude transcript lookup.
+    #[tokio::test]
+    async fn a_core_chats_answer_is_looked_for_in_its_journal() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let dir = tempfile::tempdir().unwrap();
+        let state = sub_state("j-main", "j-sub");
+        std::fs::create_dir_all(dir.path().join("journal")).unwrap();
+        let journal = dir.path().join("journal").join("j-sub.jsonl");
+        let answer = crate::chat_core::drivers::acp::Recorder::user("<auq-answer id=\"j-q\"/>User answered the question(s):\nQ: x\nA: No", false, None, 1);
+        let line = crate::chat_core::journal_fmt::encode(&crate::chat_core::journal_fmt::JournalLine { seq: 0, ts: 1, event: answer });
+        std::fs::write(&journal, line + "\n").unwrap();
+        state.registry.set_transcript_path("j-sub", &journal);
+        let record = json!({"id": "j-q", "event": "question-requested", "payload": card("j-sub"), "durable": true});
+        assert_eq!(check(&state, &record, |_| None).await, Delivery::Landed, "the journal holds the answer");
+
+        std::fs::write(&journal, "").unwrap();
+        assert_eq!(check(&state, &record, |_| None).await, Delivery::Lost, "idle, and its journal never got the answer");
     }
 
     #[test]
