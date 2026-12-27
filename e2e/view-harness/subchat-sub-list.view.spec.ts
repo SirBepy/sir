@@ -562,3 +562,4 @@ test.describe("view-harness / sub list (phone transport)", () => {
 // Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.
 // Reviewed 2026-12-26 (pc-1986: mountStatusbar moved, unchanged, into active-session-statusbar.ts; this spec's contract is unchanged and it passes).
 // Reviewed 2026-12-26 (Jarvis is the way into a chat): the Ctrl+number test and the pinned-row assertions are removed with the chat heads; the list, header and pin calls asserted here are unchanged.
+// Reviewed 2026-12-27 (Jarvis home R6: a Usage card above Projects on desktop Jarvis, the phone's header dial row moved into Jarvis's header, one shared usage source): passes unchanged.

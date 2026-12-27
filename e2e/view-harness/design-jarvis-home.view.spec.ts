@@ -416,3 +416,4 @@ test.describe("phone", () => {
     await shot(page, "10-phone-loading");
   });
 });
+// Reviewed 2026-12-27 (Jarvis home R6: a Usage card above Projects on desktop Jarvis, the phone's header dial row moved into Jarvis's header, one shared usage source): skipped without JH_SHOTS and not rerun, so the committed agreed PNGs stay; a rerun would now find the built Usage card already leading the right column beside the one it draws.

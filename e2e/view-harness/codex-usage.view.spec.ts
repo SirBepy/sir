@@ -210,3 +210,4 @@ test.describe("view-harness / ChatGPT limits: Settings > Accounts", () => {
     await expect(row).not.toContainText("%");
   });
 });
+// Reviewed 2026-12-27 (Jarvis home R6: a Usage card above Projects on desktop Jarvis, the phone's header dial row moved into Jarvis's header, one shared usage source): passes unchanged.
