@@ -20,7 +20,10 @@ vi.mock("../src/views/sessions/sessions-helpers.ts", () => ({
   loadHiddenSessions: () => new Set(),
   saveHiddenSessions: () => {},
 }));
-vi.mock("../src/views/sessions/sidebar.ts", () => ({ refreshSessions: vi.fn(async () => {}) }));
+vi.mock("../src/views/sessions/sidebar.ts", () => ({
+  refreshSessions: vi.fn(async () => {}),
+  syncChats: vi.fn(),
+}));
 vi.mock("../src/views/sessions/state.ts", () => ({ state: { renderer: null, sessions: [] } }));
 vi.mock("../src/views/sessions/active-session-account.ts", () => ({
   changeCharacterForSession: vi.fn(),
