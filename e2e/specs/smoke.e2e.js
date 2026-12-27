@@ -6,7 +6,7 @@
 describe("Claude Companion UI smoke", () => {
   it("boots the single desktop window's SPA shell (app rail)", async () => {
     // The Chats window is the only desktop window; its global group (Jarvis,
-    // Dashboard, Schedule, Settings) is the shell's stable marker. It lives on
+    // Schedule, Settings) is the shell's stable marker. It lives on
     // the standalone #app-rail or on the split's strip, one at a time, so look
     // for whichever is on screen.
     await browser.waitUntil(
@@ -15,7 +15,7 @@ describe("Claude Companion UI smoke", () => {
           const shown = [...document.querySelectorAll(".sp-strip")].find((el) => el.getClientRects().length > 0);
           return (
             !!shown &&
-            ['[data-rail-go="dashboard"]', '[data-rail-go="schedule"]', '[data-rail-go="settings"]', "[data-rail-jarvis]"].every(
+            ['[data-rail-go="schedule"]', '[data-rail-go="settings"]', "[data-rail-jarvis]"].every(
               (sel) => !!shown.querySelector(sel),
             )
           );
