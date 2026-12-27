@@ -52,9 +52,16 @@ function chat() {
       r.handleEvent(result(id, { ok: true, draft: { id: draftId, topic: "Reply to Tena", variants: [{ recipient: "Tena", current: 1 }], ...(turn === undefined ? {} : { turn }) } }));
       return api;
     },
-    done() {
+    /** Some other tool call in the same turn (the real case filed a todo between the draft and the note). */
+    tool(name, input = {}) {
+      const id = `t${++seq}`;
+      r.handleEvent(toolUseEvent(name, input, id));
+      r.handleEvent(result(id, { ok: true }));
+      return api;
+    },
+    done(status = "done") {
       const s = `s${++seq}`;
-      r.handleEvent(toolUseEvent(STATUS, { status: "done" }, s));
+      r.handleEvent(toolUseEvent(STATUS, { status }, s));
       r.handleEvent(result(s, { ok: true }));
       return api;
     },
@@ -155,6 +162,36 @@ describe("a note and a draft of the same turn are one card (the join itself, swi
     const { feed } = c.topics();
     expect(feed.map((x) => x.key)).toContain("draft:dr1");
     expect(feed).toHaveLength(3);
+  });
+});
+
+// Joe, 2026-12-27: "why is this 2 separated cards". The main chat wrote a draft to Dane, filed a todo, then sent a report
+// whose `your_move` was "send Dane the draft", all in turn 119, ending on a "working" status. A report that lists a move of
+// Joe's waits on him (`needsJoe`), and that kept it out of the join.
+describe("a report that still lists a move of Joe's joins its draft too", () => {
+  const waiting = (c) => c
+    .draft("dr1", 119)
+    .tool("mcp__cc_conductor__file_todo", { title: "Review the repo" })
+    .note("report", 119, { verdict: "Waiting on Dane's invite", text: "Draft to Dane is in Drafts.", your_move: ["Send Dane the draft; tell Claude when he has added SirBepy"] })
+    .done("working");
+  const copiedStore = { drafts: [{ id: "dr1", topic: "Reply to Tena", brief: "", receipts: [], variants: [{ recipient: "Tena", handle_n: 1, versions: [{ n: 1, author: "ai", body: "Hi Tena", note: "", at: "x" }], current: 1, sent: true }], state: "copied", origin_session_id: "main", origin_label: "x", turn: 119, created_at: "2026-12-18T00:00:00Z", updated_at: "2026-12-18T00:00:00Z", seen_by_origin: true }], ids: ["dr1"], sessionId: "main" };
+
+  it("is one card, the draft leading and still waiting on Joe", () => {
+    const c = waiting(chat());
+    const note = NOTE(c.cands());
+    expect(note.needsJoe, "the fixture is a report that waits on Joe").toBe(true);
+    expect(note.joinsDraft).toBe("dr1");
+    const { feed } = c.topics({ joinDraftNotes: undefined });
+    expect(feed.map((x) => x.key)).toEqual(["draft:dr1"]);
+    expect(feed[0].head.kind, "the newer report never displaces the draft").toBe("draft");
+    expect(feed[0].needsJoe).toBe(true);
+  });
+
+  it("keeps its own clearing: a copied draft leaves the move Joe still owes standing", () => {
+    const { feed, history } = waiting(chat()).topics({ draftStore: copiedStore });
+    expect(feed).toHaveLength(1);
+    expect(feed[0].head.kind).toBe("report");
+    expect(history).toHaveLength(0);
   });
 });
 
@@ -278,6 +315,14 @@ describe("the card's markup: Draft and Note tabs", () => {
     expect(root.querySelector(".fd-earlier")).toBeNull();
     // the draft keeps its own parts
     expect(root.querySelector(".fd-dr-text, .fd-dr-for, .fd-dr-acts")).not.toBeNull();
+  });
+
+  it("a same-turn report that lists a move of Joe's draws under the draft card's Note tab", () => {
+    const c = chat().draft("dr1", 119).tool("mcp__cc_conductor__file_todo", { title: "Review the repo" })
+      .note("report", 119, { verdict: "Waiting on Dane's invite", text: "Draft to Dane is in Drafts.", your_move: ["Send Dane the draft"] }).done("working");
+    const root = drawn(c);
+    expect(pressed(root)).toEqual(["Draft:true", "Note:false"]);
+    expect(root.querySelector(".fd-cnote").textContent).toContain("Draft to Dane is in Drafts.");
   });
 
   it("the Note tab pressed is the card's state, and a note Joe opened has no dot", () => {

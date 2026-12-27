@@ -568,7 +568,9 @@ function joinSameTurnNotes(cands: FeedCandidate[], input: DashboardInput): FeedC
   });
   return cands.map((c) => {
     if (!c.writer.own) return joinSub(c);
-    if (draftOfTurn.size === 0 || !JOINABLE_NOTE_KINDS.has(c.kind) || c.needsJoe || c.order < 0) return c;
+    // A report that still lists a move of Joe's joins too: the usual one is "send the draft", and it stands beside the draft
+    // under the Note tab, never as a second card (Joe, 2026-12-27).
+    if (draftOfTurn.size === 0 || !JOINABLE_NOTE_KINDS.has(c.kind) || c.order < 0) return c;
     const m = input.messages[c.order];
     if (!m || m.kind !== "message" || m.failed || typeof m.sentTurn !== "number") return c;
     // A reminder or a tiny yes/no is also an own `other` row whose `order` is a list index, not a transcript row: only
@@ -576,7 +578,8 @@ function joinSameTurnNotes(cands: FeedCandidate[], input: DashboardInput): FeedC
     if (c.at !== rowMs(m) || c.reminder || c.tiny) return c;
     const id = draftOfTurn.get(slot(c.order, m.sentTurn));
     if (!id) return c;
-    return { ...c, joinsDraft: id, cleared: clearedOf.get(id) ?? c.cleared };
+    // A note that waits on Joe keeps its own clearing: a copied draft must not take a move he still owes to History.
+    return { ...c, joinsDraft: id, cleared: c.needsJoe ? c.cleared : clearedOf.get(id) ?? c.cleared };
   });
 }
 

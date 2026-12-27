@@ -160,8 +160,10 @@ function cardOf(
   reason: string | null,
   gone: TopicGone | null,
 ): TopicCard {
-  // The head is the newest member that asks for Joe, so a plain note never buries a stuck blocker.
-  const head = members.length > 0 ? members.find((m) => asksJoe(m)) ?? members[0]! : rows[0]!;
+  // The head is the newest member that asks for Joe, so a plain note never buries a stuck blocker. A note joined to a draft
+  // never leads while its draft stands, even one that asks for Joe: the draft's card draws it under the Note tab.
+  const asking = members.filter((m) => asksJoe(m));
+  const head = members.length > 0 ? asking.find((m) => !m.joinsDraft) ?? asking[0] ?? members[0]! : rows[0]!;
   const needsJoe = members.some((m) => asksJoe(m));
   const at = head.at;
   const keys = [key, ...aliasKeys(key, rows)];
