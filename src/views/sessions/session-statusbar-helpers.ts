@@ -237,10 +237,9 @@ export function hasChip(rows: ChipType[][], type: ChipType | string): boolean {
  *  v2 migration silently dropped "account" from everyone's saved rows, and
  *  this doesn't rely on it being re-added to show back up. Leaves rows
  *  untouched if the chip is already placed somewhere, or there's only one
- *  account (the chip itself still renders "" in that case, same as before).
- *  A pinned account (ChipRenderCtx.pinAccount) is forced in at any count. */
-export function withForcedAccountChip(rows: ChipType[][], accountCount: number, pinned = false): ChipType[][] {
-  if ((accountCount < 2 && !pinned) || hasChip(rows, "account")) return rows;
+ *  account (the chip itself still renders "" in that case, same as before). */
+export function withForcedAccountChip(rows: ChipType[][], accountCount: number): ChipType[][] {
+  if (accountCount < 2 || hasChip(rows, "account")) return rows;
   const [first, ...rest] = rows;
   return [["account", ...(first ?? [])], ...rest];
 }

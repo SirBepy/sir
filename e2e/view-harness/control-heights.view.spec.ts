@@ -299,7 +299,7 @@ for (const [label, size] of [["desktop", { width: 1200, height: 900 }], ["phone"
       expect(summarise(bad)).toEqual([]);
     });
 
-    // The project page opened from a chat: the dashboard cards beside the project settings rail, whose
+    // The project page opened from a chat header: the dashboard cards beside the project settings rail, whose
     // fields and toggles are the screen's controls.
     test("project dashboard: page header, cards and the settings rail", async ({ page }) => {
       page.setDefaultTimeout(15_000);
@@ -314,9 +314,7 @@ for (const [label, size] of [["desktop", { width: 1200, height: 900 }], ["phone"
         },
       });
       await openChat(page, "s-q");
-      // The desktop draws no chat header to click (no bars across the top): its way in is Ctrl+Shift+D.
-      if (label === "desktop") await page.keyboard.press("Control+Shift+D");
-      else await page.locator("#session-pane .session-header .meta-proj").click();
+      await page.locator("#session-pane .session-header .meta-proj").click();
       await page.locator(".pd-root.is-page").waitFor();
       await page.waitForTimeout(1000);
       const { bad } = await offenders(page);

@@ -662,12 +662,6 @@ export class SessionStatusbar {
     return providerLimitStatus(this.providerMap.usage[id], this.providerMap.tokens[id]).text;
   }
 
-  /** A group's main chat always names the account it bills. The phone's header says it
-   *  (session-header.ts paintAccount); the desktop draws no header, so its chips do. */
-  private pinsAccount(): boolean {
-    return !!this.groupSpec && activeProfile() === "desktop";
-  }
-
   /** Assemble the read-only snapshot + callback params statusbar-chips.ts's
    *  pure renderChip needs, once per render() rather than per chip. */
   private chipRenderCtx(): ChipRenderCtx {
@@ -683,7 +677,6 @@ export class SessionStatusbar {
       hasAccountClick: !!this.onAccountClick && !this.mirrored,
       hostAccounts: this.hostAccounts,
       accountNote: this.providerNote(),
-      pinAccount: this.pinsAccount(),
       gitInfo: this.gitInfo,
       gitInfoLoaded: this.gitInfoLoaded,
       groupGit: this.groupGit,
@@ -742,7 +735,7 @@ export class SessionStatusbar {
     const scrollLefts = Array.from(this.container.querySelectorAll<HTMLElement>(".sb-row"), (r) => r.scrollLeft);
     const ctx = this.chipRenderCtx();
     const rows = withForcedModelEffortChip(
-      withForcedAccountChip(this.rows, (this.hostAccounts ?? listCachedAccounts()).length, this.pinsAccount()),
+      withForcedAccountChip(this.rows, (this.hostAccounts ?? listCachedAccounts()).length),
       activeProfile(),
     );
     const rowsHtml = rows.map((row) => {

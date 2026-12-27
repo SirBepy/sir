@@ -136,38 +136,32 @@
    colour stay inherited by them. The title gives way last: the project name
    (shrink 3) ellipsizes first, then the title. */
 @media (min-width: 769px) {
-  /* The desktop has no bars across the top (Joe, 2026-12-27): of the header only the back arrow
-     shows, floating in the gutter left of the dashboard's centred grid (chat-dashboard.css
-     .cdash-body pads by the same 1100px rule), plus the Messages view's sub count beside it. The
-     name and the chat's menu are in the command palette's "This chat" group. Jarvis has neither,
-     so nothing floats over Jarvis. The node stays in the DOM: code mode, the sub chrome sync and
-     the phone's header merge all read it. */
-  .view-sessions .session-pane > .session-header {
+  /* No chat heads hold a first column any more, so the header starts where the dashboard's
+     centred grid does (chat-dashboard.css .cdash-body pads by the same rule), and the arrow or
+     the title is the first thing on that line. */
+  .view-sessions .session-pane > .session-header { padding-left: max(20px, calc((100% - 1100px) / 2)); }
+  /* Jarvis is the home and has no bar across the top (Joe, 2026-12-27); its chips sit under the
+     message box (session-statusbar.css). A project's and a sub's chat keep both bars. The node stays:
+     code mode, the sub chrome sync and the phone's header merge read it. The detached Jarvis window's
+     one menu button (session-header.ts addKebabButton) floats in the chat column's top right corner:
+     an absolute box measures the pane's padding box, so the split's inset (--pw-dock-r) is added. */
+  .view-sessions .session-pane > .session-header.is-jarvis {
     position: absolute;
     top: 12px;
-    /* The arrow (36px) ends 8px before the grid. An absolute box measures the pane's padding box,
-       so the split strip and panel's inset (--pw-dock-r, split.ts) comes off to get the chat column. */
-    left: max(8px, calc((100% - var(--pw-dock-r, 0px) - 1100px) / 2 - 44px));
+    right: calc(var(--pw-dock-r, 0px) + 8px);
     z-index: 6;
     padding: 0;
     border-bottom: 0;
     background: none;
-    gap: 6px;
   }
-  .view-sessions .session-pane > .session-header > :not(.session-header-lead, .session-header-trail, .jarvis-kebab-btn) { display: none; }
-  /* The detached Jarvis window's one menu button (session-header.ts addKebabButton) floats in the
-     chat column's top right corner instead. */
-  .view-sessions .session-pane > .session-header:has(> .jarvis-kebab-btn) {
-    left: auto;
-    right: calc(var(--pw-dock-r, 0px) + 8px);
-  }
-  /* A chat column under 1204px (the dashboard) or 1004px (the transcript, 900px wide) leaves a gutter
-     narrower than the arrow, so the page starts below it instead. A padding percentage reads the
-     column's width, so each clamp is the usual top padding when wide and 58px when narrow. */
-  .view-sessions .session-pane:has(> .session-header > :is(.session-header-lead:not(:empty), .jarvis-kebab-btn)) .cdash-body {
+  .view-sessions .session-pane > .session-header.is-jarvis > :not(.jarvis-kebab-btn) { display: none; }
+  /* A chat column under 1204px (the dashboard) or 1004px (the transcript, 900px wide) leaves no gutter
+     for that button, so the page starts below it instead. A padding percentage reads the column's
+     width, so each clamp is the usual top padding when wide and 58px when narrow. */
+  .view-sessions .session-pane:has(> .session-header.is-jarvis > .jarvis-kebab-btn) .cdash-body {
     padding-top: clamp(14px, calc((1204px - 100%) * 999), 58px);
   }
-  .view-sessions .session-pane:has(> .session-header > :is(.session-header-lead:not(:empty), .jarvis-kebab-btn)) > .session-messages {
+  .view-sessions .session-pane:has(> .session-header.is-jarvis > .jarvis-kebab-btn) > .session-messages {
     padding-top: clamp(18px, calc((1004px - 100%) * 999), 58px);
   }
   .session-header-lead { display: inline-flex; align-items: center; flex: none; }

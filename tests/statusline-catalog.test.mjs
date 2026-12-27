@@ -76,7 +76,4 @@ describe("withForcedAccountChip", () => {
   it("handles an empty rows layout", () => {
     expect(withForcedAccountChip([], 2)).toEqual([["account"]]);
   });
-  it("forces a pinned account in with only one account (a group's main chat on the desktop)", () => {
-    expect(withForcedAccountChip([["git"]], 1, true)).toEqual([["account", "git"]]);
-  });
 });

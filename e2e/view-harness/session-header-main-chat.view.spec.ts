@@ -31,10 +31,8 @@ const INVOKE = {
   load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
 };
 
-// The desktop draws none of the header but its back arrow (no bars across the top, Joe 2026-12-27), so what the
-// header shows is pinned at phone width, where it is drawn.
-async function open(page: Page, id: string, width = 1280): Promise<void> {
-  await page.setViewportSize({ width, height: 800 });
+async function open(page: Page, id: string): Promise<void> {
+  await page.setViewportSize({ width: 1280, height: 800 });
   await mountView(page, { view: "sessions", invoke: INVOKE });
   await openChat(page, id);
   await page.locator("#session-pane .session-composer").waitFor();
@@ -45,9 +43,7 @@ const header = (page: Page) => page.locator("#session-pane .session-header");
 
 test.describe("view-harness / header of a project's main chat", () => {
   test("shows only the project: its face and name, no character, no chat-name line", async ({ page }) => {
-    await open(page, "main", 600);
-    // A main chat draws swipe pages at phone width; pin the plain pane, whose header this is.
-    await page.locator("#session-pane").evaluate((el) => el.closest(".session-pane")?.setAttribute("data-chat-view", "messages"));
+    await open(page, "main");
     await expect(header(page)).toHaveClass(/is-project-main/);
     await expect(header(page).locator(".meta-proj")).toHaveText("rodge");
     await expect(header(page).locator(".session-header-project-face .proj-face")).toBeVisible();
@@ -92,7 +88,7 @@ test.describe("view-harness / header of a project's main chat", () => {
   });
 
   test("a plain chat shows its chat type icon and chat name", async ({ page }) => {
-    await open(page, "plain", 600);
+    await open(page, "plain");
     await expect(header(page)).not.toHaveClass(/is-project-main/);
     await expect(header(page).locator(".session-header-avatar .chat-kind-glyph")).toBeVisible();
     await expect(header(page).locator("img.char-avatar")).toHaveCount(0);

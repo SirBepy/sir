@@ -417,4 +417,4 @@ test.describe("phone", () => {
   });
 });
 // Reviewed 2026-12-27 (Jarvis home R6: a Usage card above Projects on desktop Jarvis, the phone's header dial row moved into Jarvis's header, one shared usage source): skipped without JH_SHOTS and not rerun, so the committed agreed PNGs stay; a rerun would now find the built Usage card already leading the right column beside the one it draws.
-// Reviewed 2026-12-27 for round R4 (the desktop has no bars across the top: the header shows only its back arrow, floating left of the grid, the chips sit under the message box, a group main chat's chips name its account, Ctrl+Shift+D opens the project page in place): passes unchanged.
+// Reviewed 2026-12-27 for round R4 (on the desktop Jarvis has no bars across the top: its header shows only the detached window's menu button and its chips sit under the message box; a project's and a sub's chat keep both bars; Ctrl+Shift+D opens the project page in place): passes unchanged.
