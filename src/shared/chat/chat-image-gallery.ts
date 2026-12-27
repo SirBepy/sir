@@ -245,7 +245,8 @@ export function openChatImageGallery(collection: ChatImageCollection, startIndex
   render();
 
   const snapshot = getChatRendererSnapshot(from);
-  if (snapshot?.sessionId && sessionEvents.hasMore(snapshot.sessionId)) {
+  const held = snapshot?.olderHeld ?? [];
+  if (snapshot?.sessionId && (held.length > 0 || sessionEvents.hasMore(snapshot.sessionId))) {
     const baseMessages = snapshot.messages;
     const baseMessageEls = snapshot.messageEls;
     // event-store's hasMore already drives the fill's own loop; the gallery has
@@ -263,6 +264,6 @@ export function openChatImageGallery(collection: ChatImageCollection, startIndex
       lastEntryIndex += entryShift;
       rebuildRail();
       updateChrome();
-    });
+    }, held);
   }
 }

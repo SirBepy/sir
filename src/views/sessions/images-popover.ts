@@ -6,14 +6,17 @@
 import { escapeHtml } from "../../shared/escape-html";
 import { collectChatImages, type ChatImageCollection } from "../../shared/chat/chat-image-gallery-data";
 import { openChatImageGallery } from "../../shared/chat/chat-image-gallery";
+import type { ChatEvent } from "../../types/ipc.generated";
 import type { RenderedMessage } from "../../shared/chat/chat-transforms";
 import { sessionEvents } from "../../shared/chat/event-store";
-import { startBackgroundImageFill, shadowMessageEls } from "../../shared/chat/chat-image-history-fill";
+import { startBackgroundImageFill, shadowMessageEls, heldSourceEvent } from "../../shared/chat/chat-image-history-fill";
 import { PopoverShell } from "./statusbar-popover-shell";
 
 export class ImagesPopover {
   collection: ChatImageCollection | null = null;
   private hasMoreOlder = false;
+  /** Cached events the transcript left undrawn, the fill's first page. */
+  private held: readonly ChatEvent[] = [];
   private sessionId: string | null = null;
   private cwd: string | undefined;
   private shell = new PopoverShell();
@@ -30,8 +33,9 @@ export class ImagesPopover {
   // Recomputes `collection` from the live snapshot merged with whatever the
   // background fill (see open()) has accumulated, so neither source clobbers
   // the other. Called on every render and after each fill page.
-  refresh(messages: RenderedMessage[], messageEls: HTMLElement[], hasMore: boolean, sessionId: string | null, cwd: string | undefined): void {
-    this.hasMoreOlder = hasMore;
+  refresh(messages: RenderedMessage[], messageEls: HTMLElement[], hasMore: boolean, sessionId: string | null, cwd: string | undefined, held: readonly ChatEvent[] = []): void {
+    this.held = held;
+    this.hasMoreOlder = hasMore || held.length > 0;
     this.sessionId = sessionId;
     this.cwd = cwd;
     this.baseMessages = messages;
@@ -40,9 +44,15 @@ export class ImagesPopover {
   }
 
   private mergedCollection(): ChatImageCollection {
-    if (this.extraMessages.length === 0) return collectChatImages(this.baseMessages, this.baseMessageEls);
-    const extraEls = this.extraMessages.map((m) => shadowMessageEls.get(m) ?? document.createElement("div"));
-    return collectChatImages([...this.extraMessages, ...this.baseMessages], [...extraEls, ...this.baseMessageEls]);
+    // A held event the transcript has since drawn is in the base rows already.
+    const stillHeld = new Set(this.held);
+    const extras = this.extraMessages.filter((m) => {
+      const ev = heldSourceEvent.get(m);
+      return ev === undefined || stillHeld.has(ev);
+    });
+    if (extras.length === 0) return collectChatImages(this.baseMessages, this.baseMessageEls);
+    const extraEls = extras.map((m) => shadowMessageEls.get(m) ?? document.createElement("div"));
+    return collectChatImages([...extras, ...this.baseMessages], [...extraEls, ...this.baseMessageEls]);
   }
 
   renderChip(animClass: (key: string) => string): string {
@@ -90,14 +100,14 @@ export class ImagesPopover {
    *  for the lifetime of this open popover. No-op if already running or there
    *  is nothing older to fetch. */
   private startFillIfNeeded(): void {
-    if (this.fillCancel || !this.sessionId || !sessionEvents.hasMore(this.sessionId)) return;
+    if (this.fillCancel || !this.sessionId || (this.held.length === 0 && !sessionEvents.hasMore(this.sessionId))) return;
     const sid = this.sessionId;
     this.fillCancel = startBackgroundImageFill(sid, this.cwd, (extraMessages, hasMore) => {
       this.extraMessages = extraMessages;
       this.hasMoreOlder = hasMore;
       this.collection = this.mergedCollection();
       if (this.isOpen && this.lastAnchor) this.open(this.lastAnchor);
-    });
+    }, this.held);
   }
 
   private buildHtml(): string {

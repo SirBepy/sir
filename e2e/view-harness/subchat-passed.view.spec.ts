@@ -151,3 +151,4 @@ for (const vp of [{ name: "desktop", width: 900 }, { name: "phone", width: 390 }
 }
 // Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.
 // Reviewed 2026-12-23 (an available_commands notification is no transcript row; Google slash rows in the popup): what this spec asserts is unchanged, run after it and passing.
+// Reviewed 2026-12-27: still holds with a chat open drawing only its newest 200 cached events (chat-open-window.ts).

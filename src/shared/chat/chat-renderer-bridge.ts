@@ -3,6 +3,7 @@
 // Module-singleton provider.
 // Wired once per session by active-session-mount.ts's wireRenderer.
 
+import type { ChatEvent } from "../../types/ipc.generated";
 import type { RenderedMessage } from "./chat-transforms";
 
 export interface ChatRendererSnapshot {
@@ -12,6 +13,9 @@ export interface ChatRendererSnapshot {
   sessionId: string | null;
   /** The paginator's cwd hint - same value ChatPaginator.fetchOlder passes to loadOlder. */
   cwd: string | undefined;
+  /** Cached events above the drawn rows (ChatRenderer.olderHeld), oldest first:
+   *  read before any older page, the way the paginator draws them. */
+  olderHeld?: readonly ChatEvent[];
 }
 
 let provider: (() => ChatRendererSnapshot) | null = null;

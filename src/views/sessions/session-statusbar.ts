@@ -724,7 +724,7 @@ export class SessionStatusbar {
     const snapshot = getChatRendererSnapshot();
     if (!snapshot) return;
     const hasMore = snapshot.sessionId ? sessionEvents.hasMore(snapshot.sessionId) : false;
-    this.imagesPopover.refresh(snapshot.messages, snapshot.messageEls, hasMore, snapshot.sessionId, snapshot.cwd);
+    this.imagesPopover.refresh(snapshot.messages, snapshot.messageEls, hasMore, snapshot.sessionId, snapshot.cwd, snapshot.olderHeld);
   }
 
   private render(): void {

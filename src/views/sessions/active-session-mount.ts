@@ -73,6 +73,7 @@ export function wireRenderer(
     messageEls: renderer.messageEls,
     sessionId: renderer.sessionId,
     cwd: renderer.paginator.cwdHint,
+    olderHeld: renderer.olderHeld,
   }));
   renderer.onLiveEvent = () => {
     if (state.renderer === renderer) noteThinkingEvent();

@@ -28,6 +28,7 @@ import { onTranscriptTail } from "./chat-resync";
 import { flushRenderNow } from "./flush-scheduler";
 import { handleChatEvent, type HandleEventOpts } from "./chat-event-handler";
 import { bulkLoadEvents, type BulkLoadOpts } from "./chat-event-bulk-load";
+import { splitNewestPage } from "./chat-open-window";
 import { ElidedImageLoader } from "./elided-image-loader";
 import { getCta } from "./cta-registry";
 import { onFailedSendsChange, paintFailedSends, withFailedSends } from "./failed-sends";
@@ -105,6 +106,14 @@ export class ChatRenderer {
   // next user message has opened a new turn, and must settle THIS turn's footer.
   overtakenTurn: { chipKey: number; usage: TurnUsageTotals | null } | null = null;
   liveBuffer: ChatEvent[] | null = null;
+  /** Cached events above the drawn window (chat-open-window.ts), oldest first.
+   *  The paginator draws these on scroll-up before it reads an older page. */
+  olderHeld: ChatEvent[] = [];
+  /** A load of this session has drawn its window: a reload (resync, failed-send
+   *  recovery, a late sub card) keeps every row drawn since, scrolled-in ones too. */
+  private windowDrawn = false;
+  /** The oldest cached event on screen, where such a reload starts drawing. */
+  private firstDrawn: ChatEvent | null = null;
   // True while the retained pane cache holds this renderer off-screen (see
   // pauseLiveRender). Distinct from `liveBuffer !== null`, which a bulk load
   // also sets - the flag is what tells bulkLoadEvents to re-park on finish.
@@ -423,7 +432,15 @@ export class ChatRenderer {
       clampUserMessages: () => clampUserMessages(this.messages, this.messageEls),
       // Rows from an older page were never seen at full size: no shrink animation.
       sweepCards: () => sweepOldCards(this.messages, this.messageEls, false),
-      mergeSubCards: (events) => mergeSubCards(events, this.subCardPool, this.subCardsPlaced, this.sessionId !== null && sessionEvents.hasMore(this.sessionId)),
+      mergeSubCards: (events) => mergeSubCards(events, this.subCardPool, this.subCardsPlaced, this.hasOlderAbove()),
+      takeHeldOlder: () => {
+        if (this.olderHeld.length === 0) return null;
+        const { older, newest } = splitNewestPage(this.olderHeld);
+        this.olderHeld = older;
+        return newest;
+      },
+      hasHeldOlder: () => this.olderHeld.length > 0,
+      drewOlder: (events) => { this.firstDrawn = events[0] ?? this.firstDrawn; },
       foldClosedRange: (start, end, usage, tsSpanMs) => foldClosedRange(this, start, end, usage, tsSpanMs),
       // Prepend: every tracked index moves down the transcript by n.
       onShift: (n) => this.remapIndices((i) => i + n),
@@ -438,6 +455,9 @@ export class ChatRenderer {
     this.streamingIndex = null;
     this._liveParked = false;
     this.liveBuffer = null;
+    this.olderHeld = [];
+    this.windowDrawn = false;
+    this.firstDrawn = null;
     this.meta = { model: null, inputTokens: 0, hasThinking: false, totalCostUsd: 0, hasUsage: false };
     this._cumulative = { input: 0, output: 0, cacheCreate: 0, cacheRead: 0, turns: 0, costUsd: 0 };
     this.channelMessages = undefined;
@@ -622,11 +642,24 @@ export class ChatRenderer {
     // Cleared right before the merge, so a card that arrived live while the page
     // was loading is placed by this load rather than lost with the rows it wiped.
     this.subCardsPlaced.clear();
-    const merged = mergeSubCards(withFailedSends(sid, events), this.subCardPool, this.subCardsPlaced, sessionEvents.hasMore(sid));
+    // `events` is every event the store kept for this chat, which on a reopen
+    // can be thousands: only the newest page is drawn now.
+    const all = withFailedSends(sid, events);
+    // A reload draws from the oldest event on screen, so every row stays. Found by
+    // identity, not count: the image fill reads older pages into the store that
+    // were never drawn, and they join the held ones. That event gone from the
+    // store means the store was rebuilt, and nothing drawn yet means there is no
+    // row to keep: both are windowed like a first open.
+    const from = this.windowDrawn && this.firstDrawn ? all.indexOf(this.firstDrawn) : -1;
+    const { older, newest } = from >= 0 ? { older: all.slice(0, from), newest: all.slice(from) } : splitNewestPage(all);
+    this.olderHeld = older;
+    this.firstDrawn = newest[0] ?? null;
+    const merged = mergeSubCards(newest, this.subCardPool, this.subCardsPlaced, this.hasOlderAbove());
     await bulkLoadEvents(this, merged, opts);
     // A newer load superseded this one while it yielded: it owns the DOM and
     // the paginator, and installing here would hook the observer twice.
     if (this.sessionId !== sid || this._loadSeq !== seq) return;
+    this.windowDrawn = true;
     this.paginator.install();
     // Applied only now, after the visible load is done, and in place: a rebuild
     // here would race a load still hydrating, or wipe the pages the user has
@@ -649,6 +682,11 @@ export class ChatRenderer {
         if (fresh.length > 0) { this.addSubCards(fresh); void this.loadFromStore(cwd, opts); }
       });
     }
+  }
+
+  /** Something sits above the drawn rows: held cached events or an unread page. */
+  private hasOlderAbove(): boolean {
+    return this.olderHeld.length > 0 || (this.sessionId !== null && sessionEvents.hasMore(this.sessionId));
   }
 
   /** Adds cards to the pool, once each, kept in time order. */

@@ -35,6 +35,12 @@ export interface PaginatorCallbacks {
   /** Splices a main chat's sub cards into an older page by timestamp. Absent
    *  for a paginator that has none. */
   mergeSubCards?(events: ChatEvent[]): ChatEvent[];
+  /** The newest page of cached events the open left undrawn, removed from the
+   *  held set; null when none is held. Drawn before any older page is read. */
+  takeHeldOlder?(): ChatEvent[] | null;
+  hasHeldOlder?(): boolean;
+  /** The cached events of a page about to be prepended, oldest first. */
+  drewOlder?(events: ChatEvent[]): void;
   /** Called after a prepend with the number of rows inserted at the front. */
   onShift(n: number): void;
   /**
@@ -125,10 +131,14 @@ export class ChatPaginator {
 
   constructor(private container: HTMLElement, private cb: PaginatorCallbacks) {}
 
+  private moreAbove(sid: string): boolean {
+    return !!this.cb.hasHeldOlder?.() || sessionEvents.hasMore(sid);
+  }
+
   install(): void {
     this.remove();
     const sid = this.cb.getSessionId();
-    if (!sid || !sessionEvents.hasMore(sid)) return;
+    if (!sid || !this.moreAbove(sid)) return;
     const sentinel = document.createElement("div");
     sentinel.className = "chat-top-sentinel";
     sentinel.innerHTML = '<div class="chat-top-spinner" hidden></div>';
@@ -188,7 +198,7 @@ export class ChatPaginator {
   async fetchOlder(): Promise<void> {
     const sid = this.cb.getSessionId();
     if (!sid) return;
-    if (!sessionEvents.hasMore(sid)) {
+    if (!this.moreAbove(sid)) {
       this.remove();
       return;
     }
@@ -198,15 +208,16 @@ export class ChatPaginator {
     const oldScrollTop = scroller ? scroller.scrollTop : 0;
     const oldScrollHeight = scroller ? scroller.scrollHeight : 0;
 
-    const older = await sessionEvents.loadOlder(sid, this.cwdHint);
+    const older = this.cb.takeHeldOlder?.() ?? await sessionEvents.loadOlder(sid, this.cwdHint);
     if (this.cb.getSessionId() !== sid) return;
 
     if (!older || older.length === 0) {
       if (spinner) spinner.hidden = true;
-      if (!sessionEvents.hasMore(sid)) this.remove();
+      if (!this.moreAbove(sid)) this.remove();
       return;
     }
 
+    this.cb.drewOlder?.(older);
     this.prependEvents(this.cb.mergeSubCards ? this.cb.mergeSubCards(older) : older);
     if (this.cb.getSessionId() !== sid) return;
 
@@ -219,7 +230,7 @@ export class ChatPaginator {
     if (scroller && scroller.scrollTop >= STILL_AT_TOP_PX) this.chainedPages = 0;
     else this.chainedPages++;
 
-    if (sessionEvents.hasMore(sid)) {
+    if (this.moreAbove(sid)) {
       this.install();
     } else {
       this.remove();

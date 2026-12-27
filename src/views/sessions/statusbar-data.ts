@@ -22,7 +22,7 @@ export { countsCache, ctxStatusCache, type SessionCounts } from "./session-statu
 export function deliveredPrompts(sid: string): number | null {
   const snap = getChatRendererSnapshot();
   if (!snap || snap.sessionId !== sid) return null;
-  if (sessionEvents.hasMore(sid)) return null;
+  if (sessionEvents.hasMore(sid) || (snap.olderHeld?.length ?? 0) > 0) return null;
   return snap.messages.reduce((n, m) => n + (m.kind === "user" ? 1 : 0), 0);
 }
 

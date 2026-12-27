@@ -62,3 +62,4 @@ test("a failed first history load is retried when the chat is reopened", async (
 
   await expect(page.locator("#session-pane .chat-top-sentinel")).toHaveCount(1);
 });
+// Reviewed 2026-12-27: still holds with a chat open drawing only its newest 200 cached events (chat-open-window.ts).

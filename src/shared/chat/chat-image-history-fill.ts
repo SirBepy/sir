@@ -3,6 +3,7 @@
 // avoids compounding ai_todo 185's DOM-growth risk). Attachment chips still
 // need a document-attached host to hydrate; removed right after each page.
 
+import type { ChatEvent } from "../../types/ipc.generated";
 import type { RenderedMessage } from "./chat-transforms";
 import { eventToRenderedMessage, originSessionIdOf, renderMessage } from "./chat-transforms";
 import { sessionEvents } from "./event-store";
@@ -18,20 +19,29 @@ function buildShadowUserEl(m: RenderedMessage): HTMLElement {
   return (wrap.firstElementChild as HTMLElement | null) ?? wrap;
 }
 
+// The held event a shadow message was built from: once the transcript draws that
+// event on scroll-up, a caller merging with the live rows drops the shadow copy.
+export const heldSourceEvent = new WeakMap<RenderedMessage, ChatEvent>();
+
 // Pages older history into `onPage` until exhausted/cancelled; each call
-// carries the full accumulated extra messages so far (oldest-first).
+// carries the full accumulated extra messages so far (oldest-first). `held`
+// (cached events the transcript left undrawn, oldest first) is the first page.
 export function startBackgroundImageFill(
   sessionId: string,
   cwd: string | undefined,
   onPage: (extraMessages: RenderedMessage[], hasMore: boolean) => void,
+  held: readonly ChatEvent[] = [],
 ): () => void {
   let cancelled = false;
   const accumulator: RenderedMessage[] = [];
+  let heldPage: readonly ChatEvent[] | null = held.length > 0 ? held : null;
 
   void (async () => {
     try {
-      while (!cancelled && sessionEvents.hasMore(sessionId)) {
-        const page = await sessionEvents.loadOlder(sessionId, cwd);
+      while (!cancelled && (heldPage !== null || sessionEvents.hasMore(sessionId))) {
+        const fromHeld = heldPage !== null;
+        const page = heldPage ?? await sessionEvents.loadOlder(sessionId, cwd);
+        heldPage = null;
         if (cancelled || page === null) break;
 
         const pageMessages: RenderedMessage[] = [];
@@ -45,6 +55,7 @@ export function startBackgroundImageFill(
           const m = eventToRenderedMessage(ev);
           if (!m) continue;
           m.originSessionId = originSessionIdOf(ev);
+          if (fromHeld) heldSourceEvent.set(m, ev);
           pageMessages.push(m);
           if (m.kind !== "user") continue;
           const el = buildShadowUserEl(m);

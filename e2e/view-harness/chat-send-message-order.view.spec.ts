@@ -84,3 +84,4 @@ test("an older page's opener and progress bubbles render above the already-loade
   expect(at("PROGRESS ONE")).toBeLessThan(at("PROGRESS TWO"));
   expect(at("PROGRESS TWO")).toBeLessThan(at("SUMMARY"));
 });
+// Reviewed 2026-12-27: still holds with a chat open drawing only its newest 200 cached events (chat-open-window.ts).

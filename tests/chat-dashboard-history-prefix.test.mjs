@@ -188,19 +188,35 @@ describe("dashboard over a forever chat with only the newest page loaded", { tim
   });
 
   it("derives the same Feed and Plan as with every event loaded", async () => {
-    const full = await openChat(events, { paged: false });
-    const want = durableZones(full.r.messages, full.r.dashPlans);
+    // Every event drawn: History's replay, which draws all it is handed.
+    const all = new ChatRenderer(document.createElement("div"));
+    await drive(all.loadHistory(structuredClone(events)));
+    const want = durableZones(all.messages, all.dashPlans);
     // Sanity: the whole chat has old answers, every earlier job, and the one
     // question Joe never answered.
     expect(want.feed.live.filter((r) => r.kind === "answer")).toHaveLength(14);
     expect(want.plan.earlier.length).toBe(39);
     expect(want.plan.questions.map((q) => q.title)).toEqual(["Which way for part 1?"]);
 
+    // The whole transcript cached (a reopen of a chat that kept every event):
+    // the open draws only its newest page, and the dashboard reads the cached
+    // rest from the store, with no digest.
+    const full = await openChat(events, { paged: false });
+    expect(full.r.messages.length).toBeLessThan(all.messages.length / 4);
+    const { HistoryPrefixSource } = await import("../src/views/sessions/chat-dashboard/history-prefix-source.ts");
+    const fullSource = new HistoryPrefixSource(full.r, () => {});
+    fullSource.rows();
+    await settled(() => {
+      const rows = fullSource.rows();
+      expect(durableZones(rows.messages, rows.plans)).toEqual(want);
+    });
+    expect(full.calls.digests).toHaveLength(0);
+    fullSource.dispose();
+
     const paged = await openChat(events, { paged: true });
-    expect(paged.r.messages.length).toBeLessThan(full.r.messages.length / 4);
+    expect(paged.r.messages.length).toBeLessThan(all.messages.length / 4);
     // The loaded page alone loses the old answers, jobs and question.
     expect(durableZones(paged.r.messages, paged.r.dashPlans)).not.toEqual(want);
-    const { HistoryPrefixSource } = await import("../src/views/sessions/chat-dashboard/history-prefix-source.ts");
     const source = new HistoryPrefixSource(paged.r, () => {});
     source.rows();
     await settled(() => expect(paged.calls.digests).toHaveLength(1));

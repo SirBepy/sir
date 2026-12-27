@@ -51,3 +51,4 @@ test.describe("view-harness / chat image gallery nav chevron over full-bleed ima
     await expect(counter).toHaveText("1 of 2");
   });
 });
+// Reviewed 2026-12-27: still holds with a chat open drawing only its newest 200 cached events (chat-open-window.ts).

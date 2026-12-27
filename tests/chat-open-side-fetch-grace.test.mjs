@@ -13,6 +13,7 @@ const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 vi.mock("../src/shared/ipc.ts", () => ({ invoke: invokeMock }));
 
 const { ChatRenderer } = await import("../src/shared/chat/chat-renderer.ts");
+const { OPEN_WINDOW_EVENTS } = await import("../src/shared/chat/chat-open-window.ts");
 
 const PAGE = {
   events: [userEvent("question", 0), finalEvent("answer", 1)],
@@ -132,7 +133,9 @@ describe("a late side-fetch answer is applied in place", () => {
     await vi.waitFor(() => expect(answered).toBe(true), { timeout: 10_000, interval: 10 });
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(r.messages).toHaveLength(events.length);
+    // One transcript: the newest page drawn once, the rest held for scroll-up.
+    expect(r.messages.length).toBeLessThanOrEqual(OPEN_WINDOW_EVENTS);
+    expect(r.messages.length + r.olderHeld.length).toBe(events.length);
     expect(install).toHaveBeenCalledTimes(1);
     expect(invokeMock.mock.calls.filter(([c]) => c === "load_history_page")).toHaveLength(1);
   }, 60_000);

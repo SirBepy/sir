@@ -68,6 +68,12 @@ function tagOrigin(events: ChatEvent[], from: string, sessionId: string): ChatEv
   return events;
 }
 
+/** Where the unread history above the loaded pages starts, or null when the
+ *  store has read it all. */
+function unreadCursor(sessionId: string): Cursor | null {
+  return sessionEvents.hasMore(sessionId) ? sessionEvents.pageCursor(sessionId) : null;
+}
+
 function cursorKey(sessionId: string, c: Cursor | null): string {
   return c ? `${sessionId}|${c.pageSessionId}|${c.oldestSeq}|${c.pageHasMore}|${c.chainNextId}` : `${sessionId}|none`;
 }
@@ -126,11 +132,13 @@ export class HistoryPrefixSource {
     const sid = this.renderer.sessionId;
     // A replay in progress holds half the page; its last flush syncs again.
     if (!sid || this.renderer.hydrating) return;
-    const cursor = sessionEvents.hasMore(sid) ? sessionEvents.pageCursor(sid) : null;
+    const cursor = unreadCursor(sid);
     // Late Skip marks and stored sub cards no loaded row placed both land in
-    // the prefix, so either changing means a rebuild.
+    // the prefix, so either changing means a rebuild. So do the cached events
+    // the open left undrawn (chat-open-window.ts): they shrink on scroll-up.
     const unplaced = this.renderer.subCardPool.filter((c) => !this.renderer.subCardsPlaced.has(c.id)).length;
-    const key = `${cursorKey(sid, cursor)}|${this.renderer.paginator.skipMarks.length}|${unplaced}`;
+    const held = this.renderer.olderHeld.length;
+    const key = `${cursorKey(sid, cursor)}|${this.renderer.paginator.skipMarks.length}|${unplaced}|${held}`;
     if (key === this.key) return;
     // Another chat gets its own tries at a failing digest read.
     if (sid !== this.retriesFor) {
@@ -145,7 +153,7 @@ export class HistoryPrefixSource {
       this.drop();
       this.changed();
     }
-    if (cursor) void this.build(sid, cursor, gen);
+    if (cursor || held > 0) void this.build(sid, cursor, gen);
   }
 
   private async digest(sessionId: string, beforeSeq: number | null): Promise<DigestReply> {
@@ -166,7 +174,7 @@ export class HistoryPrefixSource {
     return gen === this.gen;
   }
 
-  private retryLater(sid: string, cursor: Cursor, gen: number, attempt: number): void {
+  private retryLater(sid: string, cursor: Cursor | null, gen: number, attempt: number): void {
     if (attempt > MAX_RETRIES) return;
     setTimeout(() => {
       if (gen !== this.gen) return;
@@ -183,14 +191,17 @@ export class HistoryPrefixSource {
     }, RETRY_MS * attempt);
   }
 
-  private async build(sid: string, cursor: Cursor, gen: number): Promise<void> {
+  private async build(sid: string, cursor: Cursor | null, gen: number): Promise<void> {
     const parts: ChatEvent[][] = [];
+    // Taken before any await: a scroll-up that draws some of them changes the
+    // key, and the build that starts then reads them again.
+    const held = [...this.renderer.olderHeld];
     // A predecessor failed: what was read is shown, and a later try may get the rest.
     let partial = false;
     let reads = 0;
     try {
-      let next: string | null = cursor.chainNextId;
-      if (cursor.pageHasMore && cursor.oldestSeq !== null) {
+      let next: string | null = cursor?.chainNextId ?? null;
+      if (cursor?.pageHasMore && cursor.oldestSeq !== null) {
         const d = await this.digest(cursor.pageSessionId, cursor.oldestSeq);
         reads++;
         parts.unshift(tagOrigin(d.events, cursor.pageSessionId, sid));
@@ -220,13 +231,16 @@ export class HistoryPrefixSource {
       return;
     }
     // The page grew upward while the digest loaded: the next sync builds again.
-    if (gen !== this.gen || cursorKey(sid, sessionEvents.pageCursor(sid)) !== cursorKey(sid, cursor)) return;
+    // So did a scroll-up that drew some of the held events.
+    if (gen !== this.gen || cursorKey(sid, unreadCursor(sid)) !== cursorKey(sid, cursor)) return;
+    if (this.renderer.olderHeld.length !== held.length) return;
     // A retry that got no further up the chain leaves the prefix on screen alone.
     if (partial && this.built && reads <= this.built.reads) {
       this.retryLater(sid, cursor, gen, ++this.partialRetries);
       return;
     }
-    const above = mergeSubCards(parts.flat(), this.renderer.subCardPool, new Set(this.renderer.subCardsPlaced), false);
+    // The held events sit between the digest and the drawn rows.
+    const above = mergeSubCards([...parts.flat(), ...held], this.renderer.subCardPool, new Set(this.renderer.subCardsPlaced), false);
     const planIds = new Set<string>();
     for (const ev of above) if (ev.type === "tool_use" && ev.tool_name === MCP_WRITE_PLAN_TOOL) planIds.add(ev.id);
     // The renderer's own class, not an import: chat-renderer pulls in the whole
@@ -237,7 +251,8 @@ export class HistoryPrefixSource {
     // Live events that arrive while the loaded page replays wait their turn.
     const waiting: ChatEvent[] = [];
     let live = false;
-    const loaded = sessionEvents.events(sid);
+    const heldSet = new Set(held);
+    const loaded = sessionEvents.events(sid).filter((ev) => !heldSet.has(ev));
     const stopLive = sessionEvents.subscribe(sid, (ev) => {
       if (!live) {
         waiting.push(ev);

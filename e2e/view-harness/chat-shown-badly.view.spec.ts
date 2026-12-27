@@ -72,3 +72,4 @@ for (const vp of [{ name: "desktop", width: 900 }, { name: "phone", width: 390 }
 // pc-1909: overtaken-reply usage routing checked, contract holds.
 // Reviewed 2026-12-24 (a question can carry a copy block and an option a sound play chip, pc-2027 and pc-2010): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-25 (never-blank loading states: Feed skeleton while loading, boot splash): 510/510 passed against the change.
+// Reviewed 2026-12-27: still holds with a chat open drawing only its newest 200 cached events (chat-open-window.ts).

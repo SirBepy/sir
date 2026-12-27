@@ -30,10 +30,23 @@ export interface BulkLoadOpts {
  *  setTimeout(0) at the back of the task queue can. Measured in the rig on a
  *  201-event page with back-to-back 200ms competing tasks: 1.6s with
  *  setTimeout(0), 0.9s with scheduler.yield (2026-10-29). WKWebView (macOS)
- *  has no scheduler API, hence the fallback. */
-function yieldToMain(): Promise<void> {
+ *  has no scheduler API, hence the fallback.
+ *
+ *  Resuming ahead of everything is also why a long load froze the window: in
+ *  Chromium a loop of scheduler.yield() calls ran 0 timers and drew 0 frames
+ *  in 3s (probe, 2026-12-27), so the heartbeat's setInterval ping and its rAF
+ *  tick both stopped and the 25s paint watchdog reloaded the Chats window. So
+ *  at least every MACROTASK_GAP_MS the yield goes to the back of the task
+ *  queue instead, which lets timers run and a frame paint (23 timers and 27
+ *  frames in the same 3s). */
+const MACROTASK_GAP_MS = 100;
+let lastMacrotaskYield = 0;
+/** Exported for tests/chat-open-window.test.mjs. */
+export function yieldToMain(): Promise<void> {
   const sched = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
-  if (typeof sched?.yield === "function") return sched.yield();
+  const now = performance.now();
+  if (typeof sched?.yield === "function" && now - lastMacrotaskYield < MACROTASK_GAP_MS) return sched.yield();
+  lastMacrotaskYield = now;
   return new Promise<void>((resolve) => setTimeout(resolve, 0));
 }
 

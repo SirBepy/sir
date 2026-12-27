@@ -70,3 +70,4 @@ test.describe("view-harness / phone back button closes an overlay before the vie
     expect(await page.evaluate(() => window.__backNavCalls)).toEqual([]);
   });
 });
+// Reviewed 2026-12-27: still holds with a chat open drawing only its newest 200 cached events (chat-open-window.ts).
