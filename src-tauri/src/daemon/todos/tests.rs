@@ -658,6 +658,24 @@ fn a_moved_aside_claim_that_cannot_be_put_back_is_kept_beside_the_new_one() {
     assert!(kept[0].contains("session: peer"), "{kept:?}");
 }
 
+/// A tombstone no reader sees is swept once the process that made it is gone; one whose maker
+/// still runs may be mid-removal and stays.
+#[test]
+fn a_tombstone_is_swept_once_its_maker_is_gone() {
+    let (_d, s) = store();
+    write_todo(&s, "pc-0007-thing.md", "# Thing\n");
+    std::fs::create_dir_all(s.claims_dir()).unwrap();
+    let tomb = s.claims_dir().join("pc-0003-other.claim.dead-4242-7");
+    std::fs::write(&tomb, PEER_TEXT).unwrap();
+    let only_4242 = |p: u32, _: Option<i64>| p == 4242;
+    claim(&s, &["pc-0007".into()], &owner("a"), "pc", &racing_env(&only_4242));
+    assert!(tomb.exists(), "its maker still runs");
+    release(&s, &["pc-0007".into()], &owner("a"), "pc", &env_with(&dead));
+    claim(&s, &["pc-0007".into()], &owner("a"), "pc", &env_with(&dead));
+    assert!(!tomb.exists(), "its maker is gone");
+    assert!(s.claims_dir().join("pc-0007.claim").exists(), "the claim itself is untouched");
+}
+
 #[test]
 fn completing_never_deletes_a_claim_written_after_the_read() {
     let (_d, s) = store();

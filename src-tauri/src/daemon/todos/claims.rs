@@ -84,6 +84,7 @@ fn key_of_file(path: &Path) -> Option<TodoKey> {
 /// Claims every id in `ids`, each on its own: one bad or already-held id never
 /// stops the rest. `device` is this machine's label, for a bare number.
 pub fn claim(store: &FileStore, ids: &[String], owner: &Owner, device: &str, env: &Env) -> Vec<ClaimResult> {
+    sweep_tombstones(store, env);
     ids.iter().map(|raw| claim_one(store, raw.trim(), owner, device, env)).collect()
 }
 
@@ -237,13 +238,30 @@ fn remove_if(path: &Path, env: &Env, still_it: impl Fn(&Held) -> bool) -> bool {
             if e.kind() != std::io::ErrorKind::AlreadyExists && !path.exists() && std::fs::rename(&tomb, path).is_ok() {
                 return false;
             }
-            // Another claim took the name meanwhile: the moved one stays on disk for its owner.
+            // Another claim took the name meanwhile: the moved one stays on disk until this
+            // process is gone (`sweep_tombstones`).
             log::warn!("todo claim {name}: a live claim was moved aside and could not be put back, so it is kept as {}: {e}", file_label(&tomb));
             return false;
         }
     }
     let _ = std::fs::remove_file(&tomb);
     was_it
+}
+
+/// Deletes the tombstones `remove_if` left behind (`<name>.dead-<pid>-<seq>`, a claim that could
+/// not be put back) once the process that made one is gone. No claim reader sees a tombstone, so
+/// one left on disk only piles up; while its maker runs it may still be mid-`remove_if`, where
+/// deleting it would lose a claim that was about to be put back.
+fn sweep_tombstones(store: &FileStore, env: &Env) {
+    let Ok(rd) = std::fs::read_dir(store.claims_dir()) else { return };
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Some((_, tag)) = name.rsplit_once(".dead-") else { continue };
+        let Some(pid) = tag.split('-').next().and_then(|p| p.parse::<u32>().ok()) else { continue };
+        if !(env.alive)(pid, None) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 fn file_label(p: &Path) -> String {
