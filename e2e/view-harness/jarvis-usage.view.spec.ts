@@ -164,6 +164,9 @@ test.describe("phone", () => {
       invoke: USAGE,
       // A route added later runs first: the reads wait, then go on to the harness's own answers.
       beforeOpen: async (p) => {
+        // A cold start: the first load's reads can land before the reload and leave last-known dials in the cache,
+        // which the reloaded page would paint at once instead of placeholders.
+        await p.addInitScript(() => localStorage.removeItem("cc_usage_dials_v1"));
         await p.route("**/api/rpc", async (route) => {
           const method = (route.request().postDataJSON() as { method?: string } | null)?.method;
           if (method === "list_accounts" || method === "get_usage_map") await new Promise((r) => setTimeout(r, 5000));
