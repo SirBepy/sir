@@ -25,6 +25,16 @@ import { paneEmptyStateHtml, ownedScheduledNewChatIds } from "./sessions-helpers
 import { PENDING_SESSION_ID_PREFIX } from "../../shared/chat/pending-session-id";
 import type { ScheduledItem } from "../../types/ipc.generated";
 
+/** Shows the chat pane for a draft on the phone. A draft is never Jarvis, so the phone's
+ *  bottom bar (which stands only over Jarvis, phone-nav.ts) must slide away here too:
+ *  `data-jarvis-open` is otherwise set only by selectSession. */
+function revealDraftPane(): HTMLElement | null {
+  const root = document.querySelector<HTMLElement>(".view-sessions");
+  root?.setAttribute("data-mobile-pane", "chat");
+  root?.removeAttribute("data-jarvis-open");
+  return root;
+}
+
 /**
  * Generate a placeholder session id used to subscribe `chat:<id>` BEFORE
  * the real session_id is known. The Rust side validates this matches
@@ -156,8 +166,7 @@ export async function resumeDraft(pane: HTMLElement): Promise<void> {
   // Same ordering as launchNewSession: reveal the pane before mounting it, so
   // the pane is never mounted under the mobile-list display:none.
   // renderPendingPane() skips its composer focus at phone width.
-  const root = document.querySelector<HTMLElement>(".view-sessions");
-  root?.setAttribute("data-mobile-pane", "chat");
+  const root = revealDraftPane();
   await renderPendingPane(
     pane,
     pending.placeholderId,
@@ -276,8 +285,7 @@ export async function launchNewSession(
   // attribute controls. renderPendingPane() skips its composer focus at
   // phone width (pending-pane.ts). Desktop ignores this attribute - it only
   // drives the ≤768px media query - so hoisting it here changes nothing there.
-  const root = document.querySelector<HTMLElement>(".view-sessions");
-  root?.setAttribute("data-mobile-pane", "chat");
+  const root = revealDraftPane();
 
   await renderPendingPane(pane, placeholderId, project, config, draftText);
 
