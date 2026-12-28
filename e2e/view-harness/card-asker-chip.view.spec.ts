@@ -91,7 +91,8 @@ test.describe("view-harness / who a card says it comes from", () => {
     await fireEvent(page, "question-requested", [subPrompt("sub-a")]);
     const chip = header(page).locator(".prompt-from--sub");
     await expect(chip).toHaveCount(1);
-    await expect(chip).toHaveText("Review session code");
+    // The name, not the chip: the face's monogram letters are chip text too.
+    await expect(chip.locator(".prompt-from__name")).toHaveText("Review session code");
     // The chip leads with its chat's project icon, never the chat type icon (Joe, 2026-12-28).
     await expect(chip.locator(".proj-face")).toHaveCount(1);
     await expect(chip.locator("i.chat-kind-glyph")).toHaveCount(0);
@@ -127,7 +128,7 @@ test.describe("view-harness / who a card says it comes from", () => {
     await fireEvent(page, "question-requested", [ownPrompt("main")]);
     const chip = header(page).locator(".prompt-from--main");
     await expect(chip).toHaveCount(1);
-    await expect(chip).toHaveText("Main chat");
+    await expect(chip.locator(".prompt-from__name")).toHaveText("Main chat");
     await expect(chip.locator(".proj-face")).toHaveCount(1);
     await expect(chip.locator("i.chat-kind-glyph, svg")).toHaveCount(0);
     await expect(header(page).locator(".prompt-from--sub")).toHaveCount(0);
@@ -155,7 +156,7 @@ test.describe("view-harness / who a card says it comes from", () => {
     await fireEvent(page, "permission-requested", [
       { id: "perm-main", tool_name: "Bash", input: { command: "ls" }, session_id: "main" },
     ]);
-    await expect(header(page).locator(".prompt-from--main")).toHaveText("Main chat");
+    await expect(header(page).locator(".prompt-from--main .prompt-from__name")).toHaveText("Main chat");
     await page.locator('[data-act="deny"]').click();
 
     await fireEvent(page, "permission-requested", [
@@ -180,7 +181,7 @@ test.describe("view-harness / who a card says it comes from", () => {
       mod.dismissSecretCard("secret-sub");
       mod.showSecretCard({ id: "secret-main", session_id: "main", label: "x", file: "C:\\repo\\.env", key: "API_KEY" });
     });
-    await expect(header(page).locator(".prompt-from--main")).toHaveText("Main chat");
+    await expect(header(page).locator(".prompt-from--main .prompt-from__name")).toHaveText("Main chat");
   });
 
   test("a card the daemon raises about a sub names that sub, and says nothing when it is about no sub", async ({ page }) => {
@@ -216,7 +217,7 @@ test.describe("view-harness / who a card says it comes from", () => {
     ];
     await mount(page, jarvis, ["jarvis"]);
     await openChat(page, "jarvis");
-    await fireEvent(page, "question-requested", [{ id: "prompt-j", session_id: "j-sub", display_session_id: "jarvis", seq: ++seq, sub_name: jarvis[1].name, questions }]);
+    await fireEvent(page, "question-requested", [{ id: "prompt-j", session_id: "j-sub", display_session_id: "jarvis", seq: ++seq, sub_name: "claude_conductor-mic-mode-placement-variants", questions }]);
     const chip = header(page).locator(".prompt-from--sub");
     await expect(chip.locator(".prompt-from__name")).toHaveText("mic-mode-placement-variants");
     await expect(chip.locator(".proj-face")).toHaveAttribute("data-proj-face", repo);

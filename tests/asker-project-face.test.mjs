@@ -49,6 +49,11 @@ describe("a question card's chips lead with the project icon, not the chat type 
     expect(chips.map((c) => c.querySelector(".prompt-asker__name")?.textContent)).toEqual(["Mic mode placement variants", "Fix header"]);
   });
 
+  it("keeps the name of a chat in no project, whose icon names no repo", () => {
+    state.sessions = [row("np", "Conductor no project notes", "C:\\Users\\joe\\conductor-no-project")];
+    expect(box(fromChipHtml({ id: "np", name: "Conductor no project notes" })).querySelector(".prompt-from__name")?.textContent).toBe("Conductor no project notes");
+  });
+
   it("keeps a name that does not start with the repo, or is only the repo", () => {
     const el = box(askersStripHtml([
       { askerId: "main-a", label: "Alpha", count: 1, isMain: true, active: true },

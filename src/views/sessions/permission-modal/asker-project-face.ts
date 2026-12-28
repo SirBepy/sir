@@ -6,6 +6,7 @@ import { afterPaint } from "../../../shared/after-paint";
 import { escapeHtml } from "../../../shared/escape-html";
 import { hydrateProjectTechIcons } from "../../../shared/projects";
 import type { Instance } from "../../../types/ipc.generated";
+import { isNoProjectPath } from "../../../shared/no-project";
 import { cwdToProjectName } from "../sessions-helpers";
 import { repoOfFolder, withoutRepoPrefix } from "../sidebar-row-visuals";
 import { state } from "../state";
@@ -26,7 +27,8 @@ export function projectOfChat(sessions: readonly Instance[], chatId: string | nu
 /** A chat's name as its question card chips show it: without a leading repo name, which its project icon already says. */
 export function askerLabel(chatId: string | null | undefined, name: string): string {
   const p = projectOfChat(state.sessions, chatId);
-  return p ? withoutRepoPrefix(name, p.cwd.split(/[\\/]/).filter(Boolean).pop() ?? "") : name;
+  // A chat in no project has no repo name on its icon to stand in for.
+  return p && !isNoProjectPath(p.cwd) ? withoutRepoPrefix(name, p.cwd.split(/[\\/]/).filter(Boolean).pop() ?? "") : name;
 }
 
 let hydrating = false;
