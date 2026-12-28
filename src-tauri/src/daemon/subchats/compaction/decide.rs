@@ -23,6 +23,9 @@ pub enum Skip {
     NotIdle,
     /// A Google (Harness) chat has no `/compact` and no save-step turn of ours to run.
     HarnessAccount,
+    /// Jarvis still has a sub that has not finished: a compaction mid-job would summarise away
+    /// what Jarvis knows about it.
+    SubsUnfinished,
 }
 
 impl Skip {
@@ -39,6 +42,7 @@ impl Skip {
                 | Skip::LineBackWaiting
                 | Skip::ScheduleDueSoon
                 | Skip::Busy
+                | Skip::SubsUnfinished
                 | Skip::AlreadyCompacting
                 // A rate-limit window or an API-credit cap ends with no line from the chat.
                 | Skip::Unavailable
@@ -67,6 +71,7 @@ impl Skip {
             Skip::NotIdle => "the chat has not been idle for 30 minutes",
             // Shown after "Not compacted: ", so no colon of its own; Codex chats are harness chats too.
             Skip::HarnessAccount => "a Google or Codex chat is never compacted, since its agent keeps its own context",
+            Skip::SubsUnfinished => "a sub of this chat has not finished yet",
         }
     }
 }
@@ -98,6 +103,9 @@ pub struct Facts {
     /// The save step is due before this compaction ([`save_step`]): not asked
     /// lately, and the chat is neither Jarvis nor on an API-credit account.
     pub save_step: bool,
+    /// Jarvis only: some sub of it, on this machine or another, has not finished. Always false
+    /// for a project's main chat, which compacts while its subs run.
+    pub subs_unfinished: bool,
 }
 
 /// Whether to compact now. `auto` is the turn-end trigger, which also needs
@@ -135,6 +143,9 @@ pub fn decide_idle(f: &Facts) -> Result<(), Skip> {
         return Err(Skip::HarnessAccount);
     }
     f.threshold.filter(|t| t.on).ok_or(Skip::Off)?;
+    if f.subs_unfinished {
+        return Err(Skip::SubsUnfinished);
+    }
     // On usage credits the prompt cache lives 5 minutes (docs/chat-heads-design.md),
     // so at 30 minutes idle a compaction is a cold, full-price read of the chat.
     if f.api_credit {
@@ -308,6 +319,7 @@ pub async fn facts(state: &Arc<DaemonState>, session_id: &str) -> Facts {
         harness,
         idle_for,
         save_step: save_due && !api_credit && !harness && !is_jarvis(state, session_id),
+        subs_unfinished: is_jarvis(state, session_id) && super::super::family::live_subs(state, session_id).iter().any(|m| !m.finished),
     }
 }
 

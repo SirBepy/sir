@@ -74,9 +74,10 @@
     #[test]
     fn the_idle_trigger_needs_30_quiet_minutes_150k_and_a_subscription_account() {
         assert_eq!(decide_idle(&quiet()), Ok(()), "300K is not required: the idle floor is 150K");
-        let blockers: [(fn(&mut Facts), Skip); 8] = [
+        let blockers: [(fn(&mut Facts), Skip); 9] = [
             (|f| f.main_chat = false, Skip::NotMainChat),
             (|f| f.threshold = Some(Threshold { on: false, tokens: 300_000 }), Skip::Off),
+            (|f| f.subs_unfinished = true, Skip::SubsUnfinished),
             (|f| f.api_credit = true, Skip::ApiCreditAccount),
             (|f| f.occupancy = None, Skip::NoUsageYet),
             (|f| f.occupancy = Some(IDLE_FLOOR_TOKENS - 1), Skip::BelowThreshold),
@@ -293,6 +294,26 @@
 
         st.draft_store.add_held("cp-facts", vec![crate::types::chat::ContentBlock::Text { text: "later".into() }]);
         assert!(facts(&st, "cp-facts").await.held_messages);
+    }
+
+    /// Jarvis is the one main chat over every project, so its subs are all running work: it is
+    /// compacted only once none is unfinished. A finished sub does not hold it; a project's main
+    /// chat is not held by its subs at all.
+    #[tokio::test]
+    async fn jarvis_is_held_back_by_an_unfinished_sub_and_a_project_main_chat_is_not() {
+        let _data = super::super::TempDataDir::new();
+        let st = state();
+        main_chat(&st, "cp-jarvis");
+        main_chat(&st, "cp-project");
+        st.settings.set_jarvis_session_id("cp-jarvis");
+        for (id, parent) in [("cp-jsub", "cp-jarvis"), ("cp-psub", "cp-project")] {
+            st.registry.upsert_interactive(id, std::path::Path::new("."), "proj-1", "2026-11-12T00:00:00Z");
+            st.registry.set_subchat_of(id, Some(parent.into()));
+        }
+        assert!(facts(&st, "cp-jarvis").await.subs_unfinished, "a running sub of Jarvis holds its compaction");
+        assert!(!facts(&st, "cp-project").await.subs_unfinished, "a project's main chat compacts while its subs run");
+        st.registry.set_subchat_finished("cp-jsub", true);
+        assert!(!facts(&st, "cp-jarvis").await.subs_unfinished, "a finished sub does not");
     }
 
     #[tokio::test]
