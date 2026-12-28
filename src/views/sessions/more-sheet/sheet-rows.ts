@@ -45,15 +45,19 @@ function actionRow(id: string, item: ItemDesc, label = item.label): SheetRow {
 const usable = (item: ItemDesc | null | undefined): item is ItemDesc => !!item?.run && !item.disabledReason;
 
 export function mainRows(ctx: ChatMenuCtx, openMore: () => void): SheetRow[] {
-  const rows: SheetRow[] = [];
-  const hide = buildChatItems(ctx).find((i) => /hide chat$/i.test(i.label));
-  if (usable(hide)) rows.push(actionRow("hide", hide));
-  const dashboard = buildOpenProjectItems(ctx).find((i) => i.label === "Dashboard");
-  if (usable(dashboard)) rows.push({ ...actionRow("dashboard", dashboard, "Project dashboard"), chevron: true });
-  // The phone's one way into Settings (Joe 2026-12-28: out of the bottom bar, into ⋮).
-  rows.push({ id: "settings", icon: "gear", label: "Settings", chevron: true, run: () => showView("settings") });
+  // The phone's one way into Settings, so it leads every sheet (Joe 2026-12-28: out of the
+  // bottom bar, into ⋮, "very accessible and obvious").
+  const rows: SheetRow[] = [{ id: "settings", icon: "gear", label: "Settings", chevron: true, run: () => showView("settings") }];
+  // Jarvis is the phone's home, not a project chat: it has no list to hide from, its folder
+  // (jarvis-home) is no project to open a dashboard of, and closing it would close the home.
+  if (!ctx.isJarvis) {
+    const hide = buildChatItems(ctx).find((i) => /hide chat$/i.test(i.label));
+    if (usable(hide)) rows.push(actionRow("hide", hide));
+    const dashboard = buildOpenProjectItems(ctx).find((i) => i.label === "Dashboard");
+    if (usable(dashboard)) rows.push({ ...actionRow("dashboard", dashboard, "Project dashboard"), chevron: true });
+  }
   rows.push({ id: "more", icon: "dots-three-outline", label: "More", chevron: true, stays: true, run: openMore });
-  const close = closeItemDesc(ctx, "chat menu");
+  const close = ctx.isJarvis ? null : closeItemDesc(ctx, "chat menu");
   if (usable(close)) rows.push(actionRow("close", close));
   return rows;
 }

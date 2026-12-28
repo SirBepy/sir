@@ -58,7 +58,7 @@ interface Tile {
   run: () => void;
 }
 
-function sheetTiles(): Tile[] {
+function sheetTiles(ctx: ChatMenuCtx): Tile[] {
   const dial = state.fabDial;
   const dash = currentChatDashboard();
   const panel = (key: PanelKey): Tile => ({
@@ -73,7 +73,8 @@ function sheetTiles(): Tile[] {
   }
   // Only a main chat keeps a history of its own: its finished features.
   if (dash) tiles.push({ id: "history", icon: "clock-counter-clockwise", label: "History", run: () => dash.openHistory() });
-  if (dial) tiles.push(panel(userTodosSwitch.shown ? "todos" : "backlog"));
+  // Jarvis's folder is jarvis-home, so a backlog there would be no project's.
+  if (dial && !ctx.isJarvis) tiles.push(panel(userTodosSwitch.shown ? "todos" : "backlog"));
   return tiles;
 }
 
@@ -165,7 +166,8 @@ function build(): OpenSheet {
   }
   paintRows();
 
-  const tiles = sheetTiles();
+  const ctx = sheetCtx();
+  const tiles = ctx ? sheetTiles(ctx) : [];
   const tileRow = shell.panel.querySelector<HTMLElement>(".msheet-tiles")!;
   tileRow.innerHTML = tiles.map((t) =>
     `<button type="button" class="msheet-tile${t.lit ? " is-on" : ""}" data-tile="${t.id}"` +

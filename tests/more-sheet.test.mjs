@@ -58,12 +58,19 @@ describe("what the sheet carries", () => {
     }
   });
 
-  it("carries Settings, which shuts the sheet and opens the Settings screen", () => {
+  it("leads with Settings, which shuts the sheet and opens the Settings screen", () => {
     toggleMoreSheet();
-    expect(rowLabels("main")).toContain("Settings");
+    expect(rowLabels("main")[0]).toBe("Settings");
     document.querySelector('[data-row="settings"]').click();
     expect(showView).toHaveBeenCalledWith("settings");
     expect(sheet()).toBeNull();
+  });
+
+  it("gives Jarvis, the phone's home, no project rows and no project todos", () => {
+    state.sessions = [{ session_id: "s-1", pid: 42, cwd: "C:/data/jarvis-home", kind: "interactive", name: "Jarvis", jarvis: true }];
+    toggleMoreSheet();
+    expect(rowLabels("main")).toEqual(["Settings", "More"]);
+    expect([...document.querySelectorAll(".msheet-tile")].map((t) => t.dataset.tile)).toEqual(["preview"]);
   });
 
   it("shuts and opens a panel from its tile", () => {

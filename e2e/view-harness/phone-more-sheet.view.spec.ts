@@ -209,6 +209,33 @@ test.describe("view-harness / the phone's chat sheet", () => {
     await page.locator('.view-settings .back-to-settings[data-back-to="sessions"]').tap();
     await expect(page.locator(".view-sessions")).toBeVisible();
   });
+
+  test("the sheet fits the chat: a main chat, its sub and Jarvis each carry their own rows and tiles", async ({ page }) => {
+    const at = { cwd: "C:/Projects/conductor", project_id: "p-cc", account_id: "acc-1" };
+    const kinds = [
+      sessionInstance({ session_id: "main", name: "Conductor", pid: 201, ...at }),
+      sessionInstance({ session_id: "sub-1", name: "Footer sub", pid: 202, subchat_of: "main", ...at }),
+      sessionInstance({ session_id: "jarvis", name: "Jarvis", pid: 900, cwd: "C:/data/jarvis-home", project_id: "p-jv", jarvis: true }),
+    ];
+    const withKinds = { ...invoke(), list_instances: kinds, get_active_sessions: kinds, list_subchats_on: ["main"] };
+    const want = {
+      // A main chat bound to its project says Put away; the harness binds none, so either word.
+      main: { rows: ["Settings", "Hide chat", "Project dashboard", "More", /^(Put away|Close session)$/], tiles: ["preview", "history", "backlog"] },
+      "sub-1": { rows: ["Settings", "Hide chat", "Project dashboard", "More", "Close session"], tiles: ["preview", "backlog"] },
+      jarvis: { rows: ["Settings", "More"], tiles: ["preview", "history"] },
+    } as const;
+    for (const [id, { rows, tiles }] of Object.entries(want)) {
+      const p = await page.context().newPage();
+      await mountViewPhone(p, { view: "sessions", invoke: withKinds });
+      await openChat(p, id);
+      await p.locator("#session-pane .session-composer").waitFor();
+      await openSheet(p);
+      await expect(p.locator('[data-rows="main"] .msheet-row-label')).toHaveText([...rows]);
+      await expect.poll(() => p.locator(".msheet-tile").evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.tile))).toEqual([...tiles]);
+      await capture(p, `phone-sheet-kind-${id}`);
+      await p.close();
+    }
+  });
 });
 
 // Rechecked after the phone bar Chats button closed a stack with no fold (pc-1949).
