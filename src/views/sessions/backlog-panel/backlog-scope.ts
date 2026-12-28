@@ -3,6 +3,7 @@
 
 import { invoke } from "../../../shared/ipc";
 import type { AiBacklog, ProjectConfig } from "../../../types/ipc.generated";
+import { state } from "../state";
 import { listCachedRepoGroups } from "../../../shared/repo-groups";
 import { groupScopeFor, mergeBacklogs, type GroupRepo, type GroupScope } from "./backlog-group";
 
@@ -13,12 +14,13 @@ export function normalizeBacklog(b: AiBacklog | null | undefined): AiBacklog {
   return b && Array.isArray(b.todos) ? { groups: Array.isArray(b.groups) ? b.groups : [], todos: b.todos } : { groups: [], todos: [] };
 }
 
-/** The group scope of a chat, or null when it is not a group's main chat or the lookup fails. */
+/** The group scope of a chat, or null when it is not a top-level chat of a group's home repo or the lookup fails. */
 export async function lookupGroupScope(sessionId: string | null): Promise<GroupScope | null> {
   try {
     const { api } = await import("../../../shared/api");
     const projects = ((await api.listProjects()) ?? []) as unknown as ProjectConfig[];
-    return groupScopeFor(sessionId, listCachedRepoGroups(), projects);
+    const inst = state.sessions.find((s) => s.session_id === sessionId);
+    return groupScopeFor(sessionId, listCachedRepoGroups(), projects, { projectId: inst?.project_id, isSub: !!inst?.subchat_of });
   } catch (err) {
     console.warn("[backlog-panel] group lookup failed", err);
     return null;

@@ -42,21 +42,32 @@ export const repoOfTodo = (t: AiTodoEntry): { id: string; name: string; cwd: str
   return r.repoId && r.repoCwd ? { id: r.repoId, name: r.repoName ?? r.repoId, cwd: r.repoCwd } : null;
 };
 
-/** The group scope a chat reads the Backlog in, or null for a plain chat.
+/** What the scope lookup needs to know of the chat besides its id. */
+export interface ScopeChat {
+  projectId?: string | null;
+  /** A sub keeps its own folder's Backlog. */
+  isSub?: boolean;
+}
+
+/** The group scope a chat reads the Backlog in, or null for any other chat.
  *
- *  Only the group's main chat reads the merged list: a plain chat in a member
- *  repo keeps that repo's own Backlog (Joe, 2026-11-30: the group shows in the
- *  group main chat only). The group main chat lives in the home repo and is that
- *  project's `main_chat_id`. */
+ *  Every top-level chat of the group's HOME repo reads the merged list: the group's
+ *  main chat (that project's `main_chat_id`) and a plain chat started there, such as
+ *  the one Jarvis opens for "the Zirtue project" (Joe, 2026-12-28, which replaces the
+ *  2026-11-30 "group main chat only" rule). A chat in another member repo, and a sub,
+ *  keeps its own folder's Backlog. */
 export function groupScopeFor(
   sessionId: string | null,
   groups: readonly RepoGroup[],
   projects: readonly ProjectConfig[],
+  chat: ScopeChat = {},
 ): GroupScope | null {
   if (!sessionId) return null;
   for (const g of groups) {
     const home = projects.find((p) => p.id === g.home_repo_id);
-    if (!home || home.main_chat_id !== sessionId) continue;
+    if (!home) continue;
+    const inHome = !chat.isSub && !!chat.projectId && chat.projectId === home.id;
+    if (home.main_chat_id !== sessionId && !inHome) continue;
     const repos = reposOfGroup(g, projects).map((p) => ({ id: p.id, name: p.name, cwd: String(p.path) }));
     // A one-repo group has nothing to merge or filter.
     return repos.length > 1 ? { groupId: g.id, repos } : null;

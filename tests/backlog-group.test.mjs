@@ -29,9 +29,16 @@ describe("groupScopeFor", () => {
     expect(s.repos[0].cwd).toBe("C:\\zng-app");
   });
 
-  it("is null for any other chat: a plain chat in a member repo keeps its own backlog", () => {
+  it("is null for a chat with no known project, a chat in another member repo, and a sub of the home repo", () => {
     expect(groupScopeFor("plain-chat", [group()], projects)).toBeNull();
     expect(groupScopeFor(null, [group()], projects)).toBeNull();
+    expect(groupScopeFor("c-b", [group()], projects, { projectId: "b" })).toBeNull();
+    expect(groupScopeFor("sub-1", [group()], projects, { projectId: "a", isSub: true })).toBeNull();
+  });
+
+  it("is the group's for a plain chat started in the home repo (Joe, 2026-12-28: the Jarvis-opened Zirtue chat)", () => {
+    const s = groupScopeFor("plain-chat", [group()], projects, { projectId: "a" });
+    expect(s.repos.map((r) => r.name)).toEqual(["zng-app", "zng-admin", "zng-biller"]);
   });
 
   it("is null for a main chat of a repo outside every group, and for a one-repo group", () => {
