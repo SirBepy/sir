@@ -105,7 +105,7 @@ function gitHeader(ref: ProjectRef): string {
 export function todosHtml(ref: ProjectRef, todos: readonly AiTodoEntry[] | null | "failed"): string {
   const n = typeof ref.todos === "object" && ref.todos ? ref.todos : { open: Array.isArray(todos) ? todos.length : 0, claimed: 0 };
   const group = ref.project.group;
-  const head = `<div class="cp-header"><i class="ph ph-list-checks"></i>${group ? `${esc(group.name)} todos` : "Todos"}<em>${n.open} open${n.claimed ? `, ${n.claimed} being worked on` : ""}</em></div>`;
+  const head = `<div class="cp-header"><i class="ph ph-list-checks"></i>${group ? esc(group.name) : "Todos"}<em>${n.open} open${n.claimed ? `, ${n.claimed} being worked on` : ""}</em></div>`;
   if (todos === null) return head + `<div class="cp-empty"><i class="ph ph-spinner-gap cp-spin"></i> Loading todos&hellip;</div>`;
   if (todos === "failed") return head + `<p class="jpc-pop-none">Could not read the todos.</p>`;
   if (todos.length === 0) return head + `<p class="jpc-pop-none">No open todos.</p>`;

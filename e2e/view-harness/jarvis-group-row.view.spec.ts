@@ -1,0 +1,48 @@
+// asserts: src/shared/chat/dashboard/jarvis-group.ts, src/views/sessions/chat-dashboard/jarvis-source.ts, src/views/sessions/chat-dashboard/projects-card-pops.ts, src/views/sessions/chat-dashboard/jarvis-card.css
+import { test, expect, type Page } from "@playwright/test";
+import { openJarvis } from "./visual-review-scenes";
+
+// A project group's home row stands for the whole group (Joe, 2026-12-28: the Zirtue row showed only zng-app's todos):
+// its todo chip adds up every member repo, and its todo panel lists every member's todos, each tagged with its repo.
+
+const CC = "C:/Projects/conductor";
+const API = "C:/Projects/conductor-api";
+const proj = (id: string, name: string, path: string) => ({ id, name, path, avatar: null, created_at: "", last_active_at: null });
+const GROUP = { id: "g-cc", name: "Conductor group", repos: ["p-cc", "p-api"], home_repo_id: "p-cc", defaults: {}, created_at: "" };
+const todo = (id: string, title: string, mins: number) =>
+  ({ name: `${id}.md`, path: `${id}.md`, id, title, summary: null, origin: "ai", todo_type: null, worth: null, complexity: null, due: null, needs_input: false, claimed: false, group: null, plan_index: null, mtime_ms: Date.now() - mins * 60_000 });
+
+/** The mock map answers per command, but the group panel reads one backlog per repo: answer by the asked folder. */
+async function perRepoBacklog(page: Page): Promise<void> {
+  await page.evaluate(({ cc, api, ccTodos, apiTodos }) => {
+    const core = (window as unknown as { __TAURI__: { core: { invoke: (c: string, a?: { cwd?: string }) => Promise<unknown> } } }).__TAURI__.core;
+    const orig = core.invoke;
+    core.invoke = (cmd, args) => (cmd === "list_ai_backlog" && args?.cwd === api
+      ? Promise.resolve({ groups: [], todos: apiTodos })
+      : cmd === "list_ai_backlog" && args?.cwd === cc ? Promise.resolve({ groups: [], todos: ccTodos }) : orig(cmd, args));
+  }, { cc: CC, api: API, ccTodos: [todo("pc-0001", "Home repo todo", 5)], apiTodos: [todo("pc-0001", "API repo todo", 1)] });
+}
+
+test("desktop: the group's home row sums every repo's todos and its todo panel lists them tagged by repo", async ({ page }) => {
+  await openJarvis(page, "desktop", {
+    invoke: {
+      list_repo_groups: [GROUP],
+      list_projects: [proj("p-cc", "conductor", CC), proj("p-api", "conductor-api", API)],
+    },
+    beforeOpen: perRepoBacklog,
+  });
+  const row = page.locator('#session-pane .jpc-row[aria-label^="Conductor group: "]');
+  await expect(row).toHaveCount(1);
+  // 43 open todos in conductor itself; the second repo's snapshot is unanswered in the fixture, so it adds none.
+  await expect(row.locator('.jpc-chip[data-pop="todos"]')).toHaveText("43");
+  await row.hover({ position: { x: 200, y: 10 } });
+  await row.locator('.jpc-chip[data-pop="todos"]').click();
+  const pop = page.locator(".jpc-pop");
+  await expect(pop.locator(".cp-header")).toContainText("Conductor group");
+  const repos = await pop.locator(".jpc-todo-repo").allTextContents();
+  expect(repos.sort()).toEqual(["conductor", "conductor-api"]);
+  // The home repo's todo opens by its plain id; the other repo's by its repo-qualified key (same id in both repos).
+  await expect(pop.locator('[data-jpc="todo"]', { hasText: "Home repo todo" })).toHaveAttribute("data-id", "pc-0001");
+  await expect(pop.locator('[data-jpc="todo"]', { hasText: "API repo todo" })).toHaveAttribute("data-id", "p-api::pc-0001");
+  await page.screenshot({ path: ".for_bepy/screenshots/12188-134429399426353526/group-todos-popup.png" });
+});
