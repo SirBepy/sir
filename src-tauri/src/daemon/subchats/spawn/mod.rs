@@ -3,6 +3,8 @@
 //! limit. `spawn_chat`'s own module runs the spawn; this is only the decision.
 
 mod cap;
+#[cfg(test)]
+mod jarvis_tests;
 mod route;
 
 use super::brief::{feature_arg, first_message, gate_brief, provider_arg, validate, SubchatArgs};
@@ -374,7 +376,9 @@ fn plan_at(
         name: super::wake::safe_name(&super::decisions::sub_name(state, old_id)),
         id: old_id.chars().take(8).collect(),
     });
-    let reservation = reserve(state, caller_id)?;
+    // Jarvis counts per repo (see `cap::reserve`): the repo the sub is placed in.
+    let scope = target.as_ref().filter(|_| caller.jarvis).map(|t| project_key(t));
+    let reservation = reserve(state, caller_id, scope.as_deref())?;
     // `None` is a gate without a prompt, which `gate_brief` already refused.
     let first_message = first_message(&brief).unwrap_or_default();
     Ok(Some(SubPlan {

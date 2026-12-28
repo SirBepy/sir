@@ -5,6 +5,7 @@
 use super::super::brief::SubchatBrief;
 use super::super::remote::records::{self, RemoteState, RemoteSub};
 use super::label;
+use crate::settings::identity::project_key;
 use crate::daemon::state::DaemonState;
 use crate::sessions::registry::Registry;
 use crate::types::Instance;
@@ -119,14 +120,17 @@ pub fn mark_as_sub(state: &DaemonState, sid: &str, plan: &mut SubPlan) {
 /// the rows of the registry it was taken against, and a daemon has exactly one,
 /// so in production this is the parent alone. It also keeps two registries in
 /// one process (parallel tests) from counting each other's reservations.
-static PENDING: Mutex<Option<HashMap<(usize, String), usize>>> = Mutex::new(None);
+static PENDING: Mutex<Option<HashMap<PendingKey, usize>>> = Mutex::new(None);
+
+/// (registry address, parent, repo scope). The scope is empty for every main chat but Jarvis.
+type PendingKey = (usize, String, String);
 
 pub(super) struct Reservation {
-    key: (usize, String),
+    key: PendingKey,
 }
 
-fn pending_key(registry: &Registry, parent: &str) -> (usize, String) {
-    (registry as *const Registry as usize, parent.to_string())
+fn pending_key(registry: &Registry, parent: &str, scope: Option<&str>) -> PendingKey {
+    (registry as *const Registry as usize, parent.to_string(), scope.unwrap_or_default().to_string())
 }
 
 impl Drop for Reservation {
@@ -192,13 +196,19 @@ fn cap_error(running: &[Instance], remote: &[RemoteSub], pending: usize) -> Stri
     )
 }
 
-pub(super) fn reserve(state: &DaemonState, parent: &str) -> Result<Reservation, String> {
+/// `scope` is a repo's `project_key`: Jarvis is the one main chat for every project, so its cap is
+/// ten started subs per repo, not ten across all of them. A scoped count leaves out subs on other
+/// machines, whose records carry no folder; every other main chat passes `None` and counts them all.
+pub(super) fn reserve(state: &DaemonState, parent: &str, scope: Option<&str>) -> Result<Reservation, String> {
     let registry = &state.registry;
     let mut guard = PENDING.lock().unwrap_or_else(|e| e.into_inner());
     let map = guard.get_or_insert_with(HashMap::new);
-    let running = started_subs(state, parent);
-    let remote = remote_running(parent);
-    let key = pending_key(registry, parent);
+    let mut running = started_subs(state, parent);
+    if let Some(repo) = scope {
+        running.retain(|i| project_key(&i.cwd) == repo);
+    }
+    let remote = if scope.is_some() { Vec::new() } else { remote_running(parent) };
+    let key = pending_key(registry, parent, scope);
     let pending = map.get(&key).copied().unwrap_or(0);
     if running.len() + remote.len() + pending >= MAX_RUNNING {
         return Err(cap_error(&running, &remote, pending));
@@ -227,14 +237,14 @@ mod tests {
         records::record(remote(90, RemoteState::Held)).unwrap();
         records::record(remote(91, RemoteState::Finished)).unwrap();
         records::record(remote(92, RemoteState::Ended)).unwrap();
-        let last = reserve(&state, "cap-main").expect("nine running, so one slot is left");
-        let err = reserve(&state, "cap-main").err().expect("the reserved slot counts");
+        let last = reserve(&state, "cap-main", None).expect("nine running, so one slot is left");
+        let err = reserve(&state, "cap-main", None).err().expect("the reserved slot counts");
         assert!(err.contains("job-0") && err.contains("1 more being started"), "{err}");
         drop(last);
         records::record(remote(9, RemoteState::Running)).unwrap();
-        let err = reserve(&state, "cap-main").err().expect("ten running on the other machine");
+        let err = reserve(&state, "cap-main", None).err().expect("ten running on the other machine");
         assert!(err.contains("At most 10 subs") && err.contains("job-9"), "{err}");
-        assert!(reserve(&state, "another-main").is_ok(), "another main chat has its own cap");
+        assert!(reserve(&state, "another-main", None).is_ok(), "another main chat has its own cap");
     }
 
     #[test]
