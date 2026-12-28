@@ -91,7 +91,7 @@ pub(super) struct QuestRequestBody {
     #[serde(default)]
     clarify_reply: Option<String>,
     /// A few words naming the whole card, drawn in its header beside the project icon instead of the
-    /// asking chat's name. Already checked by `mcp/server/question_args.rs` (`normalize_title`).
+    /// asking chat's name. Checked by `question_args::title_text` on both the MCP front and this route.
     #[serde(default)]
     title: Option<String>,
 }
@@ -277,6 +277,11 @@ pub(super) async fn on_question_request(
             return (StatusCode::OK, Json(json!({ "acknowledged": false, "note": format!("{note} Nothing was shown to the user.") })))
         }
     };
+    // Checked again here too, for the same reason: the title is stored on the card.
+    let title = match body.title.as_deref().map(crate::mcp::server::question_args::title_text).transpose() {
+        Ok(t) => t.flatten(),
+        Err(note) => return (StatusCode::OK, Json(json!({ "acknowledged": false, "note": format!("{note}.") }))),
+    };
     // A final stamp is a sub ending its job, never a repeat of anyone's question.
     if let Some(sid) = body.session_id.as_deref().filter(|_| !body.final_stamp) {
         if let Some(refusal) =
@@ -304,7 +309,7 @@ pub(super) async fn on_question_request(
             Err(note) => return (StatusCode::OK, Json(json!({ "acknowledged": false, "note": note }))),
         }
     }
-    if let Some(title) = body.title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+    if let Some(title) = title {
         payload["title"] = json!(title);
     }
     if let Some(reply) = &body.reply {
@@ -961,6 +966,14 @@ mod tests {
         let payload_of = |id: &str| prompts.iter().find(|p| p["id"] == id).unwrap()["payload"].clone();
         assert_eq!(payload_of("t1")["title"], "Mic button placement");
         assert!(payload_of("t2").get("title").is_none());
+
+        // This route takes any body, so a title the MCP front would refuse is refused here too and posts nothing.
+        let mut body = tiny_body("t3", "s1");
+        body.title = Some("x".repeat(61));
+        let v = ask(&ctx, body).await;
+        assert_eq!(v["acknowledged"], false, "{v}");
+        assert!(v["note"].as_str().unwrap().contains("too long"), "{v}");
+        assert!(state.list_prompts().await.iter().all(|p| p["id"] != "t3"));
     }
 
     /// The tiny yes/no is stored like any card (durable, awaiting set) but raises no floating
