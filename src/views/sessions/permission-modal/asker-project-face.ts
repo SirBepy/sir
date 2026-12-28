@@ -8,8 +8,24 @@ import { hydrateProjectTechIcons } from "../../../shared/projects";
 import type { Instance } from "../../../types/ipc.generated";
 import { isNoProjectPath } from "../../../shared/no-project";
 import { cwdToProjectName } from "../sessions-helpers";
-import { repoOfFolder, withoutRepoPrefix } from "../sidebar-row-visuals";
 import { state } from "../state";
+
+/** The repo a chat's folder belongs to: a writing sub runs in its own worktree, `<repo>/.claude/worktrees/<name>/tree`. */
+export function repoOfFolder(folder: string): string {
+  return folder.replace(/[\\/]\.claude[\\/]worktrees[\\/].*$/i, "");
+}
+
+/** A sub's name without a leading repo name ("claude_conductor-fix-header" or "Claude conductor fix header" for the
+ *  claude_conductor repo reads "fix-header" / "Fix header"): the project icon in front of it already says the repo
+ *  (Joe, 2026-12-28). A name that is only the repo name is kept. */
+export function withoutRepoPrefix(name: string, repo: string): string {
+  const words = repo.split(/[\s_.-]+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (!words.length) return name;
+  const m = new RegExp(`^${words.join("[\\s_.-]+")}[\\s_.-]+(?=\\S)`, "i").exec(name);
+  if (!m) return name;
+  const rest = name.slice(m[0].length);
+  return /^[A-Z]/.test(name) ? rest.charAt(0).toUpperCase() + rest.slice(1) : rest;
+}
 
 /** The project folder and name a chat belongs to: the repo of its own folder (a writing sub's worktree maps back to its repo).
  *  Never its main chat's folder: Jarvis's subs work in every project while Jarvis itself sits in its own home folder. A chat
