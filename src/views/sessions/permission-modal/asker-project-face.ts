@@ -1,0 +1,45 @@
+// The icon that leads a question card's asker chip and its "from" chip: the asking chat's PROJECT icon (the same face the
+// Projects card and a Jarvis Feed card draw), never the chat's own type icon. On the Jarvis chat, cards from many projects
+// share one window, and the project is what tells them apart (Joe, 2026-12-28).
+
+import { afterPaint } from "../../../shared/after-paint";
+import { escapeHtml } from "../../../shared/escape-html";
+import { hydrateProjectTechIcons } from "../../../shared/projects";
+import type { Instance } from "../../../types/ipc.generated";
+import { cwdToProjectName } from "../sessions-helpers";
+import { state } from "../state";
+
+/** The project folder and name a chat belongs to: a sub or a Jarvis worker stands for its main chat's project, because its
+ *  own cwd is a worktree. Null when the chat is not in the session list (nothing to name a project by). */
+export function projectOfChat(sessions: readonly Instance[], chatId: string | null | undefined): { cwd: string; name: string; machineId: string | null } | null {
+  const own = chatId ? sessions.find((s) => s.session_id === chatId) : undefined;
+  if (!own) return null;
+  const parent = own.subchat_of ?? own.worker_of;
+  const home = (parent ? sessions.find((s) => s.session_id === parent) : undefined) ?? own;
+  const cwd = String(home.cwd ?? "");
+  if (!cwd) return null;
+  return { cwd, name: cwdToProjectName(cwd), machineId: home.machine?.id ?? null };
+}
+
+let hydrating = false;
+
+/** Fills every project face placeholder on the page once the markup that holds it is in the DOM. The card draws its chips in
+ *  several places (first render, the strip patch, the secret and permission cards), so the fill is requested here, where the
+ *  placeholder is made, instead of at each of them; hydrating is idempotent per face. */
+function hydrateSoon(): void {
+  if (hydrating) return;
+  hydrating = true;
+  afterPaint(() => {
+    hydrating = false;
+    void hydrateProjectTechIcons(document);
+  }, 2);
+}
+
+/** The chat's project face as markup, or null when its project is unknown (the caller keeps the chat type icon then). */
+export function askerProjectFaceHtml(chatId: string | null | undefined): string | null {
+  const p = projectOfChat(state.sessions, chatId);
+  if (!p) return null;
+  hydrateSoon();
+  const machine = p.machineId ? ` data-proj-face-machine="${escapeHtml(p.machineId)}"` : "";
+  return `<span class="proj-face prompt-proj-face" data-proj-face="${escapeHtml(p.cwd)}" data-proj-mono="${escapeHtml(p.name)}"${machine} aria-hidden="true"><i class="ph ph-folder"></i></span>`;
+}

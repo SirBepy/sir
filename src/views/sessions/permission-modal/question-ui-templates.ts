@@ -17,6 +17,7 @@ import { chatMenuAttr } from "../../../shared/chat/chat-menu-target";
 import type { AuqAttachmentsController } from "./attachments";
 import type { AskerChip, AskerFace, AuqAttachment, CardReply, Question, QuestionDomain, QuestionUIOpts, Selection } from "./types";
 import { chatKindGlyphHtml } from "../chat-kind-glyph";
+import { askerProjectFaceHtml } from "./asker-project-face";
 import { copyBlockHtml } from "../../../shared/chat/copy-block";
 import { soundChipHtml } from "./option-sound";
 import { headlineOf } from "../../../shared/chat/chat-message-kinds";
@@ -260,10 +261,12 @@ export function nextArrowDisabled(
 export function askersStripHtml(chips: AskerChip[] | null | undefined): string {
   if (!chips || chips.length < 2) return "";
   const items = chips.map((c) => {
-    // A sub wears its chat type icon, the same one its row has in the app.
-    const icon = c.blocking || c.secret || c.isMain
-      ? `<i class="ph ${c.blocking ? "ph-shield-warning" : c.secret ? "ph-lock-key" : "ph-chat-circle-text"}"></i>`
-      : chatKindGlyphHtml(c.askerId, c.label, true);
+    // A permission or a secret keeps its own icon (what it asks is the news). Any other chip leads with its chat's project
+    // icon, so a window holding several projects' cards (the Jarvis chat) tells them apart; the chat type icon is only the
+    // fallback for a chat whose project is unknown.
+    const icon = c.blocking || c.secret
+      ? `<i class="ph ${c.blocking ? "ph-shield-warning" : "ph-lock-key"}"></i>`
+      : askerProjectFaceHtml(c.askerId) ?? (c.isMain ? `<i class="ph ph-chat-circle-text"></i>` : chatKindGlyphHtml(c.askerId, c.label, true));
     const what = c.blocking ? "waiting for permission" : c.secret ? "secret request" : `${c.count} ${c.count === 1 ? "question" : "questions"}`;
     // A lone secret request is the lock icon's own message: a "1" beside it says nothing.
     const count = c.secret && c.count === 1 ? "" : `<span class="prompt-asker__count">${c.count}</span>`;
@@ -278,13 +281,13 @@ export function askersStripHtml(chips: AskerChip[] | null | undefined): string {
   return `<div class="prompt-askers-wrap"><div class="prompt-askers" role="group" aria-label="Chats with a question or a secret request"><div class="prompt-askers__bar"><div class="prompt-askers__row">${items}</div>${total}</div></div></div>`;
 }
 
-/** The header chip naming who asked: the chat's name, led by its type icon for a sub.
+/** The header chip naming who asked: the chat's name, led by its project's icon (its type icon for a sub whose project is unknown).
  *  Its state, model and effort are on the chat card that hovering the name opens (from-hover.ts).
  *  No native `title`, which would pop up over that card. */
 export function fromChipHtml(from: AskerFace | undefined): string {
   if (!from?.name) return "";
   const kind = from.main ? "main" : "sub";
-  const icon = from.main ? "" : chatKindGlyphHtml(from.id, from.name, true);
+  const icon = askerProjectFaceHtml(from.id) ?? (from.main ? "" : chatKindGlyphHtml(from.id, from.name, true));
   return `<span class="prompt-from prompt-from--${kind}"${chatMenuAttr(from.id)}>${icon}<span class="prompt-from__name">${escapeHtml(from.name)}</span></span>`;
 }
 

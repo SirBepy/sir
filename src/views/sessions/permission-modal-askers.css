@@ -222,3 +222,21 @@
     text-decoration-color: var(--color-text-muted);
   }
 }
+
+/* The project icon that leads an asker chip and the "from" chip: one fixed square, so a logo, a monogram and the folder
+ * fallback take the same room and the chip never resizes when the icon loads. */
+.prompt-proj-face {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  font-size: 0.8rem;
+  color: var(--color-text);
+}
+.prompt-proj-face img {
+  border-radius: 0;
+}
+.prompt-proj-face.is-monogram {
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 1;
+}
