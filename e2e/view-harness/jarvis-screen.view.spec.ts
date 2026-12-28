@@ -1,6 +1,7 @@
 // asserts: src/views/sessions/chat-dashboard/jarvis-zones.ts, src/views/sessions/chat-dashboard/jarvis-source.ts, src/views/sessions/chat-dashboard/jarvis-facts.ts, src/views/sessions/chat-dashboard/projects-card-pops.ts, src/views/sessions/chat-dashboard/jarvis-card.css, src/views/sessions/chats-by-project-model.ts
 // asserts: src/shared/chat/dashboard/jarvis-feed.ts, src/shared/chat/dashboard/jarvis-model.ts, src/shared/chat/dashboard/dashboard-model.ts, src/views/sessions/chat-dashboard/dashboard-zones.ts, src/views/sessions/chat-dashboard/tiny-source.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts
 // asserts: src/views/sessions/statusbar-popover-shell.ts
+// asserts: src/views/sessions/chat-dashboard/chat-dashboard.css
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { openJarvis } from "./visual-review-scenes";
 

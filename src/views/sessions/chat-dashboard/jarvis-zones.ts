@@ -79,39 +79,36 @@ function chipsHtml(r: ProjectRow): string {
   return (r.git ? gitChipHtml(r.git) : "") + todos;
 }
 
-const SEG_KINDS = [
-  { kind: "run", key: "run", icon: "ph-play", head: "Running" },
-  { kind: "queue", key: "queue", icon: "ph-hourglass", head: "Queued" },
-  { kind: "done", key: "done", icon: "ph-check", head: "Done today" },
-] as const;
+const SEG_KINDS = ["run", "queue", "done"] as const;
 
+/** No column icons over the counts: each cell's own tooltip says what it counts. */
 function segHtml(s: SegCounts): string {
-  const words = segWords(s);
-  // Not a button of its own: the whole row opens the Plan panel, the counts included.
-  return `<span class="jpc-seg" title="${esc(words)}" aria-label="${esc(words)}">`
-    + SEG_KINDS.map((k) => {
-      const n = s[k.key];
-      return `<span class="jpc-seg-n${n ? "" : " is-zero"}" data-kind="${k.kind}"${k.kind === "run" && s.asks ? " data-asks" : ""}>${n}</span>`;
+  // Not a button of its own: the whole row opens the Plan panel, the counts included. The row's aria-label carries them all.
+  return `<span class="jpc-seg">`
+    + SEG_KINDS.map((kind) => {
+      const n = s[kind];
+      const words = segCellWords(s, kind);
+      return `<span class="jpc-seg-n${n ? "" : " is-zero"}" data-kind="${kind}"${kind === "run" && s.asks ? " data-asks" : ""} title="${esc(words)}">${n}</span>`;
     }).join("") + `</span>`;
 }
 
 function desktopRow(r: ProjectRow): string {
   const p = r.project;
   // A role="button" reads its children as plain content, so the counts ride in the row's own name.
-  return `<div class="jv-row jpc-row" data-key="${esc(p.key)}" data-pop="plan" role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-label="${esc(`${p.name}: ${segWords(r.seg)}`)}">`
+  return `<div class="jv-row jpc-row" data-key="${esc(p.key)}" data-pop="plan" role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-label="${esc(`${p.group?.name ?? p.name}: ${segWords(r.seg)}`)}">`
     + `<span class="jv-ic">${face(p)}</span><div class="jpc-mid">${chipsHtml(r)}</div>${segHtml(r.seg)}</div>`;
 }
 
-const COLS_HTML = `<div class="jpc-cols">${SEG_KINDS.map((k) => `<i class="ph ${k.icon}" title="${k.head}" aria-label="${k.head}"></i>`).join("")}</div>`;
 const EMPTY_HTML = `<p class="jv-note jpc-empty"><i class="ph ph-check-circle" aria-hidden="true"></i>No project has a chat open.</p>`;
 
 export function renderJarvisProjects(s: ProjectsState, openKey: string | null): string {
-  const all = `<span class="cdash-count jv-all">All projects</span>`;
+  // A real button: it opens the project picker (chat-dashboard.ts `act` "jv-all"), as the sidebar's New chat does.
+  const all = `<button type="button" class="cdash-count jv-all" data-act="jv-all" aria-haspopup="dialog">All projects</button>`;
   if (s.phone) {
     return `<section class="cdash-zone cdash-card jv-projects" data-look="p1">${head("ph-kanban", "Projects", all)}`
       + (s.rows.length === 0 ? EMPTY_HTML : `<div class="jv-list">${s.rows.map((r) => p1Row(r, r.project.key === openKey)).join("")}</div>`) + `</section>`;
   }
-  const body = s.rows.length === 0 ? EMPTY_HTML : COLS_HTML + `<div class="jv-list jpc-list">${s.rows.map(desktopRow).join("")}</div>`;
+  const body = s.rows.length === 0 ? EMPTY_HTML : `<div class="jv-list jpc-list">${s.rows.map(desktopRow).join("")}</div>`;
   // The list scrolls inside the card past LIST_CAP rows (jarvis-card.css `[data-cap]`).
   return `<section class="cdash-zone cdash-card jv-projects" data-cap="${LIST_CAP}">${head("ph-kanban", "Projects", all)}${body}</section>`;
 }

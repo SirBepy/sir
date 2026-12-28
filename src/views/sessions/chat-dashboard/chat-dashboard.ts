@@ -1174,6 +1174,11 @@ export class ChatDashboard {
       if (id) void import("../session-controls").then((m) => m.openChatById(id));
       return;
     }
+    if (name === "jv-all") {
+      // The card shows only projects with a chat open; this is the way to any other one.
+      void import("../session-controls").then((m) => m.triggerNewSessionGlobal());
+      return;
+    }
     if (name === "jv-open") {
       const key = t.dataset.key ?? null;
       ui.jvOpen = ui.jvOpen === key ? null : key;
