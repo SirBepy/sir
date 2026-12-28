@@ -20,6 +20,7 @@
 // Reviewed 2026-11-05: subchat-view.ts names the tier in a sub's header line and hides Move to sidebar on a mirrored sub; the leave behaviour this spec drives is unchanged and it passes.
 // Reviewed 2026-11-05: quiet daemon cards (a checkup yields, no dot), the mode-set nudge, the draft header dressing, the statusbar model sync and the sub-aware /close chip touch permission-modal and the sessions chrome; this spec's contract is unchanged and it passes.
 // asserts: src/views/sessions/session-controls.ts, src/views/sessions/subchat-view.ts, src/shared/chat/builtins/clear.ts, src/views/sessions/close-chat.ts, src/views/sessions/chat-menu.ts
+// Reviewed 2026-12-28 (Ctrl+N and the project page's "+ New main chat" open a main chat of the project's own, a draft flagged newMainChat that never routes to Jarvis): nothing this spec asserts changed; run after the change and it passes.
 import { test, expect, type Page } from "@playwright/test";
 import { capture, invokeCalls, mountView, runPaletteCommand, SESSIONS_BASE_INVOKE, sessionInstance, userMsg, assistantMsg, chatsLoaded, openChat as selectChat } from "./harness";
 

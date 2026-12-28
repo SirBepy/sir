@@ -1,4 +1,5 @@
 // asserts: src/views/sessions/model-effort-data.ts, src/views/sessions/model-effort-popover.ts, src/views/sessions/effort-popover.ts, src/views/sessions/model-effort-keys.ts, src/views/sessions/session-statusbar-model-effort.ts, src/views/sessions/subchats-gate.ts, src/shared/effort-presets.ts
+// Reviewed 2026-12-28 (Ctrl+N and the project page's "+ New main chat" open a main chat of the project's own, a draft flagged newMainChat that never routes to Jarvis): nothing this spec asserts changed; run after the change and it passes.
 import { test, expect, type Page } from "@playwright/test";
 import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 

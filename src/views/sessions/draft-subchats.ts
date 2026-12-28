@@ -85,7 +85,7 @@ function routeHostsOf(pane: ParentNode): HTMLElement[] {
  *  a card chat starts without auto-accept so text it embeds meets a permission prompt. */
 export function draftRouteTarget(config: SessionConfig): ProjectMainChat | null {
   const path = state.pendingNewSession?.projectPath;
-  if (!path || config.plainChat === true || config.machineId || config.initialMessage) return null;
+  if (!path || config.plainChat === true || config.newMainChat === true || config.machineId || config.initialMessage) return null;
   // Jarvis is the one main chat while it runs: the project's own main chat is the fallback.
   return jarvisRouteFor(path, state.sessions) ?? mainChatFor(path, state.sessions);
 }
@@ -130,7 +130,7 @@ function syncRoute(pane: ParentNode, config: SessionConfig): ProjectMainChat | n
   const path = state.pendingNewSession?.projectPath;
   const scratch = isScratchDraft(config);
   // Same exceptions as `draftRouteTarget`, so the slot never promises a route the send will not take.
-  const eligible = !!path && !config.machineId && !config.initialMessage;
+  const eligible = !!path && !config.machineId && !config.initialMessage && config.newMainChat !== true;
   const main = eligible ? (jarvisRouteFor(path, state.sessions) ?? mainChatFor(path, state.sessions)) : null;
   // A put-away main chat is reopened by the send, so the line names that instead of a plain route.
   const reopen = eligible && !main ? reopenTargetFor(path, withPutAway(state.sessions, state.putAway)) : null;
@@ -188,7 +188,7 @@ function syncRoute(pane: ParentNode, config: SessionConfig): ProjectMainChat | n
  *  `draftRouteTarget`, and null while the project has a live main chat (that one gets the message). */
 export function draftReopenTarget(config: SessionConfig): ReopenTarget | null {
   const path = state.pendingNewSession?.projectPath;
-  if (!path || config.plainChat === true || config.machineId || config.initialMessage) return null;
+  if (!path || config.plainChat === true || config.newMainChat === true || config.machineId || config.initialMessage) return null;
   if (jarvisRouteFor(path, state.sessions) ?? mainChatFor(path, state.sessions)) return null;
   return reopenTargetFor(path, withPutAway(state.sessions, state.putAway));
 }

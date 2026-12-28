@@ -21,6 +21,13 @@ let handle: DashboardHandle | null = null;
 /** The chat (or draft) that had the pane when the page opened; back returns to it. */
 let resumeId: string | null = null;
 let openSeq = 0;
+/** The repo the open page was asked for; Ctrl+N starts a main chat in its project. */
+let pageRepo: { cwd: string; projectId: string | null } | null = null;
+
+/** The repo the page on screen was opened for, or null while no page is open. */
+export function dashboardPageRepo(): { cwd: string; projectId: string | null } | null {
+  return state.dashboardOpen ? pageRepo : null;
+}
 
 function panes(): { view: HTMLElement, pane: HTMLElement } | null {
   const view = document.querySelector<HTMLElement>(".view-sessions");
@@ -86,6 +93,7 @@ export async function openDashboardPage(cwd: string, projectId: string | null = 
 
   handle?.destroy();
   pane.replaceChildren();
+  pageRepo = { cwd, projectId };
   handle = mountDashboard(ref, {
     mode: "page",
     pane,

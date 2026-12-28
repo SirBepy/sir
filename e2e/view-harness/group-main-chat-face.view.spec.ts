@@ -11,6 +11,7 @@
 // Reviewed 2026-12-04 (the phone draws a main chat as three swipe pages under a name-and-menu header): what this spec asserts is unchanged, and it passes.
 // Reviewed 2026-12-02 (one shared scrollbar, src/styles/scrollbar.css, replaces the per-surface scrollbar rules): nothing this spec asserts changed, and it passes.
 // asserts: src/views/sessions/project-main-chats.ts, src/views/sessions/active-session-mount.ts, src/views/sessions/active-session-statusbar.ts, src/views/sessions/session-statusbar.css, src/views/sessions/group-git-resolve.ts
+// Reviewed 2026-12-28 (Ctrl+N and the project page's "+ New main chat" open a main chat of the project's own, a draft flagged newMainChat that never routes to Jarvis): nothing this spec asserts changed; run after the change and it passes.
 import { test, expect, type Page } from "@playwright/test";
 import { chatsLoaded, mountView, openChat, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
 

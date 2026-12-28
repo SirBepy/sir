@@ -1,5 +1,6 @@
 // asserts: src/views/sessions/chat-dashboard/usage-card.ts, src/views/sessions/chat-dashboard/usage-card.css, src/views/sessions/chat-dashboard/dashboard-zones.ts, src/shared/chat/dashboard/dashboard-model.ts
 // asserts: src/views/sessions/usage-dials.ts, src/views/sessions/usage-source.ts, src/views/sessions/sessions-wiring.ts, src/views/sessions/sessions-mobile.css, src/views/sessions/chat-dashboard/chat-dashboard.ts
+// Reviewed 2026-12-28 (Ctrl+N and the project page's "+ New main chat" open a main chat of the project's own, a draft flagged newMainChat that never routes to Jarvis): nothing this spec asserts changed; run after the change and it passes.
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { delayInvokes, openChat, type InvokeMap } from "./harness";
 import { openJarvis } from "./visual-review-scenes";

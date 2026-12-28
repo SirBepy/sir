@@ -1,4 +1,5 @@
 // asserts: src/shared/settings-popup.ts, src/shared/settings-popup.css, src/views/settings/settings-nav.ts, src/views/command-palette/settings-index.ts, src/shared/app-rail.ts, src/shared/navigation.ts, src/router.ts, src/views/settings/settings.ts, src/views/settings/ui.ts, src/views/settings/subviews/models-providers/models-providers.ts
+// Reviewed 2026-12-28 (Ctrl+N and the project page's "+ New main chat" open a main chat of the project's own, a draft flagged newMainChat that never routes to Jarvis): nothing this spec asserts changed; run after the change and it passes.
 import { expect, test, type Page } from "@playwright/test";
 import { fireEvent, mountView, mountViewPhone } from "./harness";
 import { shotDir } from "./shot-dir";

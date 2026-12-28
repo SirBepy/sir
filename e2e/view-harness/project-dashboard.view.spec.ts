@@ -211,7 +211,9 @@ test.describe("view-harness / project dashboard", () => {
     await expect(card(page, "ship").locator("[data-pd-commits]")).toHaveText(["Unpushed (2)", "Pushed"]);
     await expect(card(page, "ship")).not.toContainText("dd1af90");
     await expect(page.locator(".pd-qa-host.is-page .pd-chip").first()).toHaveText("+ New chat");
-    await expect(page.locator(".pd-qa-host.is-page .pd-chip").nth(1)).toContainText("/pickup");
+    // Jarvis is the one main chat, so the page's own way into the project is the second chip.
+    await expect(page.locator(".pd-qa-host.is-page .pd-chip").nth(1)).toHaveText("+ New main chat");
+    await expect(page.locator(".pd-qa-host.is-page .pd-chip").nth(2)).toContainText("/pickup");
     await expect(page.locator(".pd-root .pd-out")).toHaveCount(0);
     // The chip row closes off the pane: nothing of the page sits under it.
     const gap = await page.locator("#session-pane").evaluate((pane) =>
@@ -287,6 +289,35 @@ test.describe("view-harness / project dashboard", () => {
     await expect(card(page, "todo_chart")).toHaveCount(0);
     await page.waitForTimeout(250);
     await capture(page, "dashboard-page-zirtue");
+  });
+
+  test("Ctrl+N on a group's page and its + New main chat chip open a main chat draft in the group's home repo", async ({ page }) => {
+    // The page names its repos; the project list and the group's home repo come from their own reads.
+    await mountWithDashboard(page, {
+      list_projects: ZIRTUE_CWDS.map((cwd, i) => ({ id: `p-z${i}`, path: cwd, name: cwd.split("/").pop(), main_chat_id: null })),
+      list_repo_groups: [{ id: "g-zirtue", name: "Zirtue", repos: ["p-z0", "p-z1", "p-z2", "p-z3"], home_repo_id: "p-z3", defaults: {} }],
+    });
+    await openPageFrom(page, "z-w");
+    await expect(page.locator(".pd-qa-host.is-page [data-pd-new-main-chat]")).toHaveText("+ New main chat");
+    await page.waitForTimeout(250);
+    await capture(page, "dashboard-page-new-main-chat");
+    const pending = () => page.evaluate(async () => {
+      const p = (await import("/views/sessions/state.ts")).state.pendingNewSession;
+      return p ? { path: p.projectPath, name: p.projectName, newMainChat: p.config.newMainChat === true } : null;
+    });
+
+    await page.keyboard.press("Control+n");
+    await expect.poll(pending).toEqual({ path: "C:/Projects/zng-api", name: "Zirtue", newMainChat: true });
+    await expect(page.locator(".pd-root.is-page")).toHaveCount(0);
+    await expect(page.locator(".pd-root.is-draft .pd-reports")).toBeVisible();
+    // The draft's cards arrive in one fade; the picture waits for it to end.
+    await page.waitForTimeout(1200);
+    await capture(page, "dashboard-ctrl-n-main-chat-draft");
+
+    await openPageFrom(page, "z-w");
+    await page.evaluate(async () => { (await import("/views/sessions/state.ts")).state.pendingNewSession = null; });
+    await page.locator(".pd-qa-host.is-page [data-pd-new-main-chat]").click();
+    await expect.poll(pending).toEqual({ path: "C:/Projects/zng-api", name: "Zirtue", newMainChat: true });
   });
 
   test("Ctrl+Shift+D opens the open chat's project page", async ({ page }) => {
@@ -635,7 +666,8 @@ test.describe("view-harness / project dashboard", () => {
     await openPageFrom(page, "z-w");
     const track = page.locator(".pd-qa-track");
     await expect(track.locator(".pd-chip").first()).toHaveText("+ New chat");
-    await expect(track.locator(".pd-chip").nth(1)).toHaveText("/shortcut-priorities");
+    await expect(track.locator(".pd-chip").nth(1)).toHaveText("+ New main chat");
+    await expect(track.locator(".pd-chip").nth(2)).toHaveText("/shortcut-priorities");
     const tops = await track.locator(".pd-chip").evaluateAll((els) => els.map((e) => (e as HTMLElement).offsetTop));
     expect(new Set(tops).size).toBe(1);
     await expect(page.locator("[data-pd-qa-dir]")).toHaveCount(0);

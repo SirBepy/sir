@@ -132,10 +132,10 @@ describe("single project", () => {
     expect(root.querySelector('[data-pd-card="chats"]')).not.toBeNull();
   });
 
-  it("hiding quick_actions drops the commands but keeps New chat, the page's only way to start one", async () => {
+  it("hiding quick_actions drops the commands but keeps New chat and New main chat, the page's only ways to start one", async () => {
     snapshot = projectSnapshot({ hidden_builtins: ["quick_actions"], pinned_actions: ["/pickup"] });
     const { root } = await mount({ kind: "project", id: "p1" });
-    expect([...root.querySelectorAll(".pd-qa .pd-chip")].map((c) => c.textContent.trim())).toEqual(["+ New chat"]);
+    expect([...root.querySelectorAll(".pd-qa .pd-chip")].map((c) => c.textContent.trim())).toEqual(["+ New chat", "+ New main chat"]);
   });
 
   it("paints the snapshot first, then fills quick actions and reports once history lands", async () => {
@@ -144,12 +144,12 @@ describe("single project", () => {
     const { root } = await mount({ kind: "project", id: "p1" });
 
     expect(root.querySelector('[data-pd-card="chats"]')).not.toBeNull();
-    expect([...root.querySelectorAll(".pd-qa .pd-chip")].map((c) => c.textContent.trim())).toEqual(["+ New chat"]);
+    expect([...root.querySelectorAll(".pd-qa .pd-chip")].map((c) => c.textContent.trim())).toEqual(["+ New chat", "+ New main chat"]);
     expect(root.querySelector('[data-pd-card="reports"]')).not.toBeNull();
 
     release();
-    await vi.waitFor(() => expect(root.querySelectorAll(".pd-qa .pd-chip")).toHaveLength(3));
-    expect([...root.querySelectorAll(".pd-qa .pd-chip")].map((c) => c.textContent.trim())).toEqual(["+ New chat", "/pushnbump", "/pickup"]);
+    await vi.waitFor(() => expect(root.querySelectorAll(".pd-qa .pd-chip")).toHaveLength(4));
+    expect([...root.querySelectorAll(".pd-qa .pd-chip")].map((c) => c.textContent.trim())).toEqual(["+ New chat", "+ New main chat", "/pushnbump", "/pickup"]);
     expect(calls.map((c) => c.cmd).indexOf("dashboard_snapshot")).toBeLessThan(calls.map((c) => c.cmd).indexOf("dashboard_history"));
   });
 

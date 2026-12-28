@@ -16,7 +16,7 @@ export interface ShortcutDef {
 
 const SHORTCUT_DEFS: ShortcutDef[] = [
   // Global
-  { id: "new-chat",   defaultKeys: "ctrl+n",       label: "New chat",       description: "Open project picker to start a chat",   context: "sessions", suppressInInput: false },
+  { id: "new-chat",   defaultKeys: "ctrl+n",       label: "New chat",       description: "Start a new main chat in the open project; on Jarvis, open the project picker",   context: "sessions", suppressInInput: false },
   { id: "go-home",    defaultKeys: "ctrl+shift+h",  label: "Go to Jarvis",   description: "Open Jarvis, the home",              suppressInInput: true },
   { id: "go-chats",   defaultKeys: "ctrl+shift+c",  label: "Go to Chats",    description: "Navigate to the Chats view",             suppressInInput: true },
   { id: "command-palette", defaultKeys: "ctrl+shift+p", label: "Command palette", description: "Search every action, chat, project and setting", suppressInInput: false },

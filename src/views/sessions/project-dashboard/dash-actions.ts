@@ -11,7 +11,9 @@ import { createMoreMenu } from "../more-menu-base";
 import { resolveNewChatConfig, accountPickNeeded } from "../new-chat-config";
 import { selectSession } from "../active-session";
 import { forceDraftPlain } from "../draft-subchats";
-import { openableMainFor, ownMainChatsFor } from "../project-main-chats";
+import { newMainChatHome, openableMainFor, ownMainChatsFor } from "../project-main-chats";
+import { startNewMainChat } from "../new-main-chat";
+import { isNoProjectPath } from "../../../shared/no-project";
 import { reopenIfPutAway } from "../reopen-main";
 import { withPutAway } from "../put-away";
 import { sessionSubtitle } from "../sessions-helpers";
@@ -180,6 +182,18 @@ export function makeActions(host: ActionHost): DashActions {
         const message = doAllMessage(due, repo.cwd);
         if (message) await startCardChat(host, repo, message);
       })();
+    },
+    newMainChat: () => {
+      const t = host.ctx().snap.target;
+      const repo = t.repos[0];
+      if (!repo) return;
+      // A single project's page names its folder, so a project list that has not loaded yet still
+      // opens it; a group's home repo is known only from that list, and its first repo may not be it.
+      if (isNoProjectPath(repo.cwd)) { showToast("No project has no main chat of its own: use + New chat"); return; }
+      const known = newMainChatHome(repo.cwd, repo.project_id ?? null);
+      const home = known ?? (t.kind === "project" ? { path: repo.cwd, name: repo.name } : null);
+      if (!home) { showToast("The project list is still loading, try again in a moment"); return; }
+      void startNewMainChat(home, () => host.leave());
     },
     mainChat: () => {
       const c = host.ctx();

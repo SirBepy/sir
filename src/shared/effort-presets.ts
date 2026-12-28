@@ -20,6 +20,9 @@ export interface SessionConfig {
    *  folder it is the other way round: a draft there is plain (true) unless its "Make this a
    *  main chat" switch sets it to false, which makes that one chat a main chat of its own. */
   plainChat?: boolean;
+  /** Ctrl+N or the project page's "+ New main chat": this draft starts a main chat of its own in
+   *  its project, never a message into Jarvis or into the project's existing main chat. */
+  newMainChat?: boolean;
   /** Character chosen in the new-session pane; applied to the real session once it starts. */
   characterId?: string | null;
   /** When set, the pending pane auto-sends this text as the first message on mount. */

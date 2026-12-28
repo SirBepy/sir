@@ -237,15 +237,24 @@ describe("quick-action chips", () => {
       { path: "C:/Projects/conductor", name: "conductor" }, { model: "m" }));
   });
 
+  it("New main chat opens a main chat of the project's own, which a send does not hand to Jarvis", async () => {
+    const root = await mount({ kind: "project", id: "p1" });
+    state.launchNewChatCallback = vi.fn();
+    resolveNewChatConfig.mockResolvedValueOnce({ model: "m", subchatsOn: true });
+    root.querySelector("[data-pd-new-main-chat]").click();
+    await vi.waitFor(() => expect(state.launchNewChatCallback).toHaveBeenCalledWith(
+      { path: "C:/Projects/conductor", name: "conductor" }, { model: "m", subchatsOn: true, newMainChat: true }));
+  });
+
   it("shows the pinned list when there is one, never offers /close, and a chip starts a draft with its command typed in", async () => {
     dash.snapshot = projectSnapshot({ pinned_actions: ["/close", "/pickup", "/close now", "/audit"] });
     dash.historyResult = history({ quick_actions: [{ command: "/other", count: 1 }] });
     const root = await mount({ kind: "project", id: "p1" });
-    await vi.waitFor(() => expect(chips(root)).toEqual(["+ New chat", "/pickup", "/audit"]));
+    await vi.waitFor(() => expect(chips(root)).toEqual(["+ New chat", "+ New main chat", "/pickup", "/audit"]));
 
     state.launchNewChatCallback = vi.fn();
     resolveNewChatConfig.mockResolvedValueOnce({ model: "m" });
-    root.querySelectorAll(".pd-qa .pd-chip")[1].click();
+    root.querySelectorAll(".pd-qa .pd-chip")[2].click();
     await vi.waitFor(() => expect(state.launchNewChatCallback).toHaveBeenCalledWith(
       { path: "C:/Projects/conductor", name: "conductor" }, { model: "m", draftText: "/pickup " }));
   });
@@ -253,14 +262,14 @@ describe("quick-action chips", () => {
   it("without a pinned list falls back to the most-used commands, minus /close", async () => {
     dash.historyResult = history({ quick_actions: [{ command: "/close", count: 99 }, { command: "/pushnbump", count: 9 }] });
     const root = await mount({ kind: "project", id: "p1" });
-    await vi.waitFor(() => expect(chips(root)).toEqual(["+ New chat", "/pushnbump"]));
+    await vi.waitFor(() => expect(chips(root)).toEqual(["+ New chat", "+ New main chat", "/pushnbump"]));
   });
 
   it("the kebab holds the project's own config and the open-in actions; the header carries only back and the kebab", async () => {
     dash.snapshot = projectSnapshot({ pinned_actions: ["/pickup"] });
     const root = await mount({ kind: "project", id: "p1" });
     expect([...root.querySelectorAll(".pd-head .pd-ib")].map((b) => b.title)).toEqual(["Back", "More"]);
-    expect(chips(root)).toEqual(["+ New chat", "/pickup"]);
+    expect(chips(root)).toEqual(["+ New chat", "+ New main chat", "/pickup"]);
     root.querySelector("[data-pd-kebab]").click();
     await vi.waitFor(() => expect(document.querySelectorAll(".smore-item").length).toBeGreaterThan(0));
     const items = [...document.querySelectorAll(".smore-item")].map((b) => b.textContent.trim());

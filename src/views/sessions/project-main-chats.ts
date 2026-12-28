@@ -17,7 +17,7 @@ import { pausedSubs } from "./put-away";
 import { pendingSwitch } from "./turn-into-main-model";
 import { isNoProjectPath } from "../../shared/no-project";
 import type { RepoGroup } from "../../types/ipc.generated";
-import { groupHomedAt, listCachedRepoGroups, onRepoGroupsChanged, refreshRepoGroups } from "../../shared/repo-groups";
+import { groupHomedAt, groupOfProject, listCachedRepoGroups, onRepoGroupsChanged, refreshRepoGroups } from "../../shared/repo-groups";
 
 interface PointerRow {
   id: string;
@@ -78,6 +78,19 @@ onRepoGroupsChanged(() => { for (const cb of listeners) cb(); });
  *  own worktree, so its `cwd` is not its project's folder. */
 export function projectPathOf(projectId: string): string | null {
   return rows.find((r) => r.id === projectId)?.path ?? null;
+}
+
+/** Where a new main chat of its own for the project with id `projectId`, or else at `cwd`, starts: the
+ *  project's folder, or for a repo in a group the group's home repo, named by the group (a group's main
+ *  chat is its home repo's). The id is tried first because a sub's `cwd` is its worktree. Null for a
+ *  folder that is no known project, the "No project" folder, and before the projects load. */
+export function newMainChatHome(cwd: string | null, projectId: string | null): { path: string; name: string } | null {
+  const row = (projectId ? rows.find((r) => r.id === projectId) : undefined)
+    ?? (cwd ? rows.find((r) => samePath(r.path, cwd)) : undefined);
+  if (!row || isNoProjectPath(row.path)) return null;
+  const group = groupOfProject(listCachedRepoGroups(), row.id);
+  const home = group ? rows.find((r) => r.id === group.home_repo_id) : undefined;
+  return group && home ? { path: home.path, name: group.name } : { path: row.path, name: row.name };
 }
 
 /** The pending switch of a chat that waits to move into another folder, else null. Until the daemon

@@ -15,7 +15,8 @@ import { closeChatWithConfirm } from "./close-chat";
 import { askConfirm } from "../../shared/confirm";
 import type { SessionConfig } from "../../shared/effort-presets";
 import { projectDashboardOpener } from "./session-header";
-import { openDashboardPage } from "./project-dashboard/dashboard-page";
+import { dashboardPageRepo, leaveDashboardPage, openDashboardPage } from "./project-dashboard/dashboard-page";
+import { newMainChatTarget, startNewMainChat } from "./new-main-chat";
 import { backToMain } from "./subchat-view";
 import { isSubchat } from "./sessions-helpers";
 
@@ -183,7 +184,15 @@ export function openFocusedChatDashboard(): void {
 
 // ── Global triggers ───────────────────────────────────────────────────────────
 
+/** Ctrl+N: a new main chat in the project on screen (its page, or the open chat's project), since
+ *  Jarvis is the one main chat and a plain new chat there goes to Jarvis. Elsewhere (Jarvis, the
+ *  "No project" folder, an empty pane) the project picker, as before. */
 export function triggerNewSessionGlobal(): void {
+  const home = _pane ? newMainChatTarget(dashboardPageRepo()) : null;
+  if (home) {
+    void startNewMainChat(home, () => { if (state.dashboardOpen) leaveDashboardPage(false); });
+    return;
+  }
   if (_pane) {
     void startNewSession(_pane);
   } else {
