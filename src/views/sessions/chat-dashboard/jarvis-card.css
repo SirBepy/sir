@@ -287,6 +287,8 @@
 .jpc-pop.cp-popover { font-size: 0.75rem; }
 .jpc-todo .jv-line-i { color: var(--color-text-muted); }
 .jpc-todo[data-claimed] .jv-line-i { color: var(--jv-work); }
+/* The repo a group todo lives in, quiet at the line's end (the Backlog's own .bl-repo look). */
+.jpc-todo-repo { flex: none; margin-left: 10px; color: var(--color-text-muted); font-size: 11px; }
 .jpc-pop-more { border-top: 1px solid var(--color-border); }
 .jpc-pop-more .jv-line-n { color: var(--color-text-muted); }
 .jpc-pop-none { margin: 0; padding: 12px; color: var(--color-text-muted); }

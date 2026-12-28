@@ -5,6 +5,7 @@ import { describe, it, expect } from "vitest";
 import {
   ageWord, deriveJarvisProjects, factsOf, gitChipOf, moreChipOf, sameQueue, segOf, segWords, sortedChats, todoChipOf, todoLines,
 } from "../src/shared/chat/dashboard/jarvis-model.ts";
+import { groupFactsOf, groupOfRow } from "../src/shared/chat/dashboard/jarvis-group.ts";
 import { deriveDashboard } from "../src/shared/chat/dashboard/dashboard-model.ts";
 
 const chat = (id, state) => ({ id, name: id, isSub: true, state, note: state });
@@ -135,6 +136,44 @@ describe("sameQueue", () => {
     expect(sameQueue([item()], [item({ title: "u" })])).toBe(false);
     expect(sameQueue([item()], [])).toBe(false);
     expect(sameQueue([], null)).toBe(false);
+  });
+});
+
+// A project group's home row stands for the whole group (jarvis-group.ts): Joe 2026-12-28, "i asked for the zirtue
+// project to be spun up and it seems to only be showing me todos from zng-app".
+describe("a project group's home row", () => {
+  const cfg = (id, name, path) => ({ id, name, path });
+  const projects = [cfg("app", "zng-app", "c:\\Work\\zng-app"), cfg("api", "zng-api", "C:\\Work\\zng-api"), cfg("solo", "solo", "C:\\Work\\solo")];
+  const groups = [{ id: "g1", name: "ZNG", repos: ["app", "api"], home_repo_id: "app", defaults: {}, created_at: "" }];
+  const row = { projectId: "app", cwd: "C:/Work/zng-app" };
+  const f = (open, claimed = 0) => ({ git: null, todos: { open, claimed } });
+
+  it("is found by the home repo's project id, with the home repo first and under the row's own cwd", () => {
+    const g = groupOfRow(row, groups, projects);
+    expect(g.name).toBe("ZNG");
+    expect(g.repos.map((r) => [r.name, r.cwd])).toEqual([["zng-app", "C:/Work/zng-app"], ["zng-api", "C:\\Work\\zng-api"]]);
+  });
+
+  it("is not made for a member that is not the home, a plain project, or a one-repo group", () => {
+    expect(groupOfRow({ projectId: "api", cwd: "C:/Work/zng-api" }, groups, projects)).toBeNull();
+    expect(groupOfRow({ projectId: "solo", cwd: "C:/Work/solo" }, groups, projects)).toBeNull();
+    expect(groupOfRow(row, [{ ...groups[0], repos: ["app"] }], projects)).toBeNull();
+  });
+
+  it("sums the todos of every member repo, and waits until every member's figure has landed", () => {
+    const g = groupOfRow(row, groups, projects);
+    const facts = { "C:/Work/zng-app": f(25, 1), "C:\\Work\\zng-api": f(2, 1) };
+    expect(groupFactsOf(g, facts).todos).toEqual({ open: 27, claimed: 2 });
+    expect(groupFactsOf(g, { "C:/Work/zng-app": f(25) })).toBeUndefined();
+    expect(groupFactsOf(g, { "C:/Work/zng-app": f(25), "C:\\Work\\zng-api": null }).todos.open).toBe(25);
+  });
+
+  it("draws the summed count on the row's todos chip", () => {
+    const g = groupOfRow(row, groups, projects);
+    const p = project("app", ["working"], { projectId: "app", cwd: "C:/Work/zng-app", group: g });
+    const facts = { "C:/Work/zng-app": f(25), "C:\\Work\\zng-api": f(2) };
+    expect(deriveJarvisProjects(side({ projects: [p], facts })).rows[0].todos).toMatchObject({ open: 27 });
+    expect(deriveJarvisProjects(side({ projects: [p], facts: { "C:/Work/zng-app": f(25) } })).rows[0].todos).toBe("loading");
   });
 });
 

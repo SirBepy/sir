@@ -5,7 +5,9 @@
 
 import { invoke } from "../../../shared/ipc";
 import { isRemote } from "../../../shared/transport";
-import type { Instance } from "../../../types/ipc.generated";
+import type { Instance, ProjectConfig, RepoGroup } from "../../../types/ipc.generated";
+import { refreshRepoGroups } from "../../../shared/repo-groups";
+import { groupOfRow } from "../../../shared/chat/dashboard/jarvis-group";
 import {
   FINISHED_KEEP_MS, sameQueue, type JarvisAsk, type JarvisAskKind, type JarvisChat, type JarvisFace, type JarvisProject, type JarvisSide, type JarvisSlot,
 } from "../../../shared/chat/dashboard/jarvis-model";
@@ -38,6 +40,8 @@ interface QueueWire {
 /** The queue is read again at most this often, and on a timer while the screen is up. */
 const READ_GAP_MS = 3000;
 const POLL_MS = 15_000;
+/** The groups and their projects are read again at most this often. */
+const GROUPS_GAP_MS = 60_000;
 
 const SLOT_OF: Record<ChatState, JarvisSlot> = { asking: "asking", working: "working", waiting: "queued", idle: "queued" };
 const NOTE_OF: Record<JarvisSlot, string> = { asking: "asks you", working: "working", queued: "queued", finished: "finished, not opened yet" };
@@ -128,6 +132,10 @@ export class JarvisSource {
   private timer: ReturnType<typeof setInterval> | null = null;
   private disposed = false;
   private readonly facts: ProjectFactsCache;
+  private groups: RepoGroup[] = [];
+  private projectCfg: ProjectConfig[] = [];
+  private cfgKey = "";
+  private groupsAt = 0;
 
   constructor(private readonly onChange: () => void) {
     this.facts = new ProjectFactsCache(onChange);
@@ -158,16 +166,47 @@ export class JarvisSource {
     }
   }
 
+  /** Reads the groups and the projects they name, now and then: a group's home row needs its members' folders. */
+  private loadGroups(): void {
+    if (this.disposed || isRemote() || Date.now() - this.groupsAt < GROUPS_GAP_MS) return;
+    this.groupsAt = Date.now();
+    void (async () => {
+      try {
+        const { api } = await import("../../../shared/api");
+        const [groups, listed] = await Promise.all([refreshRepoGroups(), api.listProjects()]);
+        const projects = (listed ?? []) as unknown as ProjectConfig[];
+        if (this.disposed) return;
+        const key = JSON.stringify([groups, projects.map((p) => [p.id, p.path, p.name])]);
+        this.groups = groups;
+        this.projectCfg = projects;
+        if (key !== this.cfgKey) {
+          this.cfgKey = key;
+          this.onChange();
+        }
+      } catch {
+        // The row keeps its own figures until the next read.
+      }
+    })();
+  }
+
   /** `phone`: the dashboard lays out as phone pages, which keep the P1 rows and read no git or todo figures. */
   side(sessions: readonly Instance[], phone = false): JarvisSide {
-    const projects = jarvisProjects(sessions);
+    this.loadGroups();
+    const projects = jarvisProjects(sessions).map((p) => {
+      const group = p.machineId ? null : groupOfRow(p, this.groups, this.projectCfg);
+      return group ? { ...p, group } : p;
+    });
     // The snapshot reads this PC's own folders: only a desktop window on this PC reads it for the card (a phone window
     // keeps the P1 rows), and a project of another machine draws no chips rather than a shimmer.
     const local = !phone && !isRemote();
-    const read = projects.filter((p) => local && p.chats.length > 0 && !p.machineId).map((p) => p.cwd);
+    const listed = projects.filter((p) => local && p.chats.length > 0 && !p.machineId);
+    // A group's home row also reads its other member repos.
+    const read = [...new Set(listed.flatMap((p) => (p.group ? p.group.repos.map((r) => r.cwd) : [p.cwd])))];
     if (read.length) this.facts.want(read);
     const known = this.facts.facts();
-    const facts = Object.fromEntries(projects.map((p) => [p.cwd, read.includes(p.cwd) ? known[p.cwd] : null]).filter(([, f]) => f !== undefined));
+    const facts = Object.fromEntries(
+      [...projects.map((p) => [p.cwd, read.includes(p.cwd) ? known[p.cwd] : null]), ...read.map((cwd) => [cwd, known[cwd]])].filter(([, f]) => f !== undefined),
+    );
     const faces = jarvisFaces(sessions, projects);
     const now = Date.now();
     // A phone window cannot read the queue (null); a desktop one that has not heard back yet draws none.

@@ -4,6 +4,8 @@
 // instance list, each project's dashboard snapshot), read by the view's source (jarvis-source.ts); this file only
 // shapes them, so no card regroups anything on the client.
 
+import { groupFactsOf, type JarvisGroup } from "./jarvis-group";
+
 /** What a queue item asks of Joe (the daemon's `AttentionKind`, snake_case on the wire). */
 export type JarvisAskKind = "question" | "yes_no" | "permission" | "secret" | "stuck" | "only_you" | "draft" | "reminder";
 
@@ -67,6 +69,8 @@ export interface JarvisProject {
   chats: JarvisChat[];
   /** Its chats that finished since local midnight, seen or not: the desktop row's "done today" count. */
   doneToday?: number;
+  /** Set on the row of a project group's home repo: the row then stands for the whole group (jarvis-group.ts). */
+  group?: JarvisGroup;
 }
 
 /** A project's branch as the daemon's dashboard snapshot reads it (`RepoShip`). */
@@ -243,7 +247,8 @@ function rowOf(project: JarvisProject, facts: JarvisSide["facts"]): ProjectRow {
   const chats = sortedChats(project.chats);
   const more = moreChipOf(chats);
   // Facts are keyed by path, and another machine's project can share a path with one of this PC's folders.
-  const f = project.machineId ? null : facts?.[project.cwd];
+  // A group's home row sums the todos of every member repo.
+  const f = project.machineId ? null : project.group ? groupFactsOf(project.group, facts) : facts?.[project.cwd];
   return {
     project: { ...project, chats },
     shown: more ? chats.slice(0, SLOTS - 1) : chats,

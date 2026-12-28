@@ -6,6 +6,8 @@
 // whenever a figure lands, so `sync` hands the panel the new row after every draw.
 
 import { escapeHtml } from "../../../shared/escape-html";
+import { fetchGroupParts } from "../backlog-panel/backlog-scope";
+import { todoKey, type RepoTodo } from "../backlog-panel/backlog-group";
 import { invoke } from "../../../shared/ipc";
 import { state } from "../state";
 import { normalizeKind } from "../../../shared/chat/chat-kinds";
@@ -84,8 +86,10 @@ export function planState(project: JarvisProject, sessions: readonly Instance[],
 
 function planHtml(ref: ProjectRef, st: FeaturesState): string {
   const p = ref.project;
-  return `<h4 class="cdash-h jpc-plan-h">${face(p, "jpc-hface")}<span class="cdash-h-t">${esc(p.name)}</span>`
-    + `<button type="button" class="jpc-hopen" data-jpc="open" aria-label="Open ${esc(p.name)}">Open<i class="ph ph-arrow-right" aria-hidden="true"></i></button></h4>`
+  // A group's home row stands for the group, so its panels carry the group's name.
+  const name = p.group?.name ?? p.name;
+  return `<h4 class="cdash-h jpc-plan-h">${face(p, "jpc-hface")}<span class="cdash-h-t">${esc(name)}</span>`
+    + `<button type="button" class="jpc-hopen" data-jpc="open" aria-label="Open ${esc(name)}">Open<i class="ph ph-arrow-right" aria-hidden="true"></i></button></h4>`
     + `<div class="pf-host"><div class="pf-list">${listHtml(st, { open: null, slots: trailSlots(PLAN_LINE_PX), selOf: activeChatOf })}</div></div>`;
 }
 
@@ -99,13 +103,21 @@ function gitHeader(ref: ProjectRef): string {
 
 export function todosHtml(ref: ProjectRef, todos: readonly AiTodoEntry[] | null | "failed"): string {
   const n = typeof ref.todos === "object" && ref.todos ? ref.todos : { open: Array.isArray(todos) ? todos.length : 0, claimed: 0 };
-  const head = `<div class="cp-header"><i class="ph ph-list-checks"></i>Todos<em>${n.open} open${n.claimed ? `, ${n.claimed} being worked on` : ""}</em></div>`;
+  const group = ref.project.group;
+  const head = `<div class="cp-header"><i class="ph ph-list-checks"></i>${group ? `${esc(group.name)} todos` : "Todos"}<em>${n.open} open${n.claimed ? `, ${n.claimed} being worked on` : ""}</em></div>`;
   if (todos === null) return head + `<div class="cp-empty"><i class="ph ph-spinner-gap cp-spin"></i> Loading todos&hellip;</div>`;
   if (todos === "failed") return head + `<p class="jpc-pop-none">Could not read the todos.</p>`;
   if (todos.length === 0) return head + `<p class="jpc-pop-none">No open todos.</p>`;
-  const lines = todoLines(todos).map((t) =>
-    `<button type="button" class="jv-line jpc-todo" data-jpc="todo" data-id="${esc(t.id)}"${t.claimed ? ` data-claimed title="Being worked on"` : ""}>`
-    + `<span class="jv-line-i"><i class="ph ${t.claimed ? "ph-circle-half" : "ph-circle"}" aria-hidden="true"></i></span><span class="jv-line-n">${esc(t.title)}</span></button>`).join("");
+  const home = group?.repos[0]?.id;
+  const lines = todoLines(todos).map((t) => {
+    const repo = (t as RepoTodo).repoName;
+    // Ids repeat across a group's repos. The home repo's todo opens by its plain id, as it always did in a chat that
+    // has only that repo's Backlog; another repo's by its repo-qualified key (the group Backlog's own row key).
+    const id = (t as RepoTodo).repoId && (t as RepoTodo).repoId !== home ? todoKey(t) : t.id;
+    return `<button type="button" class="jv-line jpc-todo" data-jpc="todo" data-id="${esc(id)}"${t.claimed ? ` data-claimed title="Being worked on"` : ""}>`
+      + `<span class="jv-line-i"><i class="ph ${t.claimed ? "ph-circle-half" : "ph-circle"}" aria-hidden="true"></i></span><span class="jv-line-n">${esc(t.title)}</span>`
+      + (repo ? `<span class="jpc-todo-repo" title="Todo in ${esc(repo)}">${esc(repo)}</span>` : "") + `</button>`;
+  }).join("");
   return head + `<div class="jv-list">${lines}</div>`
     + `<div class="jv-list jpc-pop-more"><button type="button" class="jv-line" data-jpc="all-todos"><span class="jv-line-i"><i class="ph ph-arrow-square-out" aria-hidden="true"></i></span><span class="jv-line-n">All ${todos.length} todos</span></button></div>`;
 }
@@ -239,8 +251,13 @@ export class ProjectsCardPops {
     }
     if (pop === "todos") {
       this.paint(anchor, todosHtml(ref, null), "jpc-pop jpc-pop-todos");
-      void invoke<AiBacklog>("list_ai_backlog", { cwd: ref.project.cwd, ...(ref.project.machineId ? { sessionId: ref.project.openId } : {}) })
-        .then((b): readonly AiTodoEntry[] | "failed" => b?.todos ?? [])
+      const g = ref.project.group;
+      // A group row lists the todos of every member repo, each tagged with its repo.
+      const read: Promise<readonly AiTodoEntry[]> = g
+        ? fetchGroupParts({ groupId: g.id, repos: g.repos }, () => undefined).then((r) => r.merged.todos)
+        : invoke<AiBacklog>("list_ai_backlog", { cwd: ref.project.cwd, ...(ref.project.machineId ? { sessionId: ref.project.openId } : {}) }).then((b) => b?.todos ?? []);
+      void read
+        .then((todos): readonly AiTodoEntry[] | "failed" => todos)
         .catch(() => "failed" as const)
         .then((todos) => {
           if (gen !== this.gen) return;
@@ -260,7 +277,8 @@ export class ProjectsCardPops {
       place: placeBeside,
       wire: (el) => {
         el.setAttribute("role", "dialog");
-        el.setAttribute("aria-label", `${this.refs.get(opened.key)?.project.name ?? ""} ${opened.pop}`);
+        const shown = this.refs.get(opened.key)?.project;
+        el.setAttribute("aria-label", `${shown?.group?.name ?? shown?.name ?? ""} ${opened.pop}`);
         fillShortAgo(el);
         el.addEventListener("click", (e) => this.onPanelClick(e, opened.key));
         focusInto(el, this.kbd);

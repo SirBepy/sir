@@ -374,7 +374,7 @@ class BacklogPanel implements BacklogPanelHandle {
     // make it fire on whatever unrelated scope arrives next.
     if (!this.scopeArgs()) return;
     this.wantedId = id;
-    if (this.backlog?.todos.some((t) => t.id === id)) {
+    if (this.backlog?.todos.some((t) => todoKey(t) === id || t.id === id)) {
       this.showWanted();
       this.render();
       this.loadDoc();
@@ -390,8 +390,8 @@ class BacklogPanel implements BacklogPanelHandle {
     const id = this.wantedId;
     if (!id || !this.backlog) return false;
     this.wantedId = null;
-    // A todo id repeats across a group's repos; the first match is the home repo's.
-    const found = this.backlog.todos.find((t) => t.id === id);
+    // A todo id repeats across a group's repos: a repo-qualified key names one exactly, a plain id the home repo's.
+    const found = this.backlog.todos.find((t) => todoKey(t) === id) ?? this.backlog.todos.find((t) => t.id === id);
     if (!found) {
       this.notices.showError(`${id} is not in this project's backlog`);
       return false;
