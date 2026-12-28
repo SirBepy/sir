@@ -130,7 +130,7 @@ describe("Permissions defaults", () => {
       expect(root.querySelector(`#${id}`)).not.toBeNull();
     }
     const titles = [...root.querySelectorAll(".kit-section-title")].map((e) => e.textContent);
-    expect(titles).toEqual(["Defaults", "Remembered rules"]);
+    expect(titles).toEqual(["Defaults", "Allow rules", "Remembered rules"]);
     dispose();
   });
 

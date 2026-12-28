@@ -62,6 +62,7 @@ const CLASSES = {
   list_ai_backlog: [PM],
   dashboard_snapshot: ["P", "the Jarvis Projects card reads each project's git and todo figures from this PC's own folders, in a desktop window only; a peer never reads this machine's folders by path"],
   attention_queue: [NO_ROW, "the Jarvis screen's Needs you reads this machine's own queue of asks (jarvis-source.ts), a desktop-pipe method on purpose; a phone window reads none and says so"],
+  open_group_in_vscode: [NO_ROW, "a Tauri command that opens VS Code on this PC's own folders from the Projects card's menu; a phone or a peer has nothing to open it on"],
 };
 
 /** The Feed's source: the dashboard views, the shared dashboard model and the chat's own draft card. */
