@@ -90,7 +90,9 @@ test.describe("view-harness / who a card says it comes from", () => {
     const chip = header(page).locator(".prompt-from--sub");
     await expect(chip).toHaveCount(1);
     await expect(chip).toHaveText("Review session code");
-    await expect(chip.locator("i.chat-kind-glyph")).toHaveCount(1);
+    // The chip leads with its chat's project icon, never the chat type icon (Joe, 2026-12-28).
+    await expect(chip.locator(".proj-face")).toHaveCount(1);
+    await expect(chip.locator("i.chat-kind-glyph")).toHaveCount(0);
     await expect(chip.locator("svg, img, .session-model-text")).toHaveCount(0);
     await page.waitForTimeout(700); // the card rises in; a shot mid-animation is washed out
     await capture(card(page), "card-asker-chip-lone-sub");
@@ -124,7 +126,8 @@ test.describe("view-harness / who a card says it comes from", () => {
     const chip = header(page).locator(".prompt-from--main");
     await expect(chip).toHaveCount(1);
     await expect(chip).toHaveText("Main chat");
-    await expect(chip.locator("i, svg")).toHaveCount(0);
+    await expect(chip.locator(".proj-face")).toHaveCount(1);
+    await expect(chip.locator("i.chat-kind-glyph, svg")).toHaveCount(0);
     await expect(header(page).locator(".prompt-from--sub")).toHaveCount(0);
     await page.waitForTimeout(700);
     await capture(card(page), "card-asker-chip-main-chat");
