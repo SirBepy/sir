@@ -2863,3 +2863,88 @@ test("0.2.185 Jarvis is home: Usage and Projects cards in its right column", asy
   await shoot(page, right, V185, "jarvis-home", 16);
 });
 // 0.2.185 entry added to src/changelog/entries.ts: contract unchanged (reviewed).
+
+const V186 = "0.2.186";
+test("0.2.186 Projects card: right-click menu with the Open in flyout", async ({ page }) => {
+  await openJarvis(page, "desktop", { inChats: true });
+  const card = page.locator("#session-pane .jv-projects");
+  await page.locator('#session-pane .jpc-row[aria-label^="conductor: "]').click({ button: "right" });
+  const menu = page.locator(".jpc-menu:not(.jpc-flyout)");
+  await menu.waitFor();
+  await menu.getByText("Open in").hover();
+  const flyout = page.locator(".jpc-flyout");
+  await flyout.waitFor();
+  await page.waitForTimeout(500);
+  await page.addStyleTag({ content: "#test-build-banner { display: none !important; }" });
+  const boxes = [await card.boundingBox(), await menu.boundingBox(), await flyout.boundingBox()].filter((b): b is NonNullable<typeof b> => !!b);
+  await shootUnion(page, boxes, V186, "projects-card-menu", 16);
+});
+test("0.2.186 Jarvis Feed holds every project's cards", async ({ page }) => {
+  await openJarvis(page, "desktop", { inChats: true });
+  const feed = page.locator('#session-pane [data-zone="feed"]');
+  await feed.locator('[data-fd-item="ask:rg1/q2"]').waitFor();
+  await page.waitForTimeout(600);
+  await page.addStyleTag({ content: "#test-build-banner { display: none !important; }" });
+  // The first four cards, each led by its project's face: a taller crop would pull in the right column.
+  const items = await feed.locator(".fd-item").all();
+  const boxes = (await Promise.all(items.slice(0, 4).map((i) => i.boundingBox()))).filter((b): b is NonNullable<typeof b> => !!b);
+  await shootUnion(page, boxes, V186, "jarvis-feed-projects", 14);
+});
+test("0.2.186 Permissions page can add an allow rule", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 900 });
+  const global = "C:/Users/joe/.claude/settings.json";
+  await mountView(page, {
+    view: "settings-permissions",
+    invoke: {
+      get_settings: { theme: "void", poll_interval_secs: 900, projects: [{ id: "p1", path: "C:/code/zng-app", name: "zng-app" }, { id: "p2", path: "C:/code/sir", name: "sir" }] },
+      cli_permissions_get: {
+        global: { path: global, rules: ["Workflow", "Bash(git status*)"] },
+        projects: { "C:/code/zng-app": { path: "C:/code/zng-app/.claude/settings.local.json", rules: ["Edit(C:/code/zng-app/**)"] }, "C:/code/sir": { path: "C:/code/sir/.claude/settings.local.json", rules: [] } },
+      },
+    },
+  });
+  const section = page.locator("#perm-allow");
+  await section.locator(".perm-allow__rule").first().waitFor();
+  await section.locator(".perm-add__rule").fill("mcp__cc_conductor__spawn_chat");
+  await page.waitForTimeout(1500);
+  await page.addStyleTag({ content: "#test-build-banner { display: none !important; }" });
+  const boxes = [await section.locator(".perm-add").boundingBox(), await section.locator(".perm-allow__block").first().boundingBox(), await section.locator(".perm-allow__block").nth(1).boundingBox()].filter((b): b is NonNullable<typeof b> => !!b);
+  await shootUnion(page, boxes, V186, "allow-rules", 20);
+});
+test("0.2.186 A project's new-chat box goes to Jarvis", async ({ page }) => {
+  const CWD = "C:/Projects/alpha";
+  const jarvis = sessionInstance({ session_id: "jarvis-1", name: "Jarvis", pid: 101, cwd: "C:/Users/joe/jarvis", jarvis: true, busy: false, awaiting: "done" });
+  const rows = [jarvis];
+  await page.setViewportSize({ width: 900, height: 420 });
+  await mountView(page, {
+    view: "sessions",
+    invoke: {
+      ...SESSIONS_BASE_INVOKE,
+      list_instances: rows, get_active_sessions: rows, list_subchats_on: ["jarvis-1"],
+      list_projects: [{ id: "p-alpha", path: CWD, name: "alpha", default_model: null, default_effort: null, main_chat_id: null }],
+      dashboard_list_targets: [{
+        target: { kind: "group", id: "g-alpha", name: "alpha", repos: [{ cwd: CWD, name: "alpha", project_id: null }] },
+        last_active_ms: 0, live_count: 0, question_count: 0, working_count: 0,
+      }],
+      start_session: "real-new", send_message: null, set_auto_accept: null,
+      set_composer_draft: { updated_at: "2026-11-06T00:00:00.000Z" }, clear_composer_draft: { updated_at: "2026-11-06T00:00:00.000Z" },
+      get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
+      load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
+      context_status: null, list_slash_commands: [], list_auto_accept: [],
+    },
+  });
+  await page.waitForFunction(() => typeof (window as unknown as { __launchDraftForTest?: unknown }).__launchDraftForTest === "function");
+  await page.evaluate(() => {
+    (window as unknown as { __launchDraftForTest: (p: { path: string; name: string }, c: Record<string, unknown>) => void })
+      .__launchDraftForTest({ path: "C:/Projects/alpha", name: "alpha" }, { model: "sonnet", effort: "low", accountId: "acc1", subchatsOn: true });
+  });
+  await page.locator("#session-pane .session-composer .composer-textarea").waitFor();
+  const route = page.locator("#session-pane .draft-main-route");
+  await expect(route).toContainText("Goes to Jarvis, for alpha");
+  await page.locator("#session-pane .session-composer .composer-textarea").fill("Add a dark mode toggle to the settings page");
+  await page.waitForTimeout(500);
+  await page.addStyleTag({ content: "#test-build-banner { display: none !important; }" });
+  const boxes = [await route.boundingBox(), await page.locator("#session-pane .session-composer").boundingBox()].filter((b): b is NonNullable<typeof b> => !!b);
+  await shootUnion(page, boxes, V186, "new-chat-to-jarvis", 24);
+});
+// 0.2.186 entry added to src/changelog/entries.ts: contract unchanged (reviewed).

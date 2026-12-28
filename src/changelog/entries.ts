@@ -18,6 +18,10 @@
 // split reads only `image`, so a change nobody can see in the UI (a fix, a
 // "not there yet" list) is simply a card without one.
 
+import projectsCardMenu from "./img/0.2.186/projects-card-menu.png";
+import jarvisFeedProjects from "./img/0.2.186/jarvis-feed-projects.png";
+import newChatToJarvis from "./img/0.2.186/new-chat-to-jarvis.png";
+import allowRules from "./img/0.2.186/allow-rules.png";
 import jarvisHome from "./img/0.2.185/jarvis-home.png";
 import needsYouLoading from "./img/0.2.184/needs-you-loading.png";
 import settingsPage from "./img/0.2.184/settings-page.png";
@@ -166,6 +170,76 @@ export interface ChangelogEntry {
 }
 
 export const ENTRIES: ChangelogEntry[] = [
+  {
+    version: "0.2.186",
+    date: "2026-12-28",
+    items: [
+      {
+        icon: "ph-kanban",
+        title: "Projects card, tidier",
+        caption: "Right-click a project for its actions, and read what every count means.",
+        image: projectsCardMenu,
+        alt: "The Projects card with a right-click menu open on a project and its Open in list showing VS Code, Terminal and Explorer",
+        details: [
+          "Right-click a project row for Open project, New chat, Project settings, Open in (VS Code, Terminal, Explorer) and Copy path.",
+          "The column icons over the counts are gone; hover a count to read what it counts.",
+          "The All projects label is a button that opens the project picker.",
+          "A project group's row adds up every repo's todos, and its panels list each repo's todos, tagged with the repo.",
+          "The git chip is grey arrows with their counts, and every project face is one tile of the same size.",
+          "A project's screen lists the open chats Jarvis counts as running there.",
+          "Every chat of a group's home repo shows the whole group's todos in its Backlog.",
+        ],
+      },
+      {
+        icon: "ph-newspaper",
+        title: "Every project in Jarvis's Feed",
+        caption: "Jarvis's Feed shows each project's cards again, led by that project's face.",
+        image: jarvisFeedProjects,
+        alt: "Jarvis's Feed: question and report cards, each led by the face of the project it came from",
+        details: [
+          "Jarvis's Feed holds every project's own cards, not only Jarvis's own and the open questions.",
+          "Question cards from every project show up on Jarvis again.",
+          "A question card's chips lead with the asking chat's project icon instead of the chat icon.",
+          "A question you answered by typing in the chat comes off the Feed, and no longer counts as waiting on you.",
+        ],
+      },
+      {
+        icon: "ph-paper-plane-tilt",
+        title: "New chats go to Jarvis",
+        caption: "A project's new-chat box sends your ask to Jarvis, which starts the chat in that project.",
+        image: newChatToJarvis,
+        alt: "A project's new-chat box with the line Goes to Jarvis, for alpha above the message field and a Plain chat instead switch",
+        details: [
+          "The line above the box reads Goes to Jarvis, for the project; Plain chat instead starts an ordinary chat.",
+          "While no Jarvis runs, the box still sends to the project's own main chat.",
+          "Jarvis starts every ask as a chat in the project it was for, with no hidden helpers.",
+          "Jarvis's limit of ten started chats now counts per project, so many projects no longer slow it down.",
+        ],
+      },
+      {
+        icon: "ph-shield-check",
+        title: "Add allow rules yourself",
+        caption: "Permissions can add a tool Claude may use without asking, for all projects or one.",
+        image: allowRules,
+        alt: "The Allow rules section of Permissions: a rule field, a project picker, an Add rule button and the rules already allowed",
+        details: [
+          "Allow rules lists what Claude already may use without asking, for all projects and for each project.",
+          "Type a tool name or a pattern like Bash(git status*), pick where it applies and press Add rule.",
+          "Each rule has a bin to take it away again.",
+          "The /permissions command opens this page instead of the Settings index.",
+        ],
+      },
+      {
+        icon: "ph-text-aa",
+        title: "Chat names stay",
+        caption: "A chat you start with a name keeps it as its title.",
+        details: [
+          "A chat started with a name keeps that name in the hover list, the sidebar and the Chats pane.",
+          "Only a chat with no name gets a title made from its first message.",
+        ],
+      },
+    ],
+  },
   {
     version: "0.2.185",
     date: "2026-12-27",
