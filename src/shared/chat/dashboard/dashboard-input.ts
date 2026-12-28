@@ -16,6 +16,7 @@ import type { ReminderSide } from "./reminder-model";
 import type { DraftStoreSide } from "./drafts-model";
 import type { SubCardEntry } from "../subchat-cards";
 import type { JarvisSide } from "./jarvis-model";
+import type { ProjectFeed } from "./jarvis-feed";
 
 export interface DashboardInput {
   messages: readonly RenderedMessage[];
@@ -95,6 +96,8 @@ export interface DashboardInput {
   /** The Jarvis chat's screen (jarvis-model.ts): every project's chats and the queue of asks. Present only for the
    *  Jarvis chat; any other chat's dashboard draws none of its three cards. */
   jarvis?: JarvisSide;
+  /** Only the Jarvis chat: every other project's own Feed rows (jarvis-feed.ts `projectFeedCandidates`). */
+  projectFeeds?: readonly ProjectFeed[];
 }
 
 /** The prompt id and question strings of the answer card on screen. */

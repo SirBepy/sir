@@ -80,9 +80,52 @@ function withProject<C extends FeedCandidate>(c: C, side: JarvisSide, jarvisId: 
   return { ...c, writer: { ...c.writer, name: face.name }, ask };
 }
 
-/** The Jarvis chat's Feed candidates: its own, with every tiny yes/no from another project named, plus every project's asks
- *  and every put-aside new-chat draft. */
-export function withJarvisAsks(cands: readonly FeedCandidate[], side: JarvisSide, jarvisId: string | null | undefined): FeedCandidate[] {
+/** One project's own Feed rows as its main chat derived them (dashboard-feed.ts `feedCandidates` over that chat's transcript),
+ *  with the face the cards lead with. The source (project-feeds.ts) makes one per project. */
+export interface ProjectFeed {
+  /** The project's main chat. */
+  chatId: string;
+  cwd: string;
+  name: string;
+  machineId: string | null;
+  openId: string;
+  rows: readonly FeedCandidate[];
+}
+
+/** The kind a project's own row carries as its `ask`: not a question that waits in that chat (`WAITS_IN_ITS_CHAT`), so Reply on
+ *  the card writes a message to the project's chat. */
+export const PROJECT_UPDATE_KIND = "update";
+
+/** Rows that only mean something inside the chat that wrote them: a draft's buttons, a tiny yes/no, a reminder and a rodge draft
+ *  each act through that chat's own stores (the queue's asks above already carry the ones that wait on Joe). */
+const chatBound = (c: FeedCandidate): boolean => !!(c.draftId || c.tiny || c.reminder || c.rodgeId || c.kind === "draft");
+
+/** The Feed's candidates for what other projects' chats said: each row of each project, led by that project's face. A row keeps
+ *  its own text, kind and time, so the Feed's contract places it as it would in the project. Its key is its own (`pf:<chat>:<key>`):
+ *  two projects' rows never fold into one card, and a mark Joe writes here stays on the Jarvis chat. Nothing of the Jarvis chat's
+ *  own, and no row from the Jarvis chat itself, comes through. */
+export function projectFeedCandidates(feeds: readonly ProjectFeed[] | undefined, jarvisId: string | null | undefined): TopicCandidate[] {
+  if (!feeds) return [];
+  return feeds
+    .filter((f) => f.chatId !== jarvisId)
+    .flatMap((f) => {
+      const ask: FeedAskRef = { chatId: f.chatId, kind: PROJECT_UPDATE_KIND, cwd: f.cwd, projectName: f.name, machineId: f.machineId, openId: f.openId };
+      return f.rows
+        .filter((c) => !chatBound(c))
+        .map((c): TopicCandidate => ({
+          // A sub keeps its own name and id (its rows still fold by job); the project's own rows are the project's.
+          ...c, key: `pf:${f.chatId}:${c.key}`, writer: c.writer.own || !c.writer.id ? { id: null, name: f.name, own: false } : c.writer,
+          // The rows were counted in the project's own transcript: no turn to fold with, no Jarvis transcript row to read its context from.
+          turn: null, contextKey: null, order: 0, ask,
+        }));
+    });
+}
+
+/** The Jarvis chat's Feed candidates: its own, with every tiny yes/no from another project named, plus every project's asks,
+ *  every project's own rows (`feeds`) and every put-aside new-chat draft. */
+export function withJarvisAsks(
+  cands: readonly FeedCandidate[], side: JarvisSide, jarvisId: string | null | undefined, feeds?: readonly ProjectFeed[],
+): FeedCandidate[] {
   const parked = (side.parked ?? []).map((d, i) => parkedDraftCandidate(d, i));
-  return [...cands.map((c) => withProject(c, side, jarvisId)), ...jarvisAskCandidates(side, jarvisId), ...parked];
+  return [...cands.map((c) => withProject(c, side, jarvisId)), ...jarvisAskCandidates(side, jarvisId), ...projectFeedCandidates(feeds, jarvisId), ...parked];
 }

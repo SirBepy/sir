@@ -86,6 +86,7 @@ import { ACTIVE_QUESTION_EVENT, activeCardFor } from "../permission-modal/questi
 import { feedPending, markFeedUploaded } from "./feed-legacy-marks";
 import { attachSubHover } from "./sub-hover";
 import { JarvisSource } from "./jarvis-source";
+import { ProjectFeeds } from "./project-feeds";
 import { ProjectsCardPops } from "./projects-card-pops";
 import type { JarvisParkedDraft, ProjectsState } from "../../../shared/chat/dashboard/jarvis-model";
 import { hydrateProjectTechIcons } from "../../../shared/projects";
@@ -194,6 +195,8 @@ export class ChatDashboard {
   private lastInput: DashboardInput | null = null;
   /** The Jarvis chat's queue of asks (jarvis-source.ts); made on the first draw of a Jarvis chat, never for another. */
   private jarvis: JarvisSource | null = null;
+  /** Every other project's own Feed rows, read from its main chat's transcript (project-feeds.ts); the Jarvis chat's only. */
+  private projectFeeds: ProjectFeeds | null = null;
   /** The desktop Projects card's panels, wired to its slot while the slot lives. */
   private projectPops: ProjectsCardPops | null = null;
   /** The phone's two swipe pages (phone-pages.ts); null on the desktop. */
@@ -557,14 +560,22 @@ export class ChatDashboard {
       this.doneHistory.ensure(subItems.filter((i) => i.kind === "finished").map((i) => `${i.id}:${i.finishedAt ?? ""}`).sort().join(","));
     }
     let jarvis: DashboardInput["jarvis"];
+    let projectFeeds: DashboardInput["projectFeeds"];
     if (isJarvisChat(this.renderer.sessionId)) {
       this.jarvis ??= new JarvisSource(() => this.schedule());
       this.jarvis.ensure();
       jarvis = { ...this.jarvis.side(state.sessions, this.phone !== null), parked: parkedDraftsOf(state.parkedDrafts) };
-    } else if (this.jarvis) {
-      // This dashboard now shows another chat: stop reading the queue for it.
-      this.jarvis.dispose();
+      // The transcripts are on this PC: a phone window (or a paired machine's) reads none and keeps the queue's asks only.
+      if (!isRemote() && this.phone === null) {
+        this.projectFeeds ??= new ProjectFeeds(this.renderer.constructor as new (el: HTMLElement) => ChatRenderer, () => this.schedule());
+        projectFeeds = this.projectFeeds.sync(jarvis.projects, this.renderer.sessionId);
+      }
+    } else {
+      // This dashboard now shows another chat: stop reading the queue and the projects for it.
+      this.jarvis?.dispose();
       this.jarvis = null;
+      this.projectFeeds?.dispose();
+      this.projectFeeds = null;
     }
     const subsWaiting = mainChat ? this.subKinds.waiting(subItems.map((i) => i.id)) : undefined;
     this.subsWorking = subItems.filter((i) => i.kind === "working").length;
@@ -599,10 +610,11 @@ export class ChatDashboard {
       openCard: this.renderer.sessionId ? activeCardFor(this.renderer.sessionId) : null,
       feed: this.feed.marks(),
       // On the Jarvis chat the queue's first read is part of the Feed: before it, no asks is not "nothing needs Joe".
-      feedLoading: !!this.renderer.sessionId && (this.renderer.historyPending || !this.feed.marksKnown() || !!jarvis?.loading),
+      feedLoading: !!this.renderer.sessionId && (this.renderer.historyPending || !this.feed.marksKnown() || !!jarvis?.loading || !!this.projectFeeds?.loading()),
       subCards: this.renderer.subCardPool,
       mainChat,
       jarvis,
+      projectFeeds,
       doneHistory: mainChat ? this.doneHistory.data() : null,
       doneHistoryMore: mainChat && this.doneHistory.more(),
       subKinds: this.subKinds.kinds,
@@ -1318,6 +1330,7 @@ export class ChatDashboard {
     this.usage.detach();
     this.features.dispose();
     this.jarvis?.dispose();
+    this.projectFeeds?.dispose();
     this.projectPops?.dispose();
     this.doneHistory.dispose();
     this.subKinds.dispose();
