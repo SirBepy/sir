@@ -295,7 +295,7 @@ test.describe("view-harness / project dashboard", () => {
     // The page names its repos; the project list and the group's home repo come from their own reads.
     await mountWithDashboard(page, {
       list_projects: ZIRTUE_CWDS.map((cwd, i) => ({ id: `p-z${i}`, path: cwd, name: cwd.split("/").pop(), main_chat_id: null })),
-      list_repo_groups: [{ id: "g-zirtue", name: "Zirtue", repos: ["p-z0", "p-z1", "p-z2", "p-z3"], home_repo_id: "p-z3", defaults: {} }],
+      list_repo_groups: [{ id: "g-zirtue", name: "Zirtue", repos: ["p-z0", "p-z1", "p-z2", "p-z3"], home_repo_id: "p-z0", defaults: {} }],
     });
     await openPageFrom(page, "z-w");
     await expect(page.locator(".pd-qa-host.is-page [data-pd-new-main-chat]")).toHaveText("+ New main chat");
@@ -307,7 +307,7 @@ test.describe("view-harness / project dashboard", () => {
     });
 
     await page.keyboard.press("Control+n");
-    await expect.poll(pending).toEqual({ path: "C:/Projects/zng-api", name: "Zirtue", newMainChat: true });
+    await expect.poll(pending).toEqual({ path: "C:/Projects/zng-app", name: "Zirtue", newMainChat: true });
     await expect(page.locator(".pd-root.is-page")).toHaveCount(0);
     await expect(page.locator(".pd-root.is-draft .pd-reports")).toBeVisible();
     // The draft's cards arrive in one fade; the picture waits for it to end.
@@ -317,7 +317,7 @@ test.describe("view-harness / project dashboard", () => {
     await openPageFrom(page, "z-w");
     await page.evaluate(async () => { (await import("/views/sessions/state.ts")).state.pendingNewSession = null; });
     await page.locator(".pd-qa-host.is-page [data-pd-new-main-chat]").click();
-    await expect.poll(pending).toEqual({ path: "C:/Projects/zng-api", name: "Zirtue", newMainChat: true });
+    await expect.poll(pending).toEqual({ path: "C:/Projects/zng-app", name: "Zirtue", newMainChat: true });
   });
 
   test("Ctrl+Shift+D opens the open chat's project page", async ({ page }) => {
