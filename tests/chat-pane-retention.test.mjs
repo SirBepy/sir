@@ -132,6 +132,43 @@ describe("chat pane cache", () => {
     ]);
   });
 
+  it("never evicts or parks the pinned Jarvis chat, and it does not count against the cap", async () => {
+    invokeMock.mockResolvedValue(emptyPage());
+    const jel = document.createElement("div");
+    const jarvis = new ChatRenderer(jel);
+    await jarvis.attach("jv");
+    cache.retainChat("jv", jarvis, jel, { pinned: true });
+    for (let i = 0; i < 6; i++) {
+      const el = document.createElement("div");
+      const r = new ChatRenderer(el);
+      await r.attach(`pin-${i}`);
+      cache.retainChat(`pin-${i}`, r, el);
+    }
+    expect(cache.retainedChatIds()).toEqual(["jv", "pin-1", "pin-2", "pin-3", "pin-4", "pin-5"]);
+    cache.backgroundRetainedChat("jv");
+    sessionEvents.pushSynthetic("jv", userEvent("while-away", 0));
+    expect(jarvis.parkedEventCount).toBe(0);
+    expect(jarvis.messages.length).toBe(1);
+    expect(cache.takeRetainedChat("jv")?.renderer).toBe(jarvis);
+  });
+
+  it("tells a listener which renderer was let go, so what was kept for it goes too", async () => {
+    invokeMock.mockResolvedValue(emptyPage());
+    const el = document.createElement("div");
+    const r = new ChatRenderer(el);
+    await r.attach("sess-gone");
+    cache.retainChat("sess-gone", r, el, { pinned: true });
+    const seen = [];
+    const off = cache.onRetainedChatDropped((renderer) => seen.push(renderer));
+    cache.takeRetainedChat("sess-gone");
+    cache.retainChat("sess-gone", r, el, { pinned: true });
+    // Taking a chat back on screen is not letting it go.
+    expect(seen).toEqual([]);
+    cache.dropRetainedChat("sess-gone");
+    off();
+    expect(seen).toEqual([r]);
+  });
+
   it("drops a retained chat whose parked backlog outgrew a cold reload", async () => {
     invokeMock.mockResolvedValue(emptyPage());
     const el = document.createElement("div");

@@ -113,7 +113,8 @@ export class UsageCard {
     }, RESET_TICK_MS);
   }
 
-  private stopTick(): void {
+  /** Also called when the dashboard is parked: a card taken off screen under the pointer gets no pointerleave. */
+  stopTick(): void {
     if (this.tick !== null) clearInterval(this.tick);
     this.tick = null;
   }

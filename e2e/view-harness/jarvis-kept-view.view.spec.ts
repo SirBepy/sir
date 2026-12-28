@@ -1,0 +1,105 @@
+// asserts: src/views/sessions/chat-dashboard/chat-dashboard.ts, src/views/sessions/chat-pane-cache.ts, src/views/sessions/active-session.ts, src/views/sessions/active-session-mount.ts, src/views/sessions/sessions-teardown.ts
+import { test, expect, type Page } from "@playwright/test";
+import { openChat } from "./harness";
+import { openJarvis } from "./visual-review-scenes";
+
+// Joe, 2026-12-28: going from Jarvis into a project chat or a project page and back took a second, because the Jarvis
+// screen was built again each time (the queue read, every project's transcript replayed into the Feed). The Jarvis
+// dashboard is now kept while Joe is away: the way back puts the same element in the pane, with its scroll, and reads
+// nothing again.
+
+type Core = { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
+type Probe = { __calls: Record<string, number>; __skelSeen: boolean; __watchSkel: boolean };
+
+async function openKeptJarvis(page: Page): Promise<void> {
+  await openJarvis(page, "desktop", { inChats: true });
+  await page.setViewportSize({ width: 1280, height: 520 });
+  await expect(page.locator('#session-pane [data-zone="feed"] [data-fd-item]').first()).toBeVisible();
+  await expect(page.locator("#session-pane .cdash-feed.is-loading")).toHaveCount(0);
+  await page.evaluate(() => {
+    const w = window as unknown as Probe & { __TAURI__: { core: Core } };
+    w.__calls = {};
+    w.__skelSeen = false;
+    w.__watchSkel = false;
+    const core = w.__TAURI__.core;
+    const orig = core.invoke;
+    core.invoke = (cmd, args) => {
+      w.__calls[cmd] = (w.__calls[cmd] ?? 0) + 1;
+      return orig(cmd, args);
+    };
+    // Every frame on the way back: the Jarvis Feed's loading skeleton must never show. Only a Jarvis dashboard
+    // counts (its Projects card), not the project chat's own Feed on the way there.
+    const tick = (): void => {
+      if (w.__watchSkel && document.querySelector("#session-pane .cdash:has(.jv-projects) .cdash-feed.is-loading")) w.__skelSeen = true;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    (document.querySelector("#session-pane .cdash") as HTMLElement & { __mark?: string }).__mark = "kept";
+  });
+}
+
+/** Scrolls the first scroller inside the Jarvis dashboard and returns its offset. */
+const scrollDashboard = (page: Page): Promise<number> => page.evaluate(() => {
+  const dash = document.querySelector<HTMLElement>("#session-pane .cdash")!;
+  const scroller = [dash, ...dash.querySelectorAll<HTMLElement>("*")].find((n) => n.scrollHeight > n.clientHeight + 20 && /auto|scroll/.test(getComputedStyle(n).overflowY));
+  if (!scroller) throw new Error("nothing scrolls in the Jarvis dashboard at this size");
+  scroller.dataset.keptScroller = "1";
+  scroller.scrollTop = 40;
+  return scroller.scrollTop;
+});
+
+const dashIsKept = (page: Page): Promise<boolean> =>
+  page.evaluate(() => (document.querySelector("#session-pane .cdash") as (HTMLElement & { __mark?: string }) | null)?.__mark === "kept");
+
+test("desktop: a project chat and back puts the same Jarvis dashboard back, scrolled where it was, with no reload", async ({ page }) => {
+  await openKeptJarvis(page);
+  const top = await scrollDashboard(page);
+  expect(top).toBeGreaterThan(0);
+
+  await openChat(page, "cc");
+  await expect(page.locator("#session-pane .session-header")).toContainText("conductor", { ignoreCase: true });
+  // Off screen: no Jarvis dashboard in the pane, its project panels gone with it.
+  await expect.poll(() => dashIsKept(page)).toBe(false);
+
+  await page.evaluate(() => { (window as unknown as Probe).__watchSkel = true; });
+  const t0 = Date.now();
+  await openChat(page, "jarvis");
+  await expect.poll(() => dashIsKept(page)).toBe(true);
+  await expect(page.locator('#session-pane [data-zone="feed"] [data-fd-item]').first()).toBeVisible();
+  console.log(`[jarvis-kept] back to a filled Jarvis Feed in ${Date.now() - t0} ms`);
+  const back = await page.evaluate(() => ({
+    top: document.querySelector<HTMLElement>("#session-pane .cdash [data-kept-scroller]")?.scrollTop ?? -1,
+    calls: (window as unknown as Probe).__calls,
+    skel: (window as unknown as Probe).__skelSeen,
+  }));
+  expect(back.top).toBe(top);
+  expect(back.skel).toBe(false);
+  // The queue and the project transcripts are not read again: the kept sources are live.
+  expect(back.calls.attention_queue ?? 0).toBe(0);
+});
+
+test("desktop: the parked Jarvis dashboard goes when its transcript is let go", async ({ page }) => {
+  await openKeptJarvis(page);
+  await openChat(page, "cc");
+  const keptAfter = await page.evaluate(async () => {
+    const dash = await import("/views/sessions/chat-dashboard/chat-dashboard.ts");
+    const cache = await import("/views/sessions/chat-pane-cache.ts");
+    const parked = dash.keptChatDashboard() !== null;
+    cache.dropRetainedChat("jarvis");
+    return { parked, after: dash.keptChatDashboard() !== null };
+  });
+  expect(keptAfter).toEqual({ parked: true, after: false });
+});
+
+test("desktop: a project page and back keeps the Jarvis dashboard too", async ({ page }) => {
+  await openKeptJarvis(page);
+  // dismountActivePane is what a project page does before it draws (dashboard-page.ts).
+  await page.evaluate(async () => {
+    const { dismountActivePane } = await import("/views/sessions/active-session.ts");
+    dismountActivePane({ rerenderSidebar: false });
+  });
+  await expect(page.locator("#session-pane .cdash")).toHaveCount(0);
+  await openChat(page, "jarvis");
+  await expect.poll(() => dashIsKept(page)).toBe(true);
+  expect(await page.evaluate(() => (window as unknown as Probe).__calls.attention_queue ?? 0)).toBe(0);
+});

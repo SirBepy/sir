@@ -17,6 +17,9 @@ export interface RetainedChat {
   renderer: ChatRenderer;
   /** The `.session-messages` element `renderer` owns and renders into. */
   messagesEl: HTMLElement;
+  /** The Jarvis chat, Joe's home screen: never evicted and never parked, so going back to it
+   *  never waits on a reload or a drain (Joe, 2026-12-28, the memory is accepted). */
+  pinned?: boolean;
 }
 
 // Insertion-ordered, and every hit re-inserts, so the first key is always the
@@ -46,21 +49,32 @@ export function isRetainedRenderer(renderer: ChatRenderer): boolean {
   return false;
 }
 
-export function retainChat(sessionId: string, renderer: ChatRenderer, messagesEl: HTMLElement): void {
+export function retainChat(sessionId: string, renderer: ChatRenderer, messagesEl: HTMLElement, opts: { pinned?: boolean } = {}): void {
   retained.delete(sessionId);
-  retained.set(sessionId, { renderer, messagesEl });
-  while (retained.size > CAPACITY) {
-    const lru = retained.keys().next().value;
-    if (lru === undefined) break;
-    dropRetainedChat(lru);
+  retained.set(sessionId, { renderer, messagesEl, pinned: opts.pinned === true });
+  // A pinned chat does not count against the cap and is never the one dropped.
+  for (;;) {
+    const unpinned = [...retained].filter(([, e]) => !e.pinned);
+    if (unpinned.length <= CAPACITY) break;
+    dropRetainedChat(unpinned[0]![0]);
   }
 }
 
-/** Park live rendering for a chat leaving the screen. */
+/** Park live rendering for a chat leaving the screen. A pinned chat keeps rendering
+ *  off-screen, so its return has nothing to drain. */
 export function backgroundRetainedChat(sessionId: string): void {
   const hit = retained.get(sessionId);
-  if (!hit) return;
+  if (!hit || hit.pinned) return;
   hit.renderer.pauseLiveRender();
+}
+
+/** Told when a retained transcript is let go, so what was kept for it (the parked Jarvis
+ *  dashboard, chat-dashboard.ts) does not outlive it. */
+const droppedListeners = new Set<(renderer: ChatRenderer) => void>();
+
+export function onRetainedChatDropped(fn: (renderer: ChatRenderer) => void): () => void {
+  droppedListeners.add(fn);
+  return () => droppedListeners.delete(fn);
 }
 
 export function dropRetainedChat(sessionId: string): void {
@@ -69,6 +83,7 @@ export function dropRetainedChat(sessionId: string): void {
   retained.delete(sessionId);
   hit.renderer.detach();
   hit.messagesEl.remove();
+  for (const fn of droppedListeners) fn(hit.renderer);
 }
 
 /** Follow a session id change (pending placeholder -> real id, takeover).

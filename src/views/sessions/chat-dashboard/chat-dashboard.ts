@@ -90,6 +90,7 @@ import { JarvisSource } from "./jarvis-source";
 import { ProjectFeeds } from "./project-feeds";
 import { ProjectsCardPops } from "./projects-card-pops";
 import { openProject } from "./open-project";
+import { onRetainedChatDropped } from "../chat-pane-cache";
 import type { JarvisParkedDraft, ProjectsState } from "../../../shared/chat/dashboard/jarvis-model";
 import { hydrateProjectTechIcons } from "../../../shared/projects";
 import "./chat-dashboard.css";
@@ -169,10 +170,15 @@ export class ChatDashboard {
   private wasBusy = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private barObserver: MutationObserver | null = null;
-  /** The chat's status line, and where it lives when the Plan card is not drawn. */
-  private readonly bar: HTMLElement | null;
-  private readonly barHome: HTMLElement | null;
+  /** The chat's status line, and where it lives when the Plan card is not drawn. Both belong to the
+   *  pane's chrome, which is rebuilt on every open, so a kept dashboard finds them again (adopt). */
+  private bar: HTMLElement | null;
+  private barHome: HTMLElement | null;
   private disposed = false;
+  /** Off screen but alive (park): the sources keep reading, nothing draws until adopt. */
+  private parked = false;
+  /** Scroll offsets inside the dashboard when it was parked, put back when it is adopted. */
+  private parkedScroll: { n: HTMLElement; top: number; left: number }[] = [];
   /** Patches the Plan card's ages in place; no redraw, so no motion replays. */
   private agoTimer: ReturnType<typeof setInterval> | null = null;
   /** What the daemon remembers for the chat's answers, read by the Feed's derive (answers-side.ts). */
@@ -245,6 +251,7 @@ export class ChatDashboard {
     this.schedule();
   };
   private readonly onDocClick = (e: MouseEvent): void => {
+    if (this.parked) return;
     // A project's lines close on a click anywhere but the Projects card's own controls and lines.
     if (this.ui.jvOpen !== null && !(e.target as Element).closest?.(".jv-open, [data-act^='jv-']")) {
       this.ui.jvOpen = null;
@@ -256,6 +263,7 @@ export class ChatDashboard {
     this.render();
   };
   private readonly onKey = (e: KeyboardEvent): void => {
+    if (this.parked) return;
     if (e.key === "Escape" && this.ui.earlierOpen) {
       this.ui.earlierOpen = false;
       this.render();
@@ -475,20 +483,9 @@ export class ChatDashboard {
       });
     }
 
-    if (this.bar && typeof MutationObserver !== "undefined") {
-      // The status line shows and hides itself (session-thinking-bar.ts); a
-      // running turn with no plan yet still gets a Plan card to host it.
-      // Its Stop button's `hidden` also flips when messages get held, which
-      // decides whether the line may leave the composer (see barMayMove). Its
-      // `busy` class is what the foot reads (see barBusy).
-      this.barObserver = new MutationObserver(() => this.schedule());
-      this.barObserver.observe(this.bar, { attributes: true, attributeFilter: ["hidden", "class"], subtree: true });
-    }
+    this.observeBar();
     renderer.onFlushed = this.onFlushed;
-    this.agoTimer = setInterval(() => {
-      fillShortAgo(this.el);
-      fillRunAges(this.el);
-    }, AGO_TICK_MS);
+    this.startAgoTimer();
     // The phone hides the transcript too until the sheet takes it over (phone-pages.css).
     builtHidden.add(renderer);
     void this.previews.subscribe();
@@ -500,10 +497,112 @@ export class ChatDashboard {
     this.render();
   }
 
+  private startAgoTimer(): void {
+    if (this.agoTimer !== null) clearInterval(this.agoTimer);
+    this.agoTimer = setInterval(() => {
+      fillShortAgo(this.el);
+      fillRunAges(this.el);
+    }, AGO_TICK_MS);
+  }
+
+  private observeBar(): void {
+    this.barObserver?.disconnect();
+    this.barObserver = null;
+    if (!this.bar || typeof MutationObserver === "undefined") return;
+    // The status line shows and hides itself (session-thinking-bar.ts); a
+    // running turn with no plan yet still gets a Plan card to host it.
+    // Its Stop button's `hidden` also flips when messages get held, which
+    // decides whether the line may leave the composer (see barMayMove). Its
+    // `busy` class is what the foot reads (see barBusy).
+    this.barObserver = new MutationObserver(() => this.schedule());
+    this.barObserver.observe(this.bar, { attributes: true, attributeFilter: ["hidden", "class"], subtree: true });
+  }
+
+  /** The Jarvis chat's desktop dashboard outlives a visit to another chat or a project page
+   *  (park, then adopt on the way back): rebuilding it re-reads the queue and replays every
+   *  project's transcript, which was the second Joe waited on each return (2026-12-28). */
+  keepable(): boolean {
+    return !this.disposed && this.layout === "desktop" && isJarvisChat(this.renderer.sessionId);
+  }
+
+  /** Takes the dashboard off screen without stopping it. Its sources stay subscribed, so the
+   *  return draws from live data at once; the pieces tied to the pane's chrome (the sheet, the
+   *  status icon, the idle line) go, because that chrome is rebuilt for the next chat. */
+  park(): void {
+    if (this.parked || this.disposed) return;
+    // Read while still on screen: a detached element reports no scroll.
+    if (this.el.isConnected) {
+      this.parkedScroll = [this.el, ...this.el.querySelectorAll<HTMLElement>("*")]
+        .filter((n) => n.scrollTop > 0 || n.scrollLeft > 0)
+        .map((n) => ({ n, top: n.scrollTop, left: n.scrollLeft }));
+    }
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+    // Nothing on screen to tick: adopt starts the ages again, and the Usage card's countdowns wait for a hover.
+    if (this.agoTimer !== null) clearInterval(this.agoTimer);
+    this.agoTimer = null;
+    this.usage.stopTick();
+    this.parked = true;
+    // Its panels hang off the document, beside the card, so they would stay up over the next chat.
+    this.projectPops?.close();
+    this.dropChromeParts();
+    this.barObserver?.disconnect();
+    this.barObserver = null;
+    if (this.renderer.onFlushed === this.onFlushed) this.renderer.onFlushed = null;
+    this.el.remove();
+    if (!this.pane.querySelector(".cdash")) this.pane.removeAttribute(DASH_ATTR);
+    if (current?.dash === this) current = { ...current, dash: null };
+    if (kept && kept !== this) kept.dispose();
+    kept = this;
+    watchKeptRendererDrops();
+  }
+
+  /** Puts a parked dashboard back into its pane, whose chrome was just rebuilt for the chat. */
+  adopt(): void {
+    if (!this.parked || this.disposed) return;
+    this.parked = false;
+    this.bar = this.pane.querySelector<HTMLElement>(".session-thinking");
+    this.barHome = this.bar?.parentElement ?? null;
+    this.observeBar();
+    const msgs = this.pane.querySelector<HTMLElement>(".session-messages");
+    if (msgs) msgs.before(this.el);
+    else this.pane.appendChild(this.el);
+    this.pane.setAttribute(DASH_ATTR, "dashboard");
+    this.renderer.onFlushed = this.onFlushed;
+    builtHidden.add(this.renderer);
+    this.startAgoTimer();
+    this.render();
+    for (const s of this.parkedScroll) {
+      if (!this.el.contains(s.n)) continue;
+      s.n.scrollTop = s.top;
+      s.n.scrollLeft = s.left;
+    }
+    this.parkedScroll = [];
+  }
+
+  /** The pieces that live in the pane's chrome rather than in the dashboard: dispose and park drop them. */
+  private dropChromeParts(): void {
+    this.nowLine?.dispose();
+    this.nowLine = null;
+    this.sendBarHome();
+    this.idleEl?.remove();
+    this.idleEl = null;
+    this.subSplit?.dispose();
+    this.subSplit = null;
+    this.subRows?.dispose();
+    this.subRows = null;
+    this.sheet?.dispose();
+    this.sheet = null;
+    this.statusIcon?.dispose();
+    this.statusIcon = null;
+    this.pane.removeAttribute("data-chat-sheet");
+  }
+
   /** Coalesces a burst of flushes into one derive. setTimeout, not rAF, for the
    *  same reason as flush-scheduler.ts: rAF stalls in a hidden window. */
   schedule(): void {
-    if (this.timer !== null || this.disposed) return;
+    // A parked dashboard draws once, on adopt, from whatever its sources hold by then.
+    if (this.timer !== null || this.disposed || this.parked) return;
     this.timer = setTimeout(() => {
       this.timer = null;
       this.render();
@@ -529,11 +628,12 @@ export class ChatDashboard {
   }
 
   render(): void {
-    if (this.disposed) return;
+    if (this.disposed || this.parked) return;
     // The pane was rebuilt for another chat (selectSession wipes it): this
-    // dashboard is gone with it, so stop listening.
+    // dashboard is gone with it, so stop listening. The Jarvis one is kept for the way back.
     if (!this.el.isConnected) {
-      this.dispose();
+      if (this.keepable()) this.park();
+      else this.dispose();
       return;
     }
     // A history replay flushes once per chunk; drawing those half-built states
@@ -1351,22 +1451,9 @@ export class ChatDashboard {
     this.unlistenDrafts = null;
     if (this.draftsTimer !== null) clearTimeout(this.draftsTimer);
     this.draftsTimer = null;
-    this.nowLine?.dispose();
-    this.nowLine = null;
-    this.sendBarHome();
-    this.idleEl?.remove();
-    this.idleEl = null;
-    this.subSplit?.dispose();
-    this.subSplit = null;
-    this.subRows?.dispose();
-    this.subRows = null;
-    this.sheet?.dispose();
-    this.sheet = null;
-    this.statusIcon?.dispose();
-    this.statusIcon = null;
+    this.dropChromeParts();
     // After the sheet: it returns the transcript to the pane beside the phone's body, which must still be there.
     this.phone?.dispose();
-    this.pane.removeAttribute("data-chat-sheet");
     document.removeEventListener("click", this.onDocClick, true);
     document.removeEventListener("keydown", this.onKey);
     window.removeEventListener(ACTIVE_QUESTION_EVENT, this.onFlushed);
@@ -1376,6 +1463,7 @@ export class ChatDashboard {
     this.el.remove();
     if (!this.pane.querySelector(".cdash")) this.pane.removeAttribute(DASH_ATTR);
     if (current?.dash === this) current = { ...current, dash: null };
+    if (kept === this) kept = null;
   }
 
   /** Test seam: the body element the zones scroll in. */
@@ -1387,10 +1475,47 @@ export class ChatDashboard {
 /** The chat window the dashboard currently belongs to (one per app window). */
 let current: { pane: HTMLElement; renderer: ChatRenderer; sessionId: string | null; dash: ChatDashboard | null; transcriptOnly: boolean } | null = null;
 
-/** The chat pane was emptied (no chat open): the dashboard goes with it. */
+/** The parked Jarvis dashboard (ChatDashboard.park), waiting for the Jarvis chat to open again. */
+let kept: ChatDashboard | null = null;
+let watchingDrops = false;
+
+/** Set on the first park, not at module load: the Jarvis transcript let go from the pane cache (the chat
+ *  ended, a reload) leaves its parked dashboard nothing to come back to. */
+function watchKeptRendererDrops(): void {
+  if (watchingDrops) return;
+  watchingDrops = true;
+  onRetainedChatDropped((renderer) => {
+    if (kept?.renderer === renderer) disposeKeptChatDashboard();
+  });
+}
+
+/** The dashboard on screen goes away: the Jarvis one is parked, any other is disposed. */
+function releaseCurrent(): void {
+  if (current?.dash?.keepable()) current.dash.park();
+  else current?.dash?.dispose();
+}
+
+/** The chat pane is about to be rebuilt for another chat: park the Jarvis dashboard while it is
+ *  still on screen, so its scroll offsets can be read. Any other dashboard is left to attach. */
+export function parkChatDashboard(): void {
+  if (current?.dash?.keepable()) current.dash.park();
+}
+
+/** The chat pane was emptied (no chat open): the dashboard goes with it, the Jarvis one parked. */
 export function detachChatDashboard(): void {
-  current?.dash?.dispose();
+  releaseCurrent();
   current = null;
+}
+
+/** The Sessions view itself is torn down: nothing is coming back to a parked dashboard's pane. */
+export function disposeKeptChatDashboard(): void {
+  kept?.dispose();
+  kept = null;
+}
+
+/** Test seam: the parked Jarvis dashboard, if any. */
+export function keptChatDashboard(): ChatDashboard | null {
+  return kept;
 }
 
 /** Which dashboard the open chat gets, null for plain Messages. */
@@ -1402,7 +1527,7 @@ function layoutFor(chat: NonNullable<typeof current>): DashLayout | null {
  *  wireRenderer): draws the dashboard there when the setting says so, or the
  *  phone's two pages on a main chat. In Messages view nothing is added to the pane. */
 export function attachChatDashboard(pane: HTMLElement, renderer: ChatRenderer, opts: { sessionId?: string; transcriptOnly?: boolean } = {}): ChatDashboard | null {
-  current?.dash?.dispose();
+  releaseCurrent();
   // The previous chat's renderer may be retained off-screen; it must not keep
   // driving a dashboard that is no longer on screen.
   if (current && current.renderer !== renderer && current.renderer.onFlushed) current.renderer.onFlushed = null;
@@ -1411,6 +1536,16 @@ export function attachChatDashboard(pane: HTMLElement, renderer: ChatRenderer, o
   // A cold open wires the renderer before it is attached, so it names no chat yet.
   current = { pane, renderer, sessionId: opts.sessionId ?? null, dash: null, transcriptOnly: !!opts.transcriptOnly };
   const layout = layoutFor(current);
+  // The way back to Jarvis: the same transcript in the same pane gets its parked dashboard back. A new
+  // renderer (the transcript was reloaded, or a new Jarvis chat) or another view setting builds anew.
+  if (kept && kept.renderer === renderer && kept.pane === pane && kept.layout === layout) {
+    const back = kept;
+    kept = null;
+    current.dash = back;
+    back.adopt();
+    return back;
+  }
+  if (kept && (kept.renderer === renderer || isJarvisChat(renderer.sessionId ?? opts.sessionId))) disposeKeptChatDashboard();
   if (!layout) {
     showTranscript(renderer);
     return null;

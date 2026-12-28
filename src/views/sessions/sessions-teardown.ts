@@ -10,7 +10,7 @@ import { initThinkingBar } from "./session-thinking-bar";
 import { state, setActiveSession } from "./state";
 import { backgroundRetainedChat, isRetainedRenderer } from "./chat-pane-cache";
 import { stopViewedHeartbeat } from "./chat-seen";
-import { detachChatDashboard } from "./chat-dashboard/chat-dashboard";
+import { detachChatDashboard, disposeKeptChatDashboard } from "./chat-dashboard/chat-dashboard";
 
 /** Poll-fallback disposer for the lossy instances-changed broadcast (see the
  * visibleInterval at the listener registration site). Cleared in teardownState. */
@@ -39,6 +39,7 @@ export function teardownState(): void {
   // The dashboard's Plan card may hold a card's Chat view, which keeps its own transcript watcher and
   // listener until the card is disposed; nothing else would let go of it once this view is left.
   detachChatDashboard();
+  disposeKeptChatDashboard();
   // Joe left the Sessions view, so no chat is on screen to keep awake; the heads start it again on return.
   stopViewedHeartbeat();
   // The split subscribes to the global panel and holds a panel host for as long

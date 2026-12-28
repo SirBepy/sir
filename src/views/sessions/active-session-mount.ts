@@ -300,7 +300,7 @@ export async function mountRenderer(
   void sessionEvents.reconcileLatest(sessionId, sess.cwd ? String(sess.cwd) : undefined);
   // Built and painted: hand this transcript to the pane cache so the next
   // switch back is an element swap instead of another full rebuild.
-  retainChat(sessionId, renderer, messagesEl);
+  retainChat(sessionId, renderer, messagesEl, { pinned: sess.jarvis === true });
   // Once after replay: no per-event sync fired during it.
   syncChats();
   return true;

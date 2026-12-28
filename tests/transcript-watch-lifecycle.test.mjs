@@ -9,10 +9,11 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import "./helpers/stop-global-stream.mjs";
 import { makeBus } from "./helpers/chat-events.mjs";
 
-const { invokeMock, detachMock } = vi.hoisted(() => ({ invokeMock: vi.fn(), detachMock: vi.fn() }));
+const { invokeMock, detachMock, disposeKeptMock } = vi.hoisted(() => ({ invokeMock: vi.fn(), detachMock: vi.fn(), disposeKeptMock: vi.fn() }));
 vi.mock("../src/shared/ipc.ts", () => ({ invoke: invokeMock }));
 vi.mock("../src/views/sessions/chat-dashboard/chat-dashboard.ts", () => ({
   detachChatDashboard: detachMock,
+  disposeKeptChatDashboard: disposeKeptMock,
 }));
 
 const { sessionEvents } = await import("../src/shared/chat/event-store.ts");
@@ -79,7 +80,10 @@ describe("the file-tail listener follows a chat to its new id", () => {
 
 describe("leaving the Sessions view", () => {
   it("lets go of the dashboard, so a card's Chat view releases its tail", () => {
+    disposeKeptMock.mockReset();
     teardownState();
     expect(detachMock).toHaveBeenCalledTimes(1);
+    // The parked Jarvis dashboard has no pane to come back to once the view is gone.
+    expect(disposeKeptMock).toHaveBeenCalledTimes(1);
   });
 });

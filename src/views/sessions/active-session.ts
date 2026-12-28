@@ -41,7 +41,7 @@ import { openMainChat } from "./reopen-main";
 import { registerCta } from "../../shared/chat/cta-registry";
 import { mountRenderer } from "./active-session-mount";
 import { mountStatusbar } from "./active-session-statusbar";
-import { detachChatDashboard } from "./chat-dashboard/chat-dashboard";
+import { detachChatDashboard, parkChatDashboard } from "./chat-dashboard/chat-dashboard";
 import { mountComposer } from "./active-session-composer";
 import { handleTakeoverClick } from "./active-session-takeover";
 import { isRemote } from "../../shared/transport";
@@ -201,8 +201,9 @@ export async function selectSession(sessionId: string, pane: HTMLElement): Promi
     const snap = snapshotActiveCardDraftIn(windowIdOf(state.selectedId) ?? state.selectedId);
     if (snap) savePendingPromptDraft(snap.askerId, snap.draft);
     // Scroll position must be read BEFORE the pane's DOM is replaced below - a
-    // detached transcript reports scrollTop 0.
+    // detached transcript reports scrollTop 0. The Jarvis dashboard keeps its own the same way.
     backgroundRetainedChat(state.selectedId);
+    parkChatDashboard();
   }
   // Tear down before innerHTML replacement below: otherwise the registry
   // entry, its keydown listener, and ResizeObserver dangle past their DOM.
