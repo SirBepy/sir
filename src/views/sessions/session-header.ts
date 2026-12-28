@@ -7,9 +7,16 @@ import { state } from "./state";
 import { getCachedAccount, listCachedAccounts, setCachedAccounts } from "../../shared/accounts-cache";
 import { headerAccountChipHtml } from "./header-account-chip";
 import { isCodexAccount, isHarnessAccount } from "../../shared/account-chip";
-import { chatKindGlyphHtml } from "./chat-kind-glyph";
+import { chatListIconHtml } from "./chat-kind-glyph";
+import { chatSlotOf } from "./chats-by-project-model";
 import { hasChatName, projectName, sessionSubtitle } from "./sessions-helpers";
 import type { Instance } from "../../types/ipc.generated";
+
+/** The mark in the header's round slot: the icon the project lists give this chat (its type icon while it works, a
+ *  state icon otherwise), and a chat the lists leave out draws its type icon. */
+export function headerIconHtml(sess: Instance | undefined, sessionId: string | null, name: string): string {
+  return chatListIconHtml(sess ? chatSlotOf(sess, state.sessions) : null, sessionId, name, !!sess?.subchat_of);
+}
 
 // Phone effort label: 3-4 letters because the header row has no room for the word.
 const EFFORT_SHORT: Record<string, string> = { low: "low", medium: "mid", high: "high", xhigh: "xhi", max: "max" };
@@ -263,7 +270,7 @@ export class SessionHeader {
   setAvatar(status: string): void {
     const sess = this._sessionId ? state.sessions.find((s) => s.session_id === this._sessionId) : undefined;
     const name = sess ? sessionSubtitle(sess) : this._sessionId ? this._titleEl.textContent ?? "" : "";
-    this._wrap.innerHTML = `<div class="session-header-avatar ${escapeHtml(status)}">${chatKindGlyphHtml(this._sessionId, name, !!sess?.subchat_of)}</div>`;
+    this._wrap.innerHTML = `<div class="session-header-avatar ${escapeHtml(status)}">${headerIconHtml(sess, this._sessionId, name)}</div>`;
   }
 
   /** A project's main chat is the project itself: the chat heads draw it as the project's face,

@@ -20,6 +20,8 @@
   align-items: center;
   justify-content: center;
 }
+/* The state icon (project lists' mark for a chat that is not working) sized like the type glyph. */
+.session-header-avatar .chat-state-glyph { font-size: 1.35em; line-height: 1; }
 .session-header-avatar.st-question  { border-color: var(--st-question);  box-shadow: 0 0 6px 1px var(--st-question-glow); }
 .session-header-avatar.st-waiting        { border-color: var(--st-waiting);       box-shadow: 0 0 6px 1px var(--st-waiting-glow); }
 .session-header-avatar.st-rate-limited   { border-color: var(--st-rate-limited);   box-shadow: 0 0 6px 1px var(--st-rate-limited-glow); }

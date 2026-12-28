@@ -7,19 +7,15 @@
 
 import "./jarvis-card.css";
 import { escapeHtml } from "../../../shared/escape-html";
-import { chatKindGlyphHtml } from "../chat-kind-glyph";
+import { chatListIconHtml } from "../chat-kind-glyph";
 import {
-  LIST_CAP, SLOTS, segCellWords, segWords, type GitChip, type JarvisChat, type JarvisProject, type JarvisSlot, type ProjectRow, type ProjectsState, type SegCounts,
+  LIST_CAP, SLOTS, segCellWords, segWords, type GitChip, type JarvisChat, type JarvisProject, type ProjectRow, type ProjectsState, type SegCounts,
 } from "../../../shared/chat/dashboard/jarvis-model";
 
 const esc = escapeHtml;
 
 const head = (icon: string, title: string, extra = ""): string =>
   `<h4 class="cdash-h"><i class="ph ${icon}"></i><span class="cdash-h-t">${esc(title)}</span>${extra}</h4>`;
-
-const STATE_ICON: Record<Exclude<JarvisSlot, "working">, string> = {
-  asking: "ph-seal-question", queued: "ph-hourglass", finished: "ph-check",
-};
 
 /** The project's own icon (hydrated into its logo after the draw), or its first letter until then. `data-proj-fit`
  *  trims the icon so every face fills its tile alike (project-icon-fit.ts). */
@@ -29,11 +25,7 @@ export function face(p: Pick<JarvisProject, "cwd" | "name" | "machineId">, extra
 }
 
 /** What a chat's icon draws: a working chat its own type icon, the others one icon per state. */
-function chatIcon(c: JarvisChat): string {
-  return c.state === "working"
-    ? chatKindGlyphHtml(c.id, c.name, c.isSub)
-    : `<i class="ph ${STATE_ICON[c.state]}" aria-hidden="true"></i>`;
-}
+const chatIcon = (c: JarvisChat): string => chatListIconHtml(c.state, c.id, c.name, c.isSub);
 
 const slotTitle = (c: JarvisChat): string => `${c.name}: ${c.note}`;
 

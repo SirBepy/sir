@@ -11,7 +11,7 @@ import { groupOfRow } from "../../../shared/chat/dashboard/jarvis-group";
 import {
   FINISHED_KEEP_MS, sameQueue, type JarvisAsk, type JarvisAskKind, type JarvisChat, type JarvisFace, type JarvisProject, type JarvisSide, type JarvisSlot,
 } from "../../../shared/chat/dashboard/jarvis-model";
-import { chatHome, chatsByProject, homedIn, openMains, type ChatState } from "../chats-by-project-model";
+import { chatHome, chatsByProject, homedIn, openMains, SLOT_OF } from "../chats-by-project-model";
 import { mainChatInfo } from "../main-chat";
 import { mainChatTitle } from "../project-main-chats";
 import { loadHiddenSessions, projectName, sessionSubtitle } from "../sessions-helpers";
@@ -43,7 +43,6 @@ const POLL_MS = 15_000;
 /** The groups and their projects are read again at most this often. */
 const GROUPS_GAP_MS = 60_000;
 
-const SLOT_OF: Record<ChatState, JarvisSlot> = { asking: "asking", working: "working", waiting: "queued", idle: "queued" };
 const NOTE_OF: Record<JarvisSlot, string> = { asking: "asks you", working: "working", queued: "queued", finished: "finished, not opened yet" };
 
 /** Every project with an open chat, or a chat that finished inside the day and that Joe has not opened. Put-away

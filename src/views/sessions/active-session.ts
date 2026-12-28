@@ -25,7 +25,7 @@ import { isAutoAccept, replayPendingPrompt, rehydrateAndReplay, pendingPromptSes
 import { snapshotActiveCardDraftIn } from "./permission-modal/question-state";
 import { savePendingPromptDraft } from "./permission-modal/gating";
 import { expandActiveCard, hasActiveCardForSession } from "./permission-modal/question-state";
-import { SessionHeader, projectDashboardOpener, syncHeaderName } from "./session-header";
+import { SessionHeader, headerIconHtml, projectDashboardOpener, syncHeaderName } from "./session-header";
 import { paintKindGlyph } from "./chat-kind-glyph";
 import { decorateSubchatHeader, type SubchatNav } from "./subchat-view";
 import { closeCodeMode } from "./code-mode/code-mode";
@@ -93,8 +93,11 @@ export function headerStatusClass(sess: Instance): string {
 export function updateHeaderAvatarStatus(pane: HTMLElement, sess: Instance): void {
   const heroEl = pane.querySelector<HTMLElement>(".session-header-avatar");
   if (!heroEl) return;
+  const next = headerIconHtml(sess, sess.session_id, sessionSubtitle(sess));
   const glyph = heroEl.querySelector(".chat-kind-glyph");
-  if (glyph) paintKindGlyph(glyph, sess.session_id, sessionSubtitle(sess), !!sess.subchat_of);
+  // A kind glyph repaints in place (its sub-kind read lands later); a change between a kind glyph and a state icon swaps the mark.
+  if (glyph && next.includes("chat-kind-glyph")) paintKindGlyph(glyph, sess.session_id, sessionSubtitle(sess), !!sess.subchat_of);
+  else if (heroEl.innerHTML !== next) heroEl.innerHTML = next;
   const st = headerStatusClass(sess);
   if (heroEl.classList.contains(st)) return;
   heroEl.classList.remove(...HEADER_STATUS_CLASSES);

@@ -100,6 +100,32 @@ describe("a glyph that outlives its first draw", () => {
   });
 });
 
+describe("the header icon", () => {
+  const sessions = (subOver) => [
+    chat("main", "CV redesign"),
+    chat("sub-f", "Stevan reply sc-57127", { subchat_of: "main", busy: false, ...subOver }),
+  ];
+
+  it("is the mark the project lists give the chat: a finished sub wears the check, not its type icon", () => {
+    state.sessions = sessions({ subchat_finished: true });
+    adoptSubchatsOn("main");
+    const pane = box('<div class="session-header-avatar st-done"><i class="ph ph-chats-circle chat-kind-glyph"></i></div>');
+    updateHeaderAvatarStatus(pane, state.sessions[1]);
+    const mark = pane.querySelector(".session-header-avatar > i");
+    expect(mark.classList.contains("ph-check")).toBe(true);
+    expect(pane.querySelector(".chat-kind-glyph")).toBeNull();
+  });
+
+  it("goes back to the type icon while the sub works", () => {
+    state.sessions = sessions({ busy: true });
+    adoptSubchatsOn("main");
+    const pane = box('<div class="session-header-avatar st-done"><i class="ph ph-check chat-state-glyph"></i></div>');
+    updateHeaderAvatarStatus(pane, state.sessions[1]);
+    expect(pane.querySelector("i.chat-kind-glyph")).not.toBeNull();
+    expect(pane.querySelector("i.ph-check")).toBeNull();
+  });
+});
+
 describe("a chat's card", () => {
   beforeEach(() => {
     state.sessions = [

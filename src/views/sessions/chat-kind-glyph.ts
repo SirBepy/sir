@@ -7,6 +7,7 @@ import "./chat-kind-glyph.css";
 import { invoke } from "../../shared/ipc";
 import { CHAT_KIND_INFO, guessKind, kindFromName, normalizeKind, type ChatKind } from "../../shared/chat/chat-kinds";
 import { escapeHtml } from "../../shared/escape-html";
+import type { JarvisSlot } from "../../shared/chat/dashboard/jarvis-model";
 
 const PLAIN_CHAT_ICON = "chat-circle";
 const RETRY_AFTER_MS = 30_000;
@@ -57,4 +58,16 @@ export function paintKindGlyph(el: Element, sessionId: string, name: string, isS
 export function chatKindGlyphHtml(sessionId: string | null | undefined, name: string, isSub: boolean): string {
   const of = isSub && sessionId ? ` data-kind-of="${escapeHtml(sessionId)}"` : "";
   return `<i class="${classFor(chatKindIcon(sessionId, name, isSub))}"${of} aria-hidden="true"></i>`;
+}
+
+/** The icon a chat's line wears in the project lists (Jarvis's Projects card): a working chat its own type
+ *  icon, every other state one icon of its own. The chat header draws the same mark, so the two never differ. */
+export const SLOT_STATE_ICON: Record<Exclude<JarvisSlot, "working">, string> = {
+  asking: "ph-seal-question", queued: "ph-hourglass", finished: "ph-check",
+};
+
+export function chatListIconHtml(slot: JarvisSlot | null, sessionId: string | null | undefined, name: string, isSub: boolean): string {
+  return slot && slot !== "working"
+    ? `<i class="ph ${SLOT_STATE_ICON[slot]} chat-state-glyph" aria-hidden="true"></i>`
+    : chatKindGlyphHtml(sessionId, name, isSub);
 }

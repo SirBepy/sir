@@ -6,6 +6,7 @@
 // chats are left out on purpose: Joe only asked for open ones.
 
 import type { Instance } from "../../types/ipc.generated";
+import type { JarvisSlot } from "../../shared/chat/dashboard/jarvis-model";
 import { isSubchatsOn } from "./permission-modal/gating";
 import { mainChatInfo, type SubKind, type SubStatus } from "./main-chat";
 import { groupOfMainChat, listedAsProjectMain, mainChatTitle, projectPathOf } from "./project-main-chats";
@@ -64,6 +65,22 @@ function ownState(s: Instance, sessions: readonly Instance[]): ChatState | null 
   if (s.frozen) return null;
   if (s.busy || s.local_task_running === true || s.awaiting === "working") return "working";
   return s.awaiting === "waiting" ? "waiting" : null;
+}
+
+/** How a list state reads on Jarvis's Projects card: a chat that is open but not running is "queued". */
+export const SLOT_OF: Record<ChatState, JarvisSlot> = { asking: "asking", working: "working", waiting: "queued", idle: "queued" };
+
+/** The slot a chat's line draws in the project lists, or null for a chat those lists leave out (an idle plain
+ *  chat). A sub reads its state off its main chat's sub list, which is where the lists get it too. */
+export function chatSlotOf(s: Instance, sessions: readonly Instance[]): JarvisSlot | null {
+  if (s.subchat_of) {
+    const parent = sessions.find((p) => p.session_id === s.subchat_of);
+    const kind = parent ? mainChatInfo(parent, sessions).subs.find((x) => x.id === s.session_id)?.kind : undefined;
+    if (!kind) return null;
+    return kind === "finished" ? "finished" : SLOT_OF[SUB_STATE[kind]];
+  }
+  const own = ownState(s, sessions);
+  return own ? SLOT_OF[own] : null;
 }
 
 const byState = (a: ListChat, b: ListChat): number => CHAT_STATE_ORDER.indexOf(a.state) - CHAT_STATE_ORDER.indexOf(b.state);
