@@ -318,3 +318,4 @@ test("on the phone a chat with a waiting switch reads as the project's main chat
 // Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.
 // Reviewed 2026-12-26 (Jarvis is the way into a chat): the project-face assertion on a chat's head is removed with the chat heads; the open pane's header face is still asserted.
 // Reviewed 2026-12-27 for round R3b (one back arrow a level up, Jarvis's header reads Jarvis alone, header and chips on the grid's edge): passes unchanged.
+// Reviewed 2026-12-28 (Jarvis's subs list under the project they run in, chats-by-project-model.ts chatHome): contract unchanged, run and passing.

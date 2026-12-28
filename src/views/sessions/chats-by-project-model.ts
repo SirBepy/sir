@@ -1,13 +1,17 @@
 // Which projects have chats open, and what state each chat is in. A "project" here is a main
 // chat with all its subs (they may run in other repos), plus the plain chats of the same project
-// that are busy. Finished and idle chats are left out on purpose: Joe only asked for open ones.
+// that are busy. Jarvis is the exception: it is every project's main chat and no project itself,
+// so each of its subs lists under the project it runs in, never under Jarvis's own folder (Joe,
+// 2026-12-28: "Why the fuck isn't it in Claude Conductor? Where it should be?"). Finished and idle
+// chats are left out on purpose: Joe only asked for open ones.
 
 import type { Instance } from "../../types/ipc.generated";
 import { isSubchatsOn } from "./permission-modal/gating";
-import { mainChatInfo, type SubKind } from "./main-chat";
-import { groupOfMainChat, listedAsProjectMain, mainChatTitle } from "./project-main-chats";
-import { projectName, sessionSubtitle } from "./sessions-helpers";
+import { mainChatInfo, type SubKind, type SubStatus } from "./main-chat";
+import { groupOfMainChat, listedAsProjectMain, mainChatTitle, projectPathOf } from "./project-main-chats";
+import { cwdToProjectName, sessionSubtitle } from "./sessions-helpers";
 import { isNoProjectPath } from "../../shared/no-project";
+import { groupOfProject, listCachedRepoGroups } from "../../shared/repo-groups";
 
 /** Fired on `document` by every sidebar render, so an open list follows the chats without the
  *  sidebar importing it. */
@@ -30,6 +34,8 @@ export interface ListChat {
 
 export interface ListProject {
   key: string;
+  /** The project the row stands for: a group's row carries its home repo's id. */
+  projectId: string;
   name: string;
   cwd: string;
   machineId: string | null;
@@ -70,6 +76,31 @@ export function openMains(sessions: readonly Instance[]): { open: Instance[]; ma
   return { open, mains: open.filter(isMain) };
 }
 
+/** The project row a chat lists under when no main chat of its own holds it. */
+export interface ChatHome {
+  key: string;
+  projectId: string;
+  name: string;
+  cwd: string;
+}
+
+/** A chat's own project, or the group its project is in, under the group's home repo so every member repo shares
+ *  one row. The folder and name are the project's, not the chat's: a sub runs in a worktree of its own. A peer
+ *  machine's chat keeps its own project, since this PC's groups and projects are not that machine's. */
+export function chatHome(s: Instance): ChatHome {
+  const machine = s.machine?.id ?? "";
+  const group = machine ? null : groupOfProject(listCachedRepoGroups(), s.project_id);
+  const projectId = group?.home_repo_id ?? s.project_id;
+  // Before the project list loads (or where it cannot be read) the chat's own folder stands in, less a sub's worktree.
+  const cwd = (machine ? null : projectPathOf(projectId)) ?? String(s.cwd ?? "").replace(/[\\/]\.claude[\\/]worktrees[\\/].*$/, "");
+  return { key: `project:${machine}:${projectId}`, projectId, name: group?.name ?? cwdToProjectName(cwd), cwd };
+}
+
+/** `s` lists under `projectId` on `machineId`: its own project, or the group that project is in. */
+export function homedIn(s: Instance, projectId: string, machineId: string | null): boolean {
+  return chatHome(s).projectId === projectId && (s.machine?.id ?? null) === machineId;
+}
+
 /** Every project with at least one open chat: live ones before put-away ones, then the busiest. */
 export function chatsByProject(sessions: readonly Instance[], hidden: ReadonlySet<string>): ListProject[] {
   const { open, mains } = openMains(sessions);
@@ -77,22 +108,34 @@ export function chatsByProject(sessions: readonly Instance[], hidden: ReadonlySe
   const out = new Map<string, ListProject>();
   /** Where a project's plain chats go: its own main chat's entry, never a group's. */
   const plainHome = new Map<string, string>();
+  /** Where Jarvis's subs of a project go: the project's (or its group's) own main chat's entry, while one is open and
+   *  not put away (putting a project's main chat away pauses its own subs, not Jarvis's). */
+  const mainHome = new Map<string, string>();
   const homeKey = (s: Instance): string => `${s.machine?.id ?? ""}:${s.project_id}`;
+  /** Jarvis's subs by id, with their state words: they list under their own projects in the loop below. */
+  const jarvisSubs = new Map<string, SubStatus>();
 
-  const entry = (key: string, s: Instance, name: string, putAway: boolean): ListProject => {
+  const entry = (key: string, s: Instance, where: Pick<ChatHome, "name" | "cwd" | "projectId">, putAway: boolean): ListProject => {
     let p = out.get(key);
     if (!p) {
-      p = { key, name, cwd: String(s.cwd ?? ""), machineId: s.machine?.id ?? null, openId: s.session_id, mainWorking: false, putAway, chats: [] };
+      p = { key, ...where, machineId: s.machine?.id ?? null, openId: s.session_id, mainWorking: false, putAway, chats: [] };
       out.set(key, p);
     }
     return p;
   };
 
   for (const main of mains) {
+    if (main.jarvis === true) {
+      for (const sub of mainChatInfo(main, open).subs) jarvisSubs.set(sub.id, sub);
+      continue;
+    }
     const putAway = !!main.hidden_at || hidden.has(main.session_id);
-    const p = entry(main.session_id, main, mainChatTitle(main, sessions) ?? sessionSubtitle(main), putAway);
-    if (!groupOfMainChat(main, sessions) && !isNoProjectPath(p.cwd) && listedAsProjectMain(main, sessions)) {
-      plainHome.set(homeKey(main), p.key);
+    const where = { name: mainChatTitle(main, sessions) ?? sessionSubtitle(main), cwd: String(main.cwd ?? ""), projectId: main.project_id };
+    const p = entry(main.session_id, main, where, putAway);
+    if (!isNoProjectPath(p.cwd) && listedAsProjectMain(main, sessions)) {
+      if (!groupOfMainChat(main, sessions)) plainHome.set(homeKey(main), p.key);
+      // A group's main chat runs in its home repo, which is where chatHome puts every member's chats.
+      if (!putAway) mainHome.set(homeKey(main), p.key);
     }
     const own = main.closing ? null : ownState(main, sessions);
     p.mainWorking = own === "working";
@@ -104,16 +147,21 @@ export function chatsByProject(sessions: readonly Instance[], hidden: ReadonlySe
   }
 
   for (const s of open) {
-    if (mainIds.has(s.session_id) || s.closing || s.subchat_finished) continue;
+    if (mainIds.has(s.session_id) || s.jarvis === true || s.closing || s.subchat_finished) continue;
+    const viaJarvis = jarvisSubs.get(s.session_id);
     // A sub whose main chat is gone has no entry to sit under, so it lists as a plain chat.
-    if (s.subchat_of && mainIds.has(s.subchat_of)) continue;
-    const state = ownState(s, sessions);
+    if (!viaJarvis && s.subchat_of && mainIds.has(s.subchat_of)) continue;
+    if (viaJarvis?.kind === "finished") continue;
+    const state = viaJarvis ? SUB_STATE[viaJarvis.kind as Exclude<SubKind, "finished">] : ownState(s, sessions);
     if (!state) continue;
     const putAway = !!s.hidden_at || hidden.has(s.session_id);
-    const home = plainHome.get(homeKey(s));
-    const p = home ? out.get(home)! : entry(`project:${homeKey(s)}`, s, projectName(s), putAway);
+    const home = chatHome(s);
+    const held = viaJarvis ? mainHome.get(`${s.machine?.id ?? ""}:${home.projectId}`) : plainHome.get(homeKey(s));
+    const p = held ? out.get(held)! : entry(home.key, s, home, putAway);
     p.putAway &&= putAway;
-    p.chats.push({ id: s.session_id, name: sessionSubtitle(s), isSub: false, state, note: NOTE[state] });
+    p.chats.push(viaJarvis
+      ? { id: s.session_id, name: viaJarvis.name, isSub: true, state, note: viaJarvis.progress }
+      : { id: s.session_id, name: sessionSubtitle(s), isSub: false, state, note: NOTE[state] });
   }
 
   const list = [...out.values()].filter((p) => p.chats.length > 0);

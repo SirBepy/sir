@@ -16,8 +16,19 @@ export function projectChatItems(mainId: string, sessions: readonly Instance[], 
   const project = chatsByProject(sessions, hidden).find((p) => p.key === mainId);
   if (!project) return [];
   const byId = new Map(sessions.map((s) => [s.session_id, s]));
-  return project.chats.filter((c) => !c.isSub && c.id !== mainId).map((c) => {
+  // Another main chat's sub listed here is Jarvis's, which ran in this project: drawn the way its own Plan card draws it.
+  const otherSubs = new Map<string, SubCardItem>();
+  const read = new Set<string>();
+  const subItem = (parent: string, id: string): SubCardItem | undefined => {
+    if (!read.has(parent)) for (const it of collectSubItems(parent, sessions, new Map())) otherSubs.set(it.id, it);
+    read.add(parent);
+    return otherSubs.get(id);
+  };
+  return project.chats.filter((c) => c.id !== mainId && byId.get(c.id)?.subchat_of !== mainId).map((c) => {
     const inst = byId.get(c.id);
+    const parent = c.isSub ? inst?.subchat_of : null;
+    const sub = parent ? subItem(parent, c.id) : undefined;
+    if (sub) return sub;
     return {
       id: c.id,
       name: c.name,

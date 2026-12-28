@@ -23,6 +23,7 @@ import { CommitsPane } from "../commits-pane";
 import { BACKLOG_OPEN_EVENT, requestTodoOpen } from "../backlog-panel/backlog-open-event";
 import { DONE_SHOWN, fillShortAgo, listHtml } from "./features-html";
 import { collectSubItems } from "./subs-source";
+import { homedIn } from "../chats-by-project-model";
 import { arrowsHtml, face } from "./jarvis-zones";
 import { closeProjectMenu, openProjectMenu } from "./projects-card-menu";
 import { openProject } from "./open-project";
@@ -72,7 +73,14 @@ export function planState(project: JarvisProject, sessions: readonly Instance[],
   const byId = new Map(sessions.map((s) => [s.session_id, s]));
   const subs = new Map<string, SubCardItem>();
   const parents = new Set([project.openId, ...project.chats.map((c) => byId.get(c.id)?.subchat_of).filter((p): p is string => !!p)]);
-  for (const parent of parents) for (const it of collectSubItems(parent, sessions, new Map())) if (it.id !== parent) subs.set(it.id, it);
+  for (const parent of parents) {
+    // Jarvis's subs run in every project: only the ones that ran in this project belong to its list.
+    const jarvis = byId.get(parent)?.jarvis === true;
+    for (const it of collectSubItems(parent, sessions, new Map())) {
+      const inst = byId.get(it.id);
+      if (it.id !== parent && (!jarvis || (inst && homedIn(inst, project.projectId, project.machineId)))) subs.set(it.id, it);
+    }
+  }
   const midnight = new Date(now).setHours(0, 0, 0, 0);
   const items = project.chats.map((c) => subs.get(c.id) ?? plainItem(c, byId.get(c.id)));
   const listed = new Set(items.map((i) => i.id));

@@ -74,6 +74,12 @@ export async function ensureProjectMainChats(): Promise<boolean> {
 // A group created, renamed or deleted repaints the heads and the header the way a pointer move does.
 onRepoGroupsChanged(() => { for (const cb of listeners) cb(); });
 
+/** A project's own folder, by id; null before the pointers load or for a project not on this PC. A sub runs in its
+ *  own worktree, so its `cwd` is not its project's folder. */
+export function projectPathOf(projectId: string): string | null {
+  return rows.find((r) => r.id === projectId)?.path ?? null;
+}
+
 /** The pending switch of a chat that waits to move into another folder, else null. Until the daemon
  *  carries it out the chat already reads as that folder's main chat: its name and face. */
 export function movingTo(s: Instance): { folder: string; project_id: string; project_name: string } | null {

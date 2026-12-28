@@ -48,3 +48,4 @@ test("desktop: the group's home row sums every repo's todos and its todo panel l
   await page.screenshot({ path: ".for_bepy/screenshots/12188-134429399426353526/group-todos-popup.png" });
 });
 // Reviewed 2026-12-28 (going into a project from Jarvis, its Open, menu, phone line or Feed face, shows its dashboard page instead of one of its chats): what this spec asserts is unchanged, run after it and passing.
+// Reviewed 2026-12-28 (Jarvis's subs list under the project they run in, chats-by-project-model.ts chatHome): contract unchanged, run and passing.

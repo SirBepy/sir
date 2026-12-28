@@ -10,6 +10,7 @@ use crate::project_dashboard::targets::ProjectInfo;
 use crate::project_dashboard::types::cwd_key;
 use crate::project_dashboard::{store, GroupDef};
 use crate::types::Instance;
+use std::collections::HashSet;
 
 pub(super) struct LiveChat {
     pub inst: Instance,
@@ -41,15 +42,22 @@ pub(super) struct Gathered {
 }
 
 /// Jarvis and its workers live outside the Chats list, so they stay out of the
-/// dashboard's counts too, and so does a hidden sub: it has no row anywhere. A put-away main
-/// chat is closed (`hidden_at`), so it is no live chat either; its own subs are subs already.
-fn counts_as_live(i: &Instance) -> bool {
+/// dashboard's counts too, and so does a project main chat's hidden sub: it has no row anywhere.
+/// A sub of Jarvis does count: Jarvis is every project's main chat, so its subs are the chats
+/// of the projects they run in (Joe, 2026-12-28). A put-away main chat is closed (`hidden_at`),
+/// so it is no live chat either; its own subs are subs already.
+fn counts_as_live(i: &Instance, jarvis_ids: &HashSet<&str>) -> bool {
     i.end_reason.is_none()
         && i.ended_at.is_none()
         && !i.jarvis
         && i.worker_of.is_none()
-        && i.subchat_of.is_none()
+        && i.subchat_of.as_deref().is_none_or(|main| jarvis_ids.contains(main))
         && i.hidden_at.is_none()
+}
+
+/// The ids of every Jarvis row in `rows`.
+fn jarvis_ids(rows: &[Instance]) -> HashSet<&str> {
+    rows.iter().filter(|i| i.jarvis).map(|i| i.session_id.as_str()).collect()
 }
 
 pub(super) async fn gather(state: &DaemonState) -> Gathered {
@@ -74,11 +82,12 @@ pub(super) async fn gather(state: &DaemonState) -> Gathered {
         })
         .collect();
     let prompts = prompt_sessions(&state.list_prompts().await);
-    let live = state
-        .registry
-        .list()
-        .into_iter()
-        .filter(counts_as_live)
+    let rows = state.registry.list();
+    let jarvis_ids = jarvis_ids(&rows);
+    let live = rows
+        .iter()
+        .filter(|i| counts_as_live(i, &jarvis_ids))
+        .cloned()
         .map(|inst| {
             let status = chat_status(inst.awaiting.as_deref(), inst.busy, prompts.contains(&inst.session_id));
             LiveChat { inst, status }
@@ -99,9 +108,27 @@ mod tests {
         registry.upsert_interactive("main", here, "proj", "2026-11-05T00:00:00Z");
         registry.upsert_interactive("sub", here, "proj", "2026-11-05T00:00:00Z");
         registry.set_subchat_of("sub", Some("main".into()));
-        let live: Vec<String> =
-            registry.list().into_iter().filter(counts_as_live).map(|i| i.session_id).collect();
-        assert_eq!(live, vec!["main".to_string()]);
+        assert_eq!(live_ids(&registry), vec!["main".to_string()]);
+    }
+
+    #[test]
+    fn a_sub_of_jarvis_is_a_live_chat_of_its_project() {
+        let registry = Registry::new();
+        let here = std::path::Path::new(".");
+        registry.upsert_interactive("jarvis", here, "jarvis-home", "2026-12-28T00:00:00Z");
+        registry.set_jarvis("jarvis", true);
+        registry.upsert_interactive("sub", here, "proj", "2026-12-28T00:00:00Z");
+        registry.set_subchat_of("sub", Some("jarvis".into()));
+        assert_eq!(live_ids(&registry), vec!["sub".to_string()]);
+    }
+
+    fn live_ids(registry: &Registry) -> Vec<String> {
+        let rows = registry.list();
+        let jarvis = jarvis_ids(&rows);
+        let mut ids: Vec<String> =
+            rows.iter().filter(|i| counts_as_live(i, &jarvis)).map(|i| i.session_id.clone()).collect();
+        ids.sort();
+        ids
     }
 
     #[test]
@@ -111,8 +138,6 @@ mod tests {
         registry.upsert_interactive("open", here, "proj", "2026-11-05T00:00:00Z");
         registry.upsert_interactive("away", here, "proj", "2026-11-05T00:00:00Z");
         registry.set_hidden_at("away", Some("2026-11-23T10:00:00Z".into()));
-        let live: Vec<String> =
-            registry.list().into_iter().filter(counts_as_live).map(|i| i.session_id).collect();
-        assert_eq!(live, vec!["open".to_string()]);
+        assert_eq!(live_ids(&registry), vec!["open".to_string()]);
     }
 }

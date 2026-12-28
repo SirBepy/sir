@@ -11,7 +11,7 @@ import { groupOfRow } from "../../../shared/chat/dashboard/jarvis-group";
 import {
   FINISHED_KEEP_MS, sameQueue, type JarvisAsk, type JarvisAskKind, type JarvisChat, type JarvisFace, type JarvisProject, type JarvisSide, type JarvisSlot,
 } from "../../../shared/chat/dashboard/jarvis-model";
-import { chatsByProject, openMains, type ChatState } from "../chats-by-project-model";
+import { chatHome, chatsByProject, homedIn, openMains, type ChatState } from "../chats-by-project-model";
 import { mainChatInfo } from "../main-chat";
 import { mainChatTitle } from "../project-main-chats";
 import { loadHiddenSessions, projectName, sessionSubtitle } from "../sessions-helpers";
@@ -53,21 +53,29 @@ export function jarvisProjects(sessions: readonly Instance[], now: number = Date
   const { open, mains } = openMains(sessions);
   const byKey = new Map<string, JarvisProject>();
   const out: JarvisProject[] = [];
-  const projectIdOf = (id: string): string => sessions.find((s) => s.session_id === id)?.project_id ?? "";
+  const byId = new Map(sessions.map((s) => [s.session_id, s]));
 
   for (const p of listed) {
     const chats: JarvisChat[] = p.chats.map((c) => ({ id: c.id, name: c.name, isSub: c.isSub, state: SLOT_OF[c.state], note: NOTE_OF[SLOT_OF[c.state]] }));
-    const project: JarvisProject = { key: p.key, projectId: projectIdOf(p.openId), name: p.name, cwd: p.cwd, machineId: p.machineId, openId: p.openId, chats };
+    const project: JarvisProject = { key: p.key, projectId: p.projectId, name: p.name, cwd: p.cwd, machineId: p.machineId, openId: p.openId, chats };
     byKey.set(p.key, project);
     out.push(project);
   }
 
-  for (const main of mains) {
-    if (main.hidden_at) continue;
-    const finished = mainChatInfo(main, open).subs.filter(
-      (s) => s.kind === "finished" && !s.closing && s.finishedAt != null && now - s.finishedAt < FINISHED_KEEP_MS && s.finishedAt > viewedAtOf(s.id),
-    );
-    if (finished.length === 0) continue;
+  /** The row a finished sub of `main` sits on: its main chat's, or for a Jarvis sub the row of the project it ran in. */
+  const rowFor = (main: Instance, subId: string): JarvisProject | null => {
+    const sub = byId.get(subId);
+    if (main.jarvis === true) {
+      if (!sub) return null;
+      const machineId = sub.machine?.id ?? null;
+      const home = chatHome(sub);
+      const known = out.find((p) => p.projectId === home.projectId && p.machineId === machineId);
+      if (known) return known;
+      const made: JarvisProject = { key: home.key, projectId: home.projectId, name: home.name, cwd: home.cwd, machineId, openId: subId, chats: [] };
+      byKey.set(made.key, made);
+      out.push(made);
+      return made;
+    }
     let project = byKey.get(main.session_id);
     if (!project) {
       project = {
@@ -77,16 +85,32 @@ export function jarvisProjects(sessions: readonly Instance[], now: number = Date
       byKey.set(project.key, project);
       out.push(project);
     }
-    for (const s of finished) project.chats.push({ id: s.id, name: s.name, isSub: true, state: "finished", note: NOTE_OF.finished });
+    return project;
+  };
+
+  for (const main of mains) {
+    if (main.hidden_at) continue;
+    const finished = mainChatInfo(main, open).subs.filter(
+      (s) => s.kind === "finished" && !s.closing && s.finishedAt != null && now - s.finishedAt < FINISHED_KEEP_MS && s.finishedAt > viewedAtOf(s.id),
+    );
+    for (const s of finished) rowFor(main, s.id)?.chats.push({ id: s.id, name: s.name, isSub: true, state: "finished", note: NOTE_OF.finished });
   }
 
-  // Done today counts every sub of the project's main chat that finished since local midnight, seen or not.
+  // Done today counts every sub of the project's main chat that finished since local midnight, seen or not, and every
+  // Jarvis sub that ran in the project.
   const midnight = new Date(now).setHours(0, 0, 0, 0);
+  const doneSince = (main: Instance) =>
+    mainChatInfo(main, open).subs.filter((s) => s.id !== main.session_id && s.kind === "finished" && s.finishedAt != null && s.finishedAt >= midnight);
+  // Each Jarvis sub counts once, on the first row of its project, where rowFor puts its finished card too.
+  const jarvisDone = new Map<string, number>();
+  for (const s of mains.filter((m) => m.jarvis === true).flatMap(doneSince)) {
+    const inst = byId.get(s.id);
+    const p = inst ? out.find((r) => homedIn(inst, r.projectId, r.machineId)) : undefined;
+    if (p) jarvisDone.set(p.key, (jarvisDone.get(p.key) ?? 0) + 1);
+  }
   for (const p of out) {
-    const main = mains.find((m) => m.session_id === p.openId);
-    p.doneToday = main
-      ? mainChatInfo(main, open).subs.filter((s) => s.id !== main.session_id && s.kind === "finished" && s.finishedAt != null && s.finishedAt >= midnight).length
-      : 0;
+    const main = mains.find((m) => m.session_id === p.openId && m.jarvis !== true);
+    p.doneToday = (main ? doneSince(main).length : 0) + (jarvisDone.get(p.key) ?? 0);
   }
   return out;
 }
@@ -105,7 +129,14 @@ export function jarvisFaces(sessions: readonly Instance[], projects: readonly Ja
       out[s.session_id] = { cwd: p.cwd, name: p.name, machineId: p.machineId, openId: p.openId };
       continue;
     }
-    const home = (s.subchat_of ? sessions.find((m) => m.session_id === s.subchat_of) : undefined) ?? s;
+    const main = s.subchat_of ? sessions.find((m) => m.session_id === s.subchat_of) : undefined;
+    // Jarvis's own folder is no project: its sub wears the face of the project it ran in.
+    if (main?.jarvis === true) {
+      const own = chatHome(s);
+      out[s.session_id] = { cwd: own.cwd, name: own.name, machineId: s.machine?.id ?? null, openId: s.session_id };
+      continue;
+    }
+    const home = main ?? s;
     out[s.session_id] = { cwd: String(home.cwd ?? ""), name: projectName(home), machineId: home.machine?.id ?? null, openId: home.session_id };
   }
   return out;
