@@ -48,6 +48,8 @@ mod cards_tests;
 #[cfg(test)]
 mod engine_tests;
 #[cfg(test)]
+mod jarvis_sub_tests;
+#[cfg(test)]
 mod policy_tests;
 #[cfg(test)]
 mod scope_tests;
