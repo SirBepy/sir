@@ -1,6 +1,8 @@
-// asserts: src/views/sessions/template.ts, src/views/sessions/sidebar.ts, src/views/sessions/sessions.ts, src/views/sessions/sessions-dom-wiring.ts, src/shared/shortcuts.ts
+// asserts: src/views/sessions/chat-dashboard/open-project.ts, src/views/sessions/chat-dashboard/projects-card-pops.ts, src/views/sessions/chat-dashboard/jarvis-zones.ts, src/views/sessions/template.ts,src/views/sessions/sidebar.ts, src/views/sessions/sessions.ts, src/views/sessions/sessions-dom-wiring.ts, src/shared/shortcuts.ts
 import { test, expect, type Page } from "@playwright/test";
-import { bootChatsWindow, openJarvis } from "./visual-review-scenes";
+import { bootChatsWindow, JARVIS_ROWS, openJarvis } from "./visual-review-scenes";
+import { sessionInstance } from "./harness";
+import { LIST_ROWS, ZIRTUE_CWDS, zirtueHistory, zirtueSnapshot } from "./project-dashboard-fixtures";
 
 // Round R3a of .for_bepy/jarvis-home-build/plan.md: no chat head is drawn anywhere, and Jarvis is the only way into a
 // chat. Agreed pictures: docs/design/jarvis-home/1-desktop-all-projects.png, 2-desktop-one-project.png,
@@ -12,29 +14,27 @@ async function noHeads(page: Page): Promise<void> {
   await expect(page.locator(HEADS)).toHaveCount(0);
 }
 
-/** Desktop: the first Projects card row opens its Plan list beside the card, whose Open button opens the project's chat. */
+/** Desktop: the first Projects card row opens its Plan list beside the card, whose Open button opens the project's
+ *  dashboard page (Joe, 2026-12-28: never one of its chats, open-project.ts). */
 async function openFirstProjectDesktop(page: Page): Promise<void> {
   const pane = page.locator("#session-pane");
   const title = pane.locator(".session-header .title").first();
   await expect(title).toHaveAttribute("data-chat-menu-id", "jarvis");
   await pane.locator(".jpc-row").first().click({ position: { x: 200, y: 10 } });
   await page.locator('.jpc-pop.jpc-pop-plan [data-jpc="open"]').click();
-  await expect(title).not.toHaveAttribute("data-chat-menu-id", "jarvis");
-  await expect(title).toHaveAttribute("data-chat-menu-id", /.+/);
+  await expect(pane.locator(".pd-page-body")).toBeVisible();
 }
 
-/** Phone: the first project on the Projects card, then its main chat through the "open chat" line. */
-async function openFirstProject(page: Page, tap: boolean): Promise<string> {
+/** Phone: the first project on the Projects card, then its dashboard page through the "open project" line. */
+async function openFirstProject(page: Page, tap: boolean): Promise<void> {
   const pane = page.locator("#session-pane");
   const icon = pane.locator('.jv-row .jv-ic[data-act="jv-open"]').first();
   if (tap) await icon.tap(); else await icon.click();
   const main = pane.locator(".jv-open .jv-line-main");
   await expect(main).toHaveCount(1);
-  const id = await main.getAttribute("data-id");
-  expect(id).toBeTruthy();
+  await expect(main).toContainText("open project");
   if (tap) await main.tap(); else await main.click();
-  await expect(pane.locator(".session-header .title").first()).toHaveAttribute("data-chat-menu-id", id!);
-  return id!;
+  await expect(pane.locator(".pd-page-body")).toBeVisible();
 }
 
 test("desktop at 1280: Jarvis draws no chat head, and a project opens from the Projects card", async ({ page }) => {
@@ -48,6 +48,48 @@ test("desktop at 1280: Jarvis draws no chat head, and a project opens from the P
   await noHeads(page);
   await page.waitForTimeout(500);
   await page.screenshot({ path: test.info().outputPath("desktop-one-project.png") });
+});
+
+// Joe, 2026-12-28: "if I go into something like the Zirtue project ... it opens up a specific subchat". Zirtue has no
+// main chat of its own (Jarvis is the one main chat), so its row names one of its chats; Open still shows its
+// dashboard page.
+test("desktop: a project with no main chat opens on its dashboard page, not one of its chats", async ({ page }) => {
+  const ZNG = ZIRTUE_CWDS[0]!;
+  const working = { busy: true, started_at: new Date(Date.now() - 20 * 60_000).toISOString() };
+  const zirtue = [
+    sessionInstance({ session_id: "zng1", name: "Fix login redirect", pid: 950, cwd: ZNG, project_id: "p-z0", awaiting: null, ...working } as never),
+    sessionInstance({ session_id: "zng2", name: "Loan form copy", pid: 951, cwd: ZNG, project_id: "p-z0", awaiting: null, ...working } as never),
+  ];
+  const rows = [...JARVIS_ROWS, ...zirtue];
+  // The dashboard's own reads answer from the project dashboard spec's Zirtue group fixture.
+  await page.addInitScript((b) => {
+    let tauri: { core: { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> } } | undefined;
+    Object.defineProperty(window, "__TAURI__", {
+      configurable: true,
+      get: () => tauri,
+      set: (v) => {
+        const real = v.core.invoke;
+        v.core.invoke = (cmd: string, args?: Record<string, unknown>) => {
+          const id = args && typeof args.target === "object" ? (args.target as { id: string }).id : "";
+          if (cmd === "dashboard_list_targets") return Promise.resolve(b.list);
+          if (cmd === "dashboard_snapshot" && id === "g-zirtue") return Promise.resolve(b.snapshot);
+          if (cmd === "dashboard_history" && id === "g-zirtue") return Promise.resolve(b.history);
+          return real(cmd, args);
+        };
+        tauri = v;
+      },
+    });
+  }, { list: LIST_ROWS, snapshot: zirtueSnapshot(), history: zirtueHistory() });
+  await bootChatsWindow(page, { list_instances: rows, get_active_sessions: rows });
+  const pane = page.locator("#session-pane");
+  const row = pane.locator(".jpc-row", { has: page.locator(`[data-proj-face="${ZNG}"]`) });
+  await row.click({ position: { x: 200, y: 10 } });
+  await page.locator('.jpc-pop.jpc-pop-plan [data-jpc="open"]').click();
+  await expect(pane.locator(".pd-page-body")).toBeVisible();
+  await expect(pane.locator(".pd-root.is-page")).toContainText("Zirtue");
+  expect(await page.evaluate(async () => (await import("/views/sessions/state.ts")).state.selectedId) ?? "").not.toMatch(/^zng/);
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: test.info().outputPath("desktop-zirtue-dashboard.png") });
 });
 
 test("desktop: Ctrl+1 opens no chat", async ({ page }) => {

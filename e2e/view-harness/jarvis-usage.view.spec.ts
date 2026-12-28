@@ -193,3 +193,4 @@ test.describe("phone", () => {
     expect(Math.abs(dial.height - placeholder.height)).toBeLessThanOrEqual(1.5);
   });
 });
+// Reviewed 2026-12-28 (going into a project from Jarvis, its Open, menu, phone line or Feed face, shows its dashboard page instead of one of its chats): nothing this spec asserts changed.

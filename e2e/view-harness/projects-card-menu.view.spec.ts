@@ -51,3 +51,4 @@ test("desktop: a right-click on another row replaces the menu, and a left click 
   await row(page, "conductor").click();
   await expect(page.locator(".jpc-pop.jpc-pop-plan")).toHaveCount(1);
 });
+// Reviewed 2026-12-28 (going into a project from Jarvis, its Open, menu, phone line or Feed face, shows its dashboard page instead of one of its chats): what this spec asserts is unchanged, run after it and passing.

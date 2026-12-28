@@ -7,7 +7,7 @@ import { openJarvis } from "./visual-review-scenes";
 // Jarvis's Feed holds every project's cards, each led by its project's face (docs/design/jarvis-home/ pictures 1, 3
 // and 6; .for_bepy/jarvis-home-build/plan.md round R5b): the Projects card's squircle in a column beside the card on a
 // desktop, at the start of the card's second line on a phone. The face is a button named by its project and opens that
-// project's chat. One project's chat and a sub draw none. Before the first draw the Feed shows shimmer cards at a card's
+// project's dashboard page. One project's chat and a sub draw none. Before the first draw the Feed shows shimmer cards at a card's
 // own height, with the faces' column on a desktop, never a blank list (pictures 5 and 10). Jarvis's box says it takes
 // work for any project.
 
@@ -75,13 +75,15 @@ test.describe("desktop", () => {
     }
   });
 
-  test("a click on a face opens that project's chat", async ({ page }) => {
+  test("a click on a face opens that project's dashboard page", async ({ page }) => {
     await openJarvis(page, "desktop", { inChats: true });
     const face = page.locator('#session-pane [data-zone="feed"] [data-fd-item="ask:rg1/q2"] > .fd-face');
     await face.waitFor();
     expect(await selectedId(page)).toBe("jarvis");
     await face.click();
-    await expect.poll(() => selectedId(page)).toBe("rodge");
+    // Joe, 2026-12-28: going into a project shows its dashboard page, never one of its chats (open-project.ts).
+    await expect(page.locator("#session-pane .pd-page-body")).toBeVisible();
+    expect(await page.evaluate(async () => (await import("/views/sessions/state.ts")).state.dashboardOpen)).toBe(true);
   });
 
   test("a face takes focus from the keyboard, with a ring", async ({ page }) => {
@@ -170,12 +172,12 @@ test.describe("phone", () => {
     expect((await box(fold)).width).toBeCloseTo(top.width, 0);
   });
 
-  test("a tap on the face opens that project's chat", async ({ page }) => {
+  test("a tap on the face opens that project's dashboard page", async ({ page }) => {
     await openFeed(page);
     const face = page.locator("#session-pane .fd-row.has-face > .fd-face").first();
     await face.waitFor();
     await face.tap();
-    await expect.poll(() => selectedId(page)).toBe("rodge");
+    await expect(page.locator("#session-pane .pd-page-body")).toBeVisible();
   });
 
   test("before the first draw the Feed shows cards' places at a card's height, with no faces' column", async ({ page }) => {

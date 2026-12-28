@@ -1263,7 +1263,7 @@ const CC = "C:/Projects/conductor";
 const SITE = "C:/Projects/sir-site";
 const RODGE = "C:/Projects/rodge";
 const REC = "C:/Projects/recorder";
-const JARVIS_ROWS = [
+export const JARVIS_ROWS = [
   jvChat(JV_ID, "Jarvis", 900, "C:/Projects/jarvis", "p-jv", { jarvis: true }),
   // Conductor: ten chats, so the P1 row ends in "+4" and a hidden chat still works.
   jvChat("cc", "Conductor", 901, CC, "p-cc", { ...jvWorking }),

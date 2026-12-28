@@ -7,6 +7,7 @@
 import { escapeHtml } from "../../../shared/escape-html";
 import { hydrateProjectTechIcons } from "../../../shared/projects";
 import type { FeedAskRef } from "../../../shared/chat/dashboard/feed-model";
+import { openProject } from "./open-project";
 
 /** Where a card's face goes: a column beside it (desktop), its second line (phone), or nowhere (not the Jarvis chat). */
 export type FaceMode = "side" | "inline" | null;
@@ -19,7 +20,7 @@ const sigOf = (a: FeedAskRef): string => `${a.machineId ?? ""}|${a.cwd}|${a.open
 export function faceHtml(a: FeedAskRef, mode: Exclude<FaceMode, null>): string {
   const machine = a.machineId ? ` data-proj-face-machine="${escapeHtml(a.machineId)}"` : "";
   const name = escapeHtml(a.projectName);
-  return `<button type="button" class="jv-face fd-face${mode === "inline" ? " is-inline" : ""}" data-act="fd-face" data-open="${escapeHtml(a.openId)}" data-face="${escapeHtml(sigOf(a))}"`
+  return `<button type="button" class="jv-face fd-face${mode === "inline" ? " is-inline" : ""}" data-act="fd-face" data-open="${escapeHtml(a.openId)}" data-cwd="${escapeHtml(a.cwd)}"${a.machineId ? ` data-machine="${escapeHtml(a.machineId)}"` : ""} data-face="${escapeHtml(sigOf(a))}"`
     + ` aria-label="${name}" data-tip-name="${name}" data-tip-meaning="Open this project">`
     + `<span class="proj-face" data-proj-face="${escapeHtml(a.cwd)}" data-proj-mono="${name}"${machine}><i class="ph ph-folder"></i></span></button>`;
 }
@@ -57,8 +58,8 @@ export function hydrateFaces(root: HTMLElement): void {
   if (root.querySelector(".fd-face .proj-face:not([data-hydrated])")) void hydrateProjectTechIcons(root);
 }
 
-/** A face click opens that project's main chat. */
-export function openFace(chatId: string): void {
-  if (!chatId) return;
-  void import("../session-controls").then((m) => m.openChatById(chatId));
+/** A face click goes into that project: its dashboard page, as the Projects card's Open does (open-project.ts). */
+export function openFace(face: HTMLElement): void {
+  const d = face.dataset;
+  openProject({ cwd: d.cwd ?? "", machineId: d.machine ?? null, openId: d.open ?? "" });
 }

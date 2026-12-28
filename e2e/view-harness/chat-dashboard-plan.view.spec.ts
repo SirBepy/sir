@@ -326,3 +326,4 @@ test.describe("the Plan card across a chat's life", () => {
 // Reviewed 2026-12-27 (Jarvis home R6: a Usage card above Projects on desktop Jarvis, the phone's header dial row moved into Jarvis's header, one shared usage source): the rest passes unchanged; its two report-row cases (lines 139 and 157) still fail as on HEAD, as R5b's line above says.
 
 // Reviewed 2026-12-27 (Jarvis home R8: a pending Plan card draws five shimmer lines at the list's height instead of nothing): what this spec asserts is unchanged; its two report-row tests fail the same way on pristine HEAD (the Feed draws no report row), the rest pass.
+// Reviewed 2026-12-28 (going into a project from Jarvis, its Open, menu, phone line or Feed face, shows its dashboard page instead of one of its chats): nothing this spec asserts changed.

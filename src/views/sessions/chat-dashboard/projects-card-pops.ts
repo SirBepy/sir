@@ -3,7 +3,8 @@
 // One panel at a time, beside the card at the row's height (the right when there is room, else the left), through the
 // app's PopoverShell: an outside click or Escape closes it, and so does scrolling the card or the page; the row or chip
 // that opened it toggles it. The row stays marked while its panel is open. The rows are redrawn by the dashboard
-// whenever a figure lands, so `sync` hands the panel the new row after every draw.
+// whenever a figure lands, so `sync` hands the panel the new row after every draw. The Plan panel's Open and the row
+// menu's Open project go into the project's dashboard page (open-project.ts), never one of its chats.
 
 import { escapeHtml } from "../../../shared/escape-html";
 import { fetchGroupParts } from "../backlog-panel/backlog-scope";
@@ -24,6 +25,7 @@ import { DONE_SHOWN, fillShortAgo, listHtml } from "./features-html";
 import { collectSubItems } from "./subs-source";
 import { arrowsHtml, face } from "./jarvis-zones";
 import { closeProjectMenu, openProjectMenu } from "./projects-card-menu";
+import { openProject } from "./open-project";
 import "../commits-popover.css";
 import "./features-card.css";
 
@@ -185,7 +187,7 @@ export class ProjectsCardPops {
     const ref = row ? this.refs.get(row.dataset.key ?? "") : undefined;
     if (!row || !ref) return;
     this.close();
-    openProjectMenu(e, ref.project, { open: () => void inChat(ref.project.openId) });
+    openProjectMenu(e, ref.project, { open: () => openProject(ref.project) });
   };
 
   /** Only a scroll that moves the card (the page, a box holding the card, or its own list) closes the panel: a Feed
@@ -324,7 +326,7 @@ export class ProjectsCardPops {
     const openId = ref.project.openId;
     if (jpc) {
       this.close();
-      if (jpc.dataset.jpc === "open") void inChat(openId);
+      if (jpc.dataset.jpc === "open") openProject(ref.project);
       else if (jpc.dataset.jpc === "todo") void inChat(openId, () => requestTodoOpen(jpc.dataset.id ?? ""));
       else if (jpc.dataset.jpc === "all-todos") void inChat(openId, () => window.dispatchEvent(new CustomEvent(BACKLOG_OPEN_EVENT)));
       return;

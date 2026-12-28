@@ -47,3 +47,4 @@ test("desktop: the group's home row sums every repo's todos and its todo panel l
   await expect(pop.locator('[data-jpc="todo"]', { hasText: "API repo todo" })).toHaveAttribute("data-id", "p-api::pc-0001");
   await page.screenshot({ path: ".for_bepy/screenshots/12188-134429399426353526/group-todos-popup.png" });
 });
+// Reviewed 2026-12-28 (going into a project from Jarvis, its Open, menu, phone line or Feed face, shows its dashboard page instead of one of its chats): what this spec asserts is unchanged, run after it and passing.

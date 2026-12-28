@@ -772,7 +772,7 @@ export class FeedCard {
       case "fd-rem-done": this.clearing.actReminder(key, "done"); break;
       case "fd-rem-snooze": this.clearing.actReminder(key, "snooze"); break;
       case "fd-yn": this.clearing.answerTiny(key, tinyButtonAnswer(el)); break;
-      case "fd-face": openFace(el.dataset.open ?? ""); break;
+      case "fd-face": openFace(el); break;
       default: break;
     }
   }

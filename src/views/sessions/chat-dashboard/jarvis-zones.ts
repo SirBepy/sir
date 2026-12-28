@@ -44,7 +44,8 @@ function openLines(p: JarvisProject): string {
     `<button type="button" class="jv-line" data-act="jv-chat" data-id="${esc(c.id)}" data-state="${c.state}">`
     + `<span class="jv-line-i">${chatIcon(c)}</span><span class="jv-line-n">${esc(c.name)}</span><em>${esc(c.note)}</em></button>`).join("");
   return `<div class="jv-open" role="group" aria-label="${esc(p.name)}">`
-    + `<button type="button" class="jv-line jv-line-main" data-act="jv-chat" data-id="${esc(p.openId)}"><span class="jv-line-i"><i class="ph ph-arrow-square-out" aria-hidden="true"></i></span><span class="jv-line-n">${esc(p.name)}</span><em>open chat</em></button>`
+    // The project's own line goes into its dashboard page (open-project.ts), never one of its chats.
+    + `<button type="button" class="jv-line jv-line-main" data-act="jv-project" data-id="${esc(p.openId)}" data-cwd="${esc(p.cwd)}" data-project="${esc(p.projectId)}"${p.machineId ? ` data-machine="${esc(p.machineId)}"` : ""}><span class="jv-line-i"><i class="ph ph-arrow-square-out" aria-hidden="true"></i></span><span class="jv-line-n">${esc(p.name)}</span><em>open project</em></button>`
     + `${lines}</div>`;
 }
 

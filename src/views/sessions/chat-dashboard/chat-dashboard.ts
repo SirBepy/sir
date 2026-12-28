@@ -89,6 +89,7 @@ import { attachSubHover } from "./sub-hover";
 import { JarvisSource } from "./jarvis-source";
 import { ProjectFeeds } from "./project-feeds";
 import { ProjectsCardPops } from "./projects-card-pops";
+import { openProject } from "./open-project";
 import type { JarvisParkedDraft, ProjectsState } from "../../../shared/chat/dashboard/jarvis-model";
 import { hydrateProjectTechIcons } from "../../../shared/projects";
 import "./chat-dashboard.css";
@@ -1183,9 +1184,14 @@ export class ChatDashboard {
       return;
     }
     if (name === "jv-chat") {
-      // An ask, a chat slot or a line of an open project: opens that chat, as the sidebar's list does.
+      // An ask, a chat slot or a chat's line of an open project: opens that chat, as the sidebar's list does.
       const id = t.dataset.id;
       if (id) void import("../session-controls").then((m) => m.openChatById(id));
+      return;
+    }
+    if (name === "jv-project") {
+      const d = t.dataset;
+      openProject({ cwd: d.cwd ?? "", projectId: d.project ?? null, machineId: d.machine ?? null, openId: d.id ?? "" });
       return;
     }
     if (name === "jv-all") {
