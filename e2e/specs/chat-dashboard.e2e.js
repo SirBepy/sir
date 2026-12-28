@@ -19,7 +19,10 @@ const QUESTION = "DASH_ANSWER does the dashboard show this answer?";
 const VERDICT = "Dashboard answer verdict";
 
 const text = (sel) => browser.execute((s) => document.querySelector(s)?.textContent ?? null, sel);
-// A Feed row is found by its verdict, so the spec never depends on the row's key.
+// A new chat in a project goes to Jarvis while it runs, and the Jarvis Feed also draws every project's own
+// rows, so the answer's row is not the Feed's only (or first) one. A Feed row is found by its verdict, so the
+// spec never depends on the row's key or position.
+const ANSWER_ROW = `//*[contains(@class,'cdash')]//*[contains(@class,'fd-row')][.//*[contains(@class,'fd-verdict')][normalize-space(.)='${VERDICT}']]`;
 const rowCount = () =>
   browser.execute(
     (v) => Array.from(document.querySelectorAll(".cdash .fd-list .fd-row")).filter((r) => r.querySelector(".fd-verdict")?.textContent === v).length,
@@ -95,15 +98,15 @@ describe("Chat dashboard (default view)", () => {
     );
 
     // A click opens the row and shows the whole message.
-    const row = await $(".cdash .fd-row");
+    const row = await $(ANSWER_ROW);
     await row.click();
-    await browser.waitUntil(async () => ((await text(".cdash .fd-row.is-open .fd-text")) ?? "").includes("Dashboard answer body."), {
+    await browser.waitUntil(async () => ((await $(ANSWER_ROW).$(".fd-text").getText().catch(() => "")) ?? "").includes("Dashboard answer body."), {
       timeout: 10000,
       timeoutMsg: "opening the row never showed the answer's text",
     });
 
     // x dismisses it: the row leaves the Feed.
-    await (await $(".cdash .fd-row .fd-x")).click();
+    await (await $(ANSWER_ROW).$(".fd-x")).click();
     await browser.waitUntil(async () => (await rowCount()) === 0, {
       timeout: 10000,
       timeoutMsg: "Dismiss never took the row off the Feed",
