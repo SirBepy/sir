@@ -23,6 +23,7 @@ import { BACKLOG_OPEN_EVENT, requestTodoOpen } from "../backlog-panel/backlog-op
 import { DONE_SHOWN, fillShortAgo, listHtml } from "./features-html";
 import { collectSubItems } from "./subs-source";
 import { arrowsHtml, face } from "./jarvis-zones";
+import { closeProjectMenu, openProjectMenu } from "./projects-card-menu";
 import "../commits-popover.css";
 import "./features-card.css";
 
@@ -178,6 +179,15 @@ export class ProjectsCardPops {
     }
   };
 
+  /** A right-click on a row opens its menu; a panel open beside the card makes way for it. */
+  private readonly onContext = (e: MouseEvent): void => {
+    const row = (e.target as Element).closest<HTMLElement>(".jpc-row");
+    const ref = row ? this.refs.get(row.dataset.key ?? "") : undefined;
+    if (!row || !ref) return;
+    this.close();
+    openProjectMenu(e, ref.project, { open: () => void inChat(ref.project.openId) });
+  };
+
   /** Only a scroll that moves the card (the page, a box holding the card, or its own list) closes the panel: a Feed
    *  or transcript scrolling beside it leaves the panel where its row still is. */
   private readonly onScroll = (e: Event): void => {
@@ -191,6 +201,7 @@ export class ProjectsCardPops {
   constructor(private readonly root: HTMLElement) {
     root.addEventListener("click", this.onClick);
     root.addEventListener("keydown", this.onKey);
+    root.addEventListener("contextmenu", this.onContext);
     document.addEventListener("scroll", this.onScroll, true);
   }
 
@@ -353,6 +364,8 @@ export class ProjectsCardPops {
     this.close();
     this.root.removeEventListener("click", this.onClick);
     this.root.removeEventListener("keydown", this.onKey);
+    this.root.removeEventListener("contextmenu", this.onContext);
+    closeProjectMenu();
     document.removeEventListener("scroll", this.onScroll, true);
   }
 }

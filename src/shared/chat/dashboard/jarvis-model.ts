@@ -186,6 +186,14 @@ export function segWords(s: SegCounts): string {
   return parts.join(", ") + (s.asks ? `, ${s.asks} asking you` : "");
 }
 
+/** One count cell in words, its own tooltip (the card has no column icons, so the cell says what it counts): the
+ *  running cell counts asking chats too and names how many of them ask Joe; the done cell counts today only. */
+export function segCellWords(s: SegCounts, kind: "run" | "queue" | "done"): string {
+  if (kind === "queue") return `${s.queue} queued`;
+  if (kind === "done") return `${s.done} done today`;
+  return `${s.run} running` + (s.asks ? `, ${s.asks} ${s.asks === 1 ? "has a question" : "have a question"}` : "");
+}
+
 /** Level with its upstream draws no chip; no upstream a quiet struck cloud; else the commits to push and pull. */
 export function gitChipOf(git: JarvisGit | null): GitChip | null {
   if (!git) return null;

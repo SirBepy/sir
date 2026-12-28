@@ -1,0 +1,36 @@
+/* A Projects row's right-click menu (projects-card-menu.ts) wears the session-more-menu chrome, like the Plan line's
+   menu (features-menu.css). Above the card's own panels. */
+.session-more-menu.jpc-menu {
+  z-index: 2600;
+  min-width: 200px;
+  animation: jpc-menu-in var(--motion-fast) var(--motion-ease);
+}
+/* A move and a fade only: a scaled-down first frame would measure narrow while the menu is placed. */
+@keyframes jpc-menu-in {
+  from { opacity: 0; transform: translateY(-4px); }
+}
+.jpc-menu .smore-item { white-space: nowrap; }
+.jpc-menu .smore-item:active {
+  background: var(--color-surface-alt);
+  transform: scale(0.98);
+}
+.jpc-menu .smore-item:focus-visible,
+.jpc-menu .smore-item[aria-expanded="true"] {
+  background: var(--color-surface-alt);
+}
+.jpc-menu .smore-item:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+/* The flyout opens beside its item at once; it only fades. */
+.session-more-menu.jpc-flyout {
+  min-width: 160px;
+  animation-name: jpc-menu-fade;
+}
+@keyframes jpc-menu-fade {
+  from { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .session-more-menu.jpc-menu { animation-name: jpc-menu-fade; }
+  .jpc-menu .smore-item:active { transform: none; }
+}

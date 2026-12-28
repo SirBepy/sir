@@ -9,7 +9,7 @@ import "./jarvis-card.css";
 import { escapeHtml } from "../../../shared/escape-html";
 import { chatKindGlyphHtml } from "../chat-kind-glyph";
 import {
-  LIST_CAP, SLOTS, segWords, type GitChip, type JarvisChat, type JarvisProject, type JarvisSlot, type ProjectRow, type ProjectsState, type SegCounts,
+  LIST_CAP, SLOTS, segCellWords, segWords, type GitChip, type JarvisChat, type JarvisProject, type JarvisSlot, type ProjectRow, type ProjectsState, type SegCounts,
 } from "../../../shared/chat/dashboard/jarvis-model";
 
 const esc = escapeHtml;

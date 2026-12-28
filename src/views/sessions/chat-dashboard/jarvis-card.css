@@ -214,10 +214,6 @@
 /* Open: the row keeps its soft fill and the counts their hover tint, as the Plan card marks its open line. No ring. */
 .jpc-row[aria-expanded="true"] .jpc-seg-n:not(.is-zero) { background: color-mix(in srgb, var(--t) 24%, transparent); }
 
-/* The column labels over the segments: icons only, words in their tooltips. */
-.jpc-cols { display: grid; grid-template-columns: repeat(3, var(--jpc-tile)); justify-content: end; padding: 0 6px 2px 0; }
-.jpc-cols i.ph { justify-self: center; font-size: 13px; color: var(--color-text-muted); opacity: 0.8; }
-
 /* Past eight projects the list scrolls inside the card. */
 .jv-projects[data-cap="8"] .jpc-list {
   max-height: calc(8 * (var(--jv-face) + 8px) + 7 * 2px);
