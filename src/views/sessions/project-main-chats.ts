@@ -128,6 +128,32 @@ function pointedChat(projectId: string, sessions: readonly Instance[]): Instance
 export interface ProjectMainChat {
   chat: Instance;
   projectName: string;
+  /** The chat is Jarvis, the one main chat of every project: the message goes to it tagged with
+   *  the project (`jarvisTag`), and Jarvis starts the sub in that project's repo. */
+  viaJarvis?: boolean;
+}
+
+/** The chat Jarvis is: the open chat flagged `jarvis`, or null while none runs. */
+function liveJarvis(sessions: readonly Instance[]): Instance | null {
+  return sessions.find((s) => s.jarvis === true && isOpen(s) && !s.closing && !s.hidden_at) ?? null;
+}
+
+/** Where a new chat in the project at `projectPath` goes while Jarvis runs: to Jarvis, which is the
+ *  one main chat for every project and starts the sub in this project. Null for the "No project"
+ *  folder (its chats stand alone), an unknown folder, Jarvis's own home folder, and while no Jarvis
+ *  runs, which leaves the project's own main chat (`mainChatFor`) as the target. */
+export function jarvisRouteFor(projectPath: string, sessions: readonly Instance[]): ProjectMainChat | null {
+  const row = rows.find((r) => samePath(r.path, projectPath));
+  if (!row || standsAlone(row.id)) return null;
+  const jarvis = liveJarvis(sessions);
+  if (!jarvis || samePath(String(jarvis.cwd ?? ""), projectPath)) return null;
+  return { chat: jarvis, projectName: row.name, viaJarvis: true };
+}
+
+/** The line that opens a message sent to Jarvis from a project's draft, so Jarvis starts the sub
+ *  in that repo and never guesses which project the ask is about. */
+export function jarvisTag(projectName: string, projectPath: string): string {
+  return `For project ${projectName} (${projectPath}):`;
 }
 
 /** Where a new chat in the project at `projectPath` goes: its main chat, when the

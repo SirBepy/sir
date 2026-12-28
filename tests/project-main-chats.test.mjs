@@ -7,7 +7,7 @@ const listProjects = vi.fn();
 vi.mock("../src/shared/api.ts", () => ({ api: { listProjects: (...a) => listProjects(...a) } }));
 
 const { adoptSubchatsOn } = await import("../src/views/sessions/permission-modal/gating.ts");
-const { loadProjectMainChats, mainChatFor, listedAsProjectMain, setProjectMainChatsForTest, onProjectMainChatsChange } =
+const { loadProjectMainChats, mainChatFor, jarvisRouteFor, jarvisTag, listedAsProjectMain, setProjectMainChatsForTest, onProjectMainChatsChange } =
   await import("../src/views/sessions/project-main-chats.ts");
 const { draftRouteTarget, forceDraftPlain } = await import("../src/views/sessions/draft-subchats.ts");
 const { state } = await import("../src/views/sessions/state.ts");
@@ -132,6 +132,47 @@ describe("draftRouteTarget", () => {
     expect(draftRouteTarget({ ...config, machineId: "peer" })).toBeNull();
     state.sessions = [];
     expect(draftRouteTarget(config)).toBeNull();
+  });
+});
+
+// Jarvis is the one main chat of every project: a draft in a project goes to it, tagged with the
+// project, and the project's own main chat is only the fallback while no Jarvis runs.
+describe("a draft goes to Jarvis, tagged with its project", () => {
+  const config = { model: "opus", effort: "high", subchatsOn: true };
+  const jarvis = inst({ session_id: "jv", jarvis: true, cwd: "C:/data/jarvis-home", project_id: "p-jarvis", name: "Jarvis" });
+
+  beforeEach(() => {
+    setProjectMainChatsForTest([PROJECT, { id: "p-jarvis", path: "C:/data/jarvis-home", name: "jarvis-home", mainChatId: "jv" }]);
+    adoptSubchatsOn("main");
+    adoptSubchatsOn("jv");
+    state.sessions = [inst({ session_id: "main", name: "CV redesign" }), jarvis];
+    state.pendingNewSession = { placeholderId: "p1", projectPath: "C:/Projects/cv", projectName: "cv", config: { ...config }, realId: null, firstMessageSent: false };
+  });
+
+  it("routes a project's draft to Jarvis, naming the project, ahead of the project's own main chat", () => {
+    const route = draftRouteTarget(config);
+    expect(route?.chat.session_id).toBe("jv");
+    expect(route?.viaJarvis).toBe(true);
+    expect(route?.projectName).toBe("cv-site");
+    expect(jarvisTag("cv-site", "C:/Projects/cv")).toBe("For project cv-site (C:/Projects/cv):");
+  });
+
+  it("falls back to the project's own main chat while no Jarvis runs", () => {
+    state.sessions = [inst({ session_id: "main" })];
+    expect(draftRouteTarget(config)?.chat.session_id).toBe("main");
+    expect(draftRouteTarget(config)?.viaJarvis).toBeUndefined();
+  });
+
+  it("leaves Jarvis's own folder, an unknown folder, plain chats and other machines alone", () => {
+    expect(jarvisRouteFor("C:/data/jarvis-home", state.sessions)).toBeNull();
+    expect(jarvisRouteFor("C:/Projects/elsewhere", state.sessions)).toBeNull();
+    expect(draftRouteTarget({ ...config, plainChat: true })).toBeNull();
+    expect(draftRouteTarget({ ...config, machineId: "peer" })).toBeNull();
+  });
+
+  it("never routes to a Jarvis that is closing or ended", () => {
+    expect(jarvisRouteFor("C:/Projects/cv", [{ ...jarvis, closing: true }])).toBeNull();
+    expect(jarvisRouteFor("C:/Projects/cv", [{ ...jarvis, ended_at: "2026-12-28T00:00:00Z" }])).toBeNull();
   });
 });
 

@@ -7,7 +7,7 @@ import { state } from "./state";
 import { withPutAway } from "./put-away";
 import { savePendingSession } from "./pending-draft-storage";
 import { mainChatLaunch, subchatsBlockedReason } from "./subchats-gate";
-import { goesToLine, mainChatFor, reopenLine, reopenTargetFor, type ProjectMainChat, type ReopenTarget } from "./project-main-chats";
+import { goesToLine, jarvisRouteFor, mainChatFor, reopenLine, reopenTargetFor, type ProjectMainChat, type ReopenTarget } from "./project-main-chats";
 import { escapeHtml } from "../../shared/escape-html";
 import { isNoProjectPath } from "../../shared/no-project";
 import "./draft-subchats.css";
@@ -86,7 +86,8 @@ function routeHostsOf(pane: ParentNode): HTMLElement[] {
 export function draftRouteTarget(config: SessionConfig): ProjectMainChat | null {
   const path = state.pendingNewSession?.projectPath;
   if (!path || config.plainChat === true || config.machineId || config.initialMessage) return null;
-  return mainChatFor(path, state.sessions);
+  // Jarvis is the one main chat while it runs: the project's own main chat is the fallback.
+  return jarvisRouteFor(path, state.sessions) ?? mainChatFor(path, state.sessions);
 }
 
 /** "Plain chat instead" on: a chat of its own with no subchats, the project's model
@@ -130,7 +131,7 @@ function syncRoute(pane: ParentNode, config: SessionConfig): ProjectMainChat | n
   const scratch = isScratchDraft(config);
   // Same exceptions as `draftRouteTarget`, so the slot never promises a route the send will not take.
   const eligible = !!path && !config.machineId && !config.initialMessage;
-  const main = eligible ? mainChatFor(path, state.sessions) : null;
+  const main = eligible ? (jarvisRouteFor(path, state.sessions) ?? mainChatFor(path, state.sessions)) : null;
   // A put-away main chat is reopened by the send, so the line names that instead of a plain route.
   const reopen = eligible && !main ? reopenTargetFor(path, withPutAway(state.sessions, state.putAway)) : null;
   const shown = main ?? reopen;
@@ -170,7 +171,9 @@ function syncRoute(pane: ParentNode, config: SessionConfig): ProjectMainChat | n
       continue;
     }
     const { title, project } = goesToLine(shown!);
-    if (plain) line.innerHTML = `A plain chat, not ${escapeHtml(project)}'s main chat`;
+    if (shown?.viaJarvis) {
+      line.innerHTML = plain ? `A plain chat, not via Jarvis` : `Goes to <strong>Jarvis</strong>, for ${escapeHtml(project)}`;
+    } else if (plain) line.innerHTML = `A plain chat, not ${escapeHtml(project)}'s main chat`;
     else if (reopen) line.innerHTML = `Reopens <strong>${escapeHtml(title)}</strong>${escapeHtml(reopenLine(reopen).paused)}`;
     // A main chat titled by its project would otherwise name the project twice.
     else if (title === project) line.innerHTML = `Goes to <strong>${escapeHtml(project)}</strong>'s main chat`;
@@ -186,7 +189,7 @@ function syncRoute(pane: ParentNode, config: SessionConfig): ProjectMainChat | n
 export function draftReopenTarget(config: SessionConfig): ReopenTarget | null {
   const path = state.pendingNewSession?.projectPath;
   if (!path || config.plainChat === true || config.machineId || config.initialMessage) return null;
-  if (mainChatFor(path, state.sessions)) return null;
+  if (jarvisRouteFor(path, state.sessions) ?? mainChatFor(path, state.sessions)) return null;
   return reopenTargetFor(path, withPutAway(state.sessions, state.putAway));
 }
 

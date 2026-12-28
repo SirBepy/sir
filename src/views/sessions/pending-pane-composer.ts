@@ -24,6 +24,7 @@ import { rebuildSidebar } from "./pending-pane-mount";
 import { beginDraftSpawn, endDraftSpawn, moveSpawnedChat } from "./pending-pane-spawn";
 import { leaveDraftDashboard } from "./project-dashboard/draft-dashboard";
 import { draftReopenTarget, draftRouteTarget, lockDraftSubchats } from "./draft-subchats";
+import { jarvisTag } from "./project-main-chats";
 import { reopenMainChat } from "./reopen-main";
 import { syncSuggestionRows } from "./composer-typing";
 
@@ -159,14 +160,15 @@ export function wirePendingComposer(
     // pane's placeholderId so the sidebar can hide the draft row until it
     // fires (item 6).
     onSchedule: async (blocks: ContentBlock[], fireAtUtcIso: string, recurrence) => {
-      const prompt = blocksToText(blocks);
-      if (!prompt.trim()) return;
+      const text = blocksToText(blocks);
+      if (!text.trim()) return;
       // A draft in a project with a main chat schedules a message to that chat, the
       // same place its first message would go, not a new chat of its own.
-      const realId =
-        (state.pendingNewSession?.placeholderId === placeholderId
-          ? state.pendingNewSession.realId
-          : null) ?? draftRouteTarget(config)?.chat.session_id ?? null;
+      const startedId = state.pendingNewSession?.placeholderId === placeholderId ? state.pendingNewSession.realId : null;
+      const route = startedId ? null : draftRouteTarget(config);
+      const realId = startedId ?? route?.chat.session_id ?? null;
+      // To Jarvis the ask names its project, as a send does.
+      const prompt = route?.viaJarvis ? `${jarvisTag(route.projectName, project.path)}\n\n${text}` : text;
       // Same gate as the first send: a new chat with no account would only
       // fail at fire time, with nobody watching. Throwing (not returning)
       // because the composer clears the draft before calling this and only
@@ -239,7 +241,12 @@ export function wirePendingComposer(
       // checks below apply.
       const route = !started ? draftRouteTarget(config) : null;
       if (route) {
-        await sendToMainChat(pane, placeholderId, route.chat.session_id, project.path, blocks);
+        // Jarvis starts the sub in the repo this draft belongs to, so the ask names it.
+        const sent: ContentBlock[] = route.viaJarvis
+          ? [{ type: "text", text: `${jarvisTag(route.projectName, project.path)}\n\n` }, ...blocks]
+          : blocks;
+        const cwd = route.viaJarvis ? String(route.chat.cwd ?? project.path) : project.path;
+        await sendToMainChat(pane, placeholderId, route.chat.session_id, cwd, sent);
         return;
       }
       // No live main chat but a put-away one: the send reopens it (the draft line says so).
