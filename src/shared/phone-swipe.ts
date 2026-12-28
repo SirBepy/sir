@@ -1,4 +1,4 @@
-// A sideways swipe between the phone's bar screens (Chats, Record, Dashboard), anywhere on the
+// A sideways swipe between the phone's bar screens (Record, then Chats), anywhere on the
 // screen, the bottom bar included (pc-2007 round 7). The screen follows the finger with its
 // neighbour sliding in beside it (router.ts beginPaging); the swipe commits when it passes 30%
 // of the width or is a fling, and springs back otherwise.

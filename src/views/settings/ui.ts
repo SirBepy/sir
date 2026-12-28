@@ -20,7 +20,7 @@ function globalNav(): LegacyGlobals {
 // ── Header ──────────────────────────────────────────────────────────────────
 
 export interface SettingsHeaderOpts {
-  /** Root-level pages show the desktop's burger (nothing on the phone, whose bottom bar navigates) instead of a back arrow. */
+  /** Root-level pages show the desktop's burger (nothing on the phone, see menuLead) instead of a back arrow. */
   burger?: boolean;
   /** Route name the back arrow navigates to. Defaults to "settings". Ignored when burger is true. */
   backTo?: string;
