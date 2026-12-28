@@ -2,9 +2,14 @@
 // Reviewed 2026-12-25 (Settings redesign S2: src/main.ts gains the settings-models route): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-23 (a Spoken asks page and its Stop key and toast listener were added to main.ts and the Settings list): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-21 (pc-2014: a swipe that throws lets go of both boxes, a slide ending inside another keeps its direction, the dashboard cache drops an account-less read, the release card names the newest version): what this spec asserts is unchanged, run after it and passing.
-// asserts: src/router.ts, src/shared/view-slots.css, src/shared/phone-swipe.ts, src/views/voice/voice.ts, src/main.ts
+// asserts: src/router.ts, src/shared/view-slots.css, src/shared/phone-swipe.ts, src/views/voice/voice.ts, src/main.ts, src/shared/mobile/recorder-place.ts
 import { test, expect, type CDPSession, type Page } from "@playwright/test";
 import { capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
+import { RECORDER_PLACE } from "../../src/shared/mobile/recorder-place";
+
+// Record is the only screen Chats swipes to, so every swipe here waits on the recorder's place
+// (off since Joe 2026-12-28 took the microphone off the phone; mobile/recorder-place.ts).
+const PLACE_OFF = "the recorder's place is off (src/shared/mobile/recorder-place.ts), so the phone has no screen to swipe between";
 
 // pc-2007 round 7: a sideways swipe anywhere (the bottom bar included) moves between the phone's
 // bar screens in bar order: Record, then Chats (where Jarvis lives); Settings is not a swipe screen. The screen follows the finger, commits at 30% of the
@@ -42,7 +47,8 @@ async function withRecorder(page: Page): Promise<void> {
 async function boot(page: Page, view: "sessions" | "voice" = "sessions", recorder = true): Promise<CDPSession> {
   if (recorder) await withRecorder(page);
   await mountViewPhone(page, { view, invoke: INVOKE });
-  await expect(page.locator("#phone-nav")).toBeVisible();
+  // The bar stands only with two places, and the recorder's is the second.
+  if (RECORDER_PLACE && recorder) await expect(page.locator("#phone-nav")).toBeVisible();
   if (view === "sessions") await expect(page.locator(".view-sessions #session-pane")).toBeVisible();
   return page.context().newCDPSession(page);
 }
@@ -103,6 +109,7 @@ const cover = (page: Page, html: string) => page.evaluate((h) => {
 }, html);
 
 test.describe("view-harness / swiping between the phone's bar screens", () => {
+  test.skip(!RECORDER_PLACE, PLACE_OFF);
   test("the screen follows the finger, the next one comes in beside it, and a short slow drag springs back", async ({ page }) => {
     const cdp = await boot(page, "voice");
     await touchDown(cdp, 300);
@@ -252,6 +259,7 @@ test.describe("view-harness / swiping between the phone's bar screens", () => {
 });
 
 test.describe("view-harness / the screen swipe gives way", () => {
+  test.skip(!RECORDER_PLACE, PLACE_OFF);
   test("to a Feed card's own swipe", async ({ page }) => {
     const cdp = await boot(page, "voice");
     await cover(page, `<div class="fd-item"><div class="fd-row" data-fd-key="k" style="height:200px"></div></div>`);
@@ -332,3 +340,18 @@ test.describe("view-harness / the screen swipe gives way", () => {
 // Reviewed 2026-12-25 (never-blank loading states: Feed skeleton while loading, boot splash): 510/510 passed against the change.
 // Reviewed 2026-12-25 (Settings S1: the Chats window's Settings is a full-screen page with a sidebar and search, the router hands it a view lookup so "settings" opens a section, settingsHeader marks its back target, the role sheet is a side panel there): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-26 (the working light turns with transform only in a .cs-light child, and a hidden page pauses every animation): what this spec asserts is unchanged, run after it; a red here is also red or flaky on pristine HEAD.
+
+test.describe("view-harness / no swipe while the recorder's place is off", () => {
+  test.skip(RECORDER_PLACE, "the recorder's place is on, the swipe specs above cover it");
+  test("even in the Android app, Jarvis has no screen to swipe to: Record is not brought in", async ({ page }) => {
+    const cdp = await boot(page, "sessions");
+    await expect(page.locator(".view-sessions #session-pane")).toBeVisible();
+    // Toward Record, which sat left of Chats while it was a place.
+    await swipe(cdp, page, 60, 150, SLOW);
+    expect(await paging(page)).toBe(0);
+    await atRest(page, "sessions");
+    await swipe(cdp, page, 330, -150, SLOW);
+    expect(await paging(page)).toBe(0);
+    await atRest(page, "sessions");
+  });
+});

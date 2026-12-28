@@ -2,6 +2,7 @@
 // chat menu, so labels, disabled reasons and actions cannot drift between them.
 
 import { escapeHtml } from "../../../shared/escape-html";
+import { showView } from "../../../shared/navigation";
 import { closeItemDesc } from "../chat-menu";
 import {
   buildChatItems,
@@ -49,6 +50,8 @@ export function mainRows(ctx: ChatMenuCtx, openMore: () => void): SheetRow[] {
   if (usable(hide)) rows.push(actionRow("hide", hide));
   const dashboard = buildOpenProjectItems(ctx).find((i) => i.label === "Dashboard");
   if (usable(dashboard)) rows.push({ ...actionRow("dashboard", dashboard, "Project dashboard"), chevron: true });
+  // The phone's one way into Settings (Joe 2026-12-28: out of the bottom bar, into ⋮).
+  rows.push({ id: "settings", icon: "gear", label: "Settings", chevron: true, run: () => showView("settings") });
   rows.push({ id: "more", icon: "dots-three-outline", label: "More", chevron: true, stays: true, run: openMore });
   const close = closeItemDesc(ctx, "chat menu");
   if (usable(close)) rows.push(actionRow("close", close));

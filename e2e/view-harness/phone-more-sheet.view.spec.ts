@@ -188,21 +188,26 @@ test.describe("view-harness / the phone's chat sheet", () => {
     await rested(page);
   });
 
-  test("with no chat open the places stand in a bar at the bottom", async ({ page }) => {
+  test("Settings sits in the sheet and opens the Settings screen, which leads back; no bar stands", async ({ page }) => {
     await mountViewPhone(page, { view: "sessions", invoke: invoke() });
     await chatsLoaded(page);
-    const bar = page.locator(".heads-bar.is-open");
-    await expect(bar).toBeVisible();
-    // Jarvis and Settings (and the recorder only in the Android app).
-    await expect(bar.locator(".heads-bar-btn:visible")).toHaveCount(2);
-    await expect(bar.locator('[data-bar="jarvis"]')).toHaveClass(/is-on/);
-    await expect(bar.locator('[data-bar="menu"]')).toHaveCount(0);
-    const heights = await bar.locator(".heads-bar-btn:visible").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
-    expect(Math.min(...heights)).toBeGreaterThanOrEqual(56);
-    await capture(page, "phone-heads-bar");
-    // A place opens through the bar's own button.
-    await bar.locator('[data-bar="settings"]').tap();
-    await expect(page.locator(".view-settings, #view-settings").first()).toBeVisible();
+    // Settings left the bar for ⋮ and the recorder's place is off (Joe 2026-12-28): Jarvis alone is no bar.
+    await expect(page.locator("#phone-nav")).toBeHidden();
+    await expect(page.locator("body")).toHaveAttribute("data-phone-nav", "off");
+    await openChat(page, "a");
+    await page.locator("#session-pane .session-composer textarea").waitFor();
+    await openSheet(page);
+    const row = page.locator('.msheet-row[data-row="settings"]');
+    await expect(row).toBeVisible();
+    await expect(row.locator(".msheet-row-label")).toHaveText("Settings");
+    await capture(page, "phone-sheet-settings");
+    await row.tap();
+    await expect(page.locator(".view-settings")).toBeVisible();
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(page.locator("#phone-nav")).toBeHidden();
+    // With no bar, the Settings screen's own header is the way back.
+    await page.locator('.view-settings .back-to-settings[data-back-to="sessions"]').tap();
+    await expect(page.locator(".view-sessions")).toBeVisible();
   });
 });
 

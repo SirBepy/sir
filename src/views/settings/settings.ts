@@ -22,11 +22,12 @@ function template() {
   const nav = (name: string) => void g().navigateTo(name);
   // Usage meter, Claude's browser and Data & storage gate every control behind
   // !isRemote(), so on the phone their rows would open an empty page. Shortcuts
-  // are keyboard bindings, which a phone has no use for.
+  // are keyboard bindings, which a phone has no use for. The phone reaches Settings from
+  // Jarvis's ⋮ sheet and has no bottom bar here, so its header is a way back to Jarvis.
   const desktop = !isRemote();
   return html`
     <div class="view view-settings">
-      ${settingsHeader("Settings", { burger: true })}
+      ${settingsHeader("Settings", desktop ? { burger: true } : { backTo: "sessions" })}
       <div class="view-body">
 
         <div class="kit-section">

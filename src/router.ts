@@ -108,9 +108,9 @@ function retire(slot: Slot): void {
   slot.el.remove();
 }
 
-// The phone's bar order, left to right (shared/phone-nav.ts BUTTONS: recorder, Jarvis, Settings):
+// The phone's bar order, left to right (shared/phone-nav.ts BUTTONS: recorder, Jarvis):
 // moving to a screen further along the bar slides the new one in from the right, back along it from
-// the left. Settings swaps at once, as it always has; Jarvis lives on the Chats screen.
+// the left. Settings is not on the bar and swaps at once; Jarvis lives on the Chats screen.
 export const BAR_ORDER = ["voice", "sessions"];
 
 type DocWithTransition = Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };

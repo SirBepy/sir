@@ -1,6 +1,7 @@
-// asserts: src/views/voice/voice.ts, src/views/voice/voice.css, src/views/voice/voice-bridge.ts, src/views/voice/voice-format.ts, src/shared/mobile/voice-entry.ts, src/shared/phone-nav.ts
+// asserts: src/views/voice/voice.ts, src/views/voice/voice.css, src/views/voice/voice-bridge.ts, src/views/voice/voice-format.ts, src/shared/mobile/voice-entry.ts, src/shared/phone-nav.ts, src/shared/mobile/recorder-place.ts
 import { test, expect, type Page } from "@playwright/test";
 import { capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { RECORDER_PLACE } from "../../src/shared/mobile/recorder-place";
 
 // The phone's recorder is a screen of the app (docs/architecture/voice-notes.md, pc-2007 round 4):
 // the bar opens it without leaving the page, it drives the native ConductorVoice bridge alone,
@@ -90,10 +91,18 @@ async function openFromBar(page: Page): Promise<void> {
   await expect(page.locator(".view-voice")).toBeVisible();
 }
 
+/** Goes to a screen the way the router does, with no bar to tap: the recorder's place may be off. */
+async function go(page: Page, view: string): Promise<void> {
+  await page.evaluate((v) => (window as unknown as { navigateTo: (n: string) => Promise<void> }).navigateTo(v), view);
+  await expect(page.locator(`.view-${view}`)).toBeVisible();
+}
+
 test.describe("view-harness / the phone's recorder screen", () => {
   test("the bar opens the recorder inside the app, lit, with no page load and no shell page", async ({ page }) => {
+    test.skip(!RECORDER_PLACE, "the recorder's place is off (src/shared/mobile/recorder-place.ts): the bar does not stand");
     await fakeBridge(page);
-    await mountViewPhone(page, { view: "settings", invoke: INVOKE });
+    // The bar stands over the Chats screen, where Jarvis lives (Settings is not a bar screen).
+    await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
     await expect(bar(page)).toBeVisible();
     await page.evaluate(() => { (window as unknown as VoiceWindow).__spaMarker = "same-page"; });
     await openFromBar(page);
@@ -102,7 +111,7 @@ test.describe("view-harness / the phone's recorder screen", () => {
     expect((await voice(page)).openRecorderCalls).toBe(0);
     await expect(bar(page)).toBeVisible();
     await expect(bar(page).locator('[data-bar="voice"]')).toHaveClass(/is-on/);
-    await expect(bar(page).locator('[data-bar="settings"]')).not.toHaveClass(/is-on/);
+    await expect(bar(page).locator('[data-bar="jarvis"]')).not.toHaveClass(/is-on/);
     await expect(page.locator("body")).toHaveAttribute("data-phone-nav", "on");
     // Idle: a quiet screen, no hint text, the button on Start.
     await expect(page.locator(".vv-btn")).toHaveAttribute("aria-label", "Start recording");
@@ -112,8 +121,7 @@ test.describe("view-harness / the phone's recorder screen", () => {
     await page.waitForTimeout(450);
     await capture(page, "voice-recorder-idle");
     // The bar leads on to the other screens and back.
-    await bar(page).locator('[data-bar="settings"]').tap();
-    await expect(page.locator(".view-settings")).toBeVisible();
+    await go(page, "sessions");
     await openFromBar(page);
   });
 
@@ -125,7 +133,7 @@ test.describe("view-harness / the phone's recorder screen", () => {
     await expect(page.locator(".vv-btn")).toHaveAttribute("aria-label", "Stop recording");
     await expect(page.locator(".view-voice")).toHaveAttribute("data-rec", "on");
     await expect(page.locator(".vv-safe")).toContainText("Safe to lock the screen");
-    await expect(bar(page).locator('[data-bar="voice"]')).toHaveClass(/is-recording/);
+    if (RECORDER_PLACE) await expect(bar(page).locator('[data-bar="voice"]')).toHaveClass(/is-recording/);
     await expect(page.locator(".vv-timer")).toHaveText(/^00:0[1-9]$/, { timeout: 5000 });
     await page.addStyleTag({ content: "#test-build-banner { display: none !important; }" });
     await capture(page, "voice-recorder-recording");
@@ -161,7 +169,8 @@ test.describe("view-harness / the phone's recorder screen", () => {
     expect((await voice(page)).calls).toEqual(["retry:f"]);
     await page.locator(".menu-lead-back").tap();
     await expect(page.locator(".vv-btn")).toBeVisible();
-    await expect(bar(page)).toBeVisible();
+    // The recorder is a bar screen only while it is a place (src/shared/mobile/recorder-place.ts).
+    await expect(bar(page)).toBeVisible({ visible: RECORDER_PLACE });
   });
 
   test("with no PC at all the recorder still records and lists", async ({ page }) => {
@@ -212,10 +221,9 @@ test.describe("view-harness / the phone's recorder screen", () => {
     await capture(page, "voice-recorder-link-dropped");
 
     // Leaving for another screen and coming back does not touch the note either.
-    await bar(page).locator('[data-bar="settings"]').tap();
-    await expect(page.locator(".view-settings")).toBeVisible();
+    await go(page, "settings");
     expect((await voice(page)).status).toBe("recording");
-    await openFromBar(page);
+    await go(page, "voice");
     await expect(page.locator(".vv-btn")).toHaveAttribute("aria-label", "Stop recording");
 
     // The link returns; stopping saves the note.
@@ -271,6 +279,7 @@ test.describe("view-harness / the phone's recorder screen", () => {
     const after = await btn.boundingBox();
     expect(after).toEqual(before);
     // The page makes room for the bar: the button ends above it.
+    if (!RECORDER_PLACE) return;
     const gap = await page.evaluate(() => document.getElementById("phone-nav")!.getBoundingClientRect().top - document.querySelector(".vv-btn")!.getBoundingClientRect().bottom);
     expect(gap).toBeGreaterThan(0);
   });

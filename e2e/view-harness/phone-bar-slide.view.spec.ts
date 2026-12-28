@@ -1,7 +1,8 @@
 // Reviewed 2026-12-21 (pc-2014: a swipe that throws lets go of both boxes, a slide ending inside another keeps its direction, the dashboard cache drops an account-less read, the release card names the newest version): what this spec asserts is unchanged, run after it and passing.
-// asserts: src/router.ts, src/shared/phone-nav.css, src/shared/phone-nav.ts
+// asserts: src/router.ts, src/shared/phone-nav.css, src/shared/phone-nav.ts, src/shared/mobile/recorder-place.ts
 import { test, expect, type Page } from "@playwright/test";
 import { mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { RECORDER_PLACE } from "../../src/shared/mobile/recorder-place";
 
 // pc-2007 round 6: a switch between the phone's bar screens slides by bar order (the recorder,
 // then Jarvis on the Chats screen; Settings swaps at once): further along the bar slides in from
@@ -68,6 +69,8 @@ async function tapAndWatch(page: Page, key: string): Promise<{ seen: Seen[]; bar
 const slide = (seen: Seen[], pseudo: string) => seen.find((s) => s.pseudo === pseudo && s.name.startsWith("phone-slide"));
 
 test.describe("view-harness / the phone's bar screens slide by bar order", () => {
+  // The slide is between Record and Jarvis, and with the recorder's place off there is no bar to tap.
+  test.skip(!RECORDER_PLACE, "the recorder's place is off (src/shared/mobile/recorder-place.ts): the bar does not stand");
   test("Jarvis to the recorder slides right, the recorder to Jarvis slides left, 220 ms on the nav easing, the bar still", async ({ page }) => {
     await fakeRecorder(page);
     await mountViewPhone(page, { view: "sessions", invoke: INVOKE });

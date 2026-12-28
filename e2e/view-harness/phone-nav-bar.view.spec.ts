@@ -1,12 +1,27 @@
 // Reviewed 2026-12-21 (pc-2014: a swipe that throws lets go of both boxes, a slide ending inside another keeps its direction, the dashboard cache drops an account-less read, the release card names the newest version): what this spec asserts is unchanged, run after it and passing.
-// asserts: src/shared/phone-nav.ts, src/shared/phone-nav.css, src/shared/menu-lead.ts, src/views/sessions/template.ts, src/views/dashboard/dashboard.ts, src/views/settings/ui.ts, src/views/skills/skills.ts, src/views/characters/characters.ts, src/views/history/history-render.ts, src/views/schedule/schedule.ts
+// asserts: src/shared/phone-nav.ts, src/shared/phone-nav.css, src/shared/menu-lead.ts, src/views/sessions/template.ts, src/views/dashboard/dashboard.ts, src/views/settings/ui.ts, src/views/settings/settings.ts, src/views/skills/skills.ts, src/views/characters/characters.ts, src/views/history/history-render.ts, src/views/schedule/schedule.ts, src/shared/mobile/recorder-place.ts
 import { test, expect, type Page } from "@playwright/test";
 import { capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat as selectChat } from "./harness";
+import { RECORDER_PLACE } from "../../src/shared/mobile/recorder-place";
 
 // The phone's one navigation (Joe 2026-12-11): a bottom bar on the top-level screens, no burger
 // anywhere, and no bar on any screen that hangs off one of those: a project's chat, a setting's
-// page, History, Schedule, Skills. Since the Jarvis home (docs/design/jarvis-home/14-phone-nav-bar.png)
-// the bar names only the recorder, Jarvis and Settings, and it stands over Jarvis's own chat.
+// page, History, Schedule, Skills. The bar names the recorder (the Android app only) and Jarvis,
+// and it stands over Jarvis's own chat. Settings left it for the chat's ⋮ sheet (Joe 2026-12-28),
+// and the recorder's place is off for now (src/shared/mobile/recorder-place.ts), so with Jarvis
+// its only place the bar does not stand, and the Settings screen's header leads back to Jarvis.
+
+const PLACE_OFF = "the recorder's place is off (src/shared/mobile/recorder-place.ts): the bar does not stand";
+
+/** The Android WebView's recorder bridge, handed over before the page boots: only there does the bar carry the recorder. */
+async function fakeRecorder(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    (window as unknown as { ConductorVoice: unknown }).ConductorVoice = {
+      openRecorder: () => '{"ok":true}',
+      state: () => '{"status":"idle"}',
+    };
+  });
+}
 
 const PLAIN = sessionInstance({ session_id: "plain", name: "Fix the footer", pid: 202, cwd: "C:/Projects/conductor", project_id: "p-cc" });
 const JARVIS = sessionInstance({ session_id: "jarvis", name: "Jarvis", pid: 900, cwd: "C:/Projects/jarvis", project_id: "p-jv", jarvis: true });
@@ -53,39 +68,40 @@ async function openChat(page: Page): Promise<void> {
 }
 
 test.describe("view-harness / the phone's bottom navigation bar", () => {
-  test("the Chats screen and the Settings index carry the bar, lit on their own place, and the Dashboard goes without", async ({ page }) => {
-    await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
-    await settled(page, true);
-    // Chats is where Jarvis lives, so it lights Jarvis.
-    await expect(bar(page).locator('[data-bar="jarvis"]')).toHaveClass(/is-on/);
-    await shot(page, "phone-nav-chats-list");
+  test("Jarvis's screen goes without the bar, its ⋮ sheet opens Settings, and Settings leads back to Jarvis", async ({ page }) => {
+    await mountViewPhone(page, { view: "sessions", invoke: WITH_JARVIS });
+    await page.evaluate(async () => (await import("/shared/open-jarvis-safely.ts")).openJarvisSafely());
+    await expect(page.locator(".view-sessions")).toHaveAttribute("data-jarvis-open", "");
+    await settled(page, false);
+    await expect(page.locator("body")).toHaveAttribute("data-phone-nav", "off");
+    await shot(page, "phone-nav-jarvis-no-bar");
 
     // Nothing on the phone links to the Dashboard any more (the Usage card's chart is its way in).
     await go(page, "dashboard");
     await settled(page, false);
     await expect(page.locator("body")).toHaveAttribute("data-phone-nav", "off");
 
-    await go(page, "settings");
-    await settled(page, true);
-    await expect(bar(page).locator('[data-bar="settings"]')).toHaveClass(/is-on/);
-    await shot(page, "phone-nav-settings");
-  });
-
-  test("the bar holds Jarvis and Settings, and each opens its screen", async ({ page }) => {
-    await mountViewPhone(page, { view: "settings", invoke: WITH_JARVIS });
-    await settled(page, true);
-    // The recorder lives in the Android app only: no bridge here, no button.
-    await expect(bar(page).locator('[data-bar="voice"]')).toBeHidden();
-    expect(await bar(page).locator("[data-bar]:visible").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.bar))).toEqual(["jarvis", "settings"]);
-    await bar(page).locator('[data-bar="jarvis"]').tap();
+    // Settings is reached from Jarvis's ⋮ (Joe 2026-12-28).
+    await go(page, "sessions");
+    await expect(page.locator(".view-sessions")).toHaveAttribute("data-jarvis-open", "");
+    await page.locator("#viewMoreBtn").tap();
+    await expect(page.locator('.msheet[data-state="open"]')).toBeVisible();
+    await expect.poll(() => page.locator(".msheet").evaluate((el) => (el as HTMLElement).style.getPropertyValue("--msheet-at"))).toBe("1");
+    await shot(page, "phone-nav-jarvis-sheet-settings");
+    await page.locator('.msheet-row[data-row="settings"]').tap();
+    await expect(page.locator(".view-settings")).toBeVisible();
+    await settled(page, false);
+    await expect(page.locator("body")).toHaveAttribute("data-phone-nav", "off");
+    await expect(bar(page).locator('[data-bar="settings"]')).toHaveCount(0);
+    await shot(page, "phone-nav-settings-no-bar");
+    await page.locator('.view-settings .back-to-settings[data-back-to="sessions"]').tap();
     await expect(page.locator(".view-sessions")).toBeVisible();
     await expect(page.locator(".view-sessions")).toHaveAttribute("data-jarvis-open", "");
-    await bar(page).locator('[data-bar="settings"]').tap();
-    await expect(page.locator(".view-settings")).toBeVisible();
-    await expect(bar(page).locator('[data-bar="settings"]')).toHaveClass(/is-on/);
   });
 
   test("the bar stands over Jarvis's chat, leaves for a project's chat and comes back with Jarvis", async ({ page }) => {
+    test.skip(!RECORDER_PLACE, PLACE_OFF);
+    await fakeRecorder(page);
     await mountViewPhone(page, { view: "sessions", invoke: WITH_JARVIS });
     await bar(page).locator('[data-bar="jarvis"]').tap();
     await expect(page.locator(".view-sessions")).toHaveAttribute("data-jarvis-open", "");
@@ -112,7 +128,7 @@ test.describe("view-harness / the phone's bottom navigation bar", () => {
     await settled(page, true);
   });
 
-  test("in the Android app the bar has three places, the recorder first, and it opens the recorder", async ({ page }) => {
+  test("in the Android app the recorder is the bar's first place while its place is on, and no bar stands while it is off", async ({ page }) => {
     await page.addInitScript(() => {
       (window as unknown as { __recorderOpened: number }).__recorderOpened = 0;
       (window as unknown as { ConductorVoice: unknown }).ConductorVoice = {
@@ -120,20 +136,23 @@ test.describe("view-harness / the phone's bottom navigation bar", () => {
         state: () => '{"status":"idle"}',
       };
     });
-    await mountViewPhone(page, { view: "settings", invoke: INVOKE });
+    await mountViewPhone(page, { view: "sessions", invoke: WITH_JARVIS });
+    await page.evaluate(async () => (await import("/shared/open-jarvis-safely.ts")).openJarvisSafely());
+    await expect(page.locator(".view-sessions")).toHaveAttribute("data-jarvis-open", "");
+    if (!RECORDER_PLACE) {
+      await settled(page, false);
+      await expect(bar(page).locator('[data-bar="voice"]')).toBeHidden();
+      await expect(page.locator("body")).toHaveAttribute("data-phone-nav", "off");
+      await shot(page, "phone-nav-android-no-recorder");
+      return;
+    }
     await settled(page, true);
     const places = bar(page).locator("[data-bar]:visible");
-    await expect(places).toHaveCount(3);
-    expect(await places.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.bar))).toEqual(["voice", "jarvis", "settings"]);
+    await expect(places).toHaveCount(2);
+    expect(await places.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.bar))).toEqual(["voice", "jarvis"]);
     await bar(page).locator('[data-bar="voice"]').tap();
     expect(await page.evaluate(() => (window as unknown as { __recorderOpened: number }).__recorderOpened)).toBe(1);
-    await go(page, "settings");
-    await settled(page, true);
-    await expect(places).toHaveCount(3);
-    await shot(page, "phone-nav-settings-three-tabs");
-    await go(page, "sessions");
-    await settled(page, true);
-    await shot(page, "phone-nav-chats-list-three-tabs");
+    await shot(page, "phone-nav-chats-list-two-tabs");
   });
 
   test("no screen has a burger, and no side menu exists", async ({ page }) => {
@@ -148,8 +167,10 @@ test.describe("view-harness / the phone's bottom navigation bar", () => {
   });
 
   test("a project's open chat has no bar", async ({ page }) => {
+    await fakeRecorder(page);
     await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
-    await settled(page, true);
+    // The bare page carries the bar only while the recorder is a second place.
+    await settled(page, RECORDER_PLACE);
     await openChat(page);
     await settled(page, false);
     await expect(page.locator("body")).toHaveAttribute("data-phone-nav", "off");
@@ -189,7 +210,9 @@ test.describe("view-harness / the phone's bottom navigation bar", () => {
   });
 
   test("the bar slides away and fades rather than vanishing, and comes back the same way", async ({ page }) => {
-    await mountViewPhone(page, { view: "settings", invoke: INVOKE });
+    test.skip(!RECORDER_PLACE, PLACE_OFF);
+    await fakeRecorder(page);
+    await mountViewPhone(page, { view: "voice", invoke: INVOKE });
     await settled(page, true);
     const style = () => bar(page).evaluate((el) => {
       const cs = getComputedStyle(el);
@@ -201,7 +224,7 @@ test.describe("view-harness / the phone's bottom navigation bar", () => {
     const away = await style();
     expect(away.opacity).toBe("0");
     expect(away.transform).not.toBe("none");
-    await go(page, "settings");
+    await go(page, "voice");
     const back = await style();
     // The way back animates too: a non-zero duration on both transform and opacity.
     expect(back.duration.split(",").some((d) => parseFloat(d) > 0)).toBe(true);
@@ -211,7 +234,7 @@ test.describe("view-harness / the phone's bottom navigation bar", () => {
 
   test("every screen that hangs off a top-level one goes without the bar", async ({ page }) => {
     await mountViewPhone(page, { view: "settings", invoke: INVOKE });
-    await settled(page, true);
+    await settled(page, false);
     const subs: Array<[string, string]> = [
       ["settings-appearance", "settings-appearance"],
       ["settings-voice", "settings-voice"],
@@ -227,7 +250,7 @@ test.describe("view-harness / the phone's bottom navigation bar", () => {
       await expect(page.locator("body"), view).toHaveAttribute("data-phone-nav", "off");
       await shot(page, `phone-nav-sub-${name}`);
       await go(page, "settings");
-      await settled(page, true);
+      await settled(page, false);
     }
   });
 
@@ -238,17 +261,6 @@ test.describe("view-harness / the phone's bottom navigation bar", () => {
     await go(page, "characters");
     await page.locator(".view-characters .menu-lead-back").tap();
     await expect(page.locator(".view-settings")).toBeVisible();
-  });
-
-  test("a page's content ends above the bar instead of under it", async ({ page }) => {
-    await mountViewPhone(page, { view: "settings", invoke: INVOKE });
-    await settled(page, true);
-    const gap = await page.evaluate(() => {
-      const body = document.querySelector(".view-settings .view-body")!.getBoundingClientRect();
-      const nav = document.getElementById("phone-nav")!.getBoundingClientRect();
-      return Math.round(nav.top - body.bottom);
-    });
-    expect(gap).toBeGreaterThanOrEqual(-1);
   });
 });
 

@@ -14,6 +14,8 @@ Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: tru
 
 vi.mock("../src/shared/ipc.ts", () => ({ invoke: vi.fn(async () => ({})) }));
 vi.mock("../src/shared/transport.ts", async (importOriginal) => ({ ...(await importOriginal()), isRemote: () => true }));
+const showView = vi.fn();
+vi.mock("../src/shared/navigation.ts", async (importOriginal) => ({ ...(await importOriginal()), showView }));
 
 const { toggleMoreSheet, closeMoreSheet } = await import("../src/views/sessions/more-sheet/more-sheet.ts");
 const { wireComposerPull } = await import("../src/views/sessions/more-sheet/composer-pull.ts");
@@ -54,6 +56,14 @@ describe("what the sheet carries", () => {
     for (const gone of ["Deploy", "Scheduled", "Backlog", "VS Code", "Terminal", "Copy PID", "Compact", "New chat"]) {
       expect(sheet().textContent).not.toContain(gone);
     }
+  });
+
+  it("carries Settings, which shuts the sheet and opens the Settings screen", () => {
+    toggleMoreSheet();
+    expect(rowLabels("main")).toContain("Settings");
+    document.querySelector('[data-row="settings"]').click();
+    expect(showView).toHaveBeenCalledWith("settings");
+    expect(sheet()).toBeNull();
   });
 
   it("shuts and opens a panel from its tile", () => {

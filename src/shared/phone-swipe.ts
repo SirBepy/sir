@@ -14,6 +14,7 @@
 import { BAR_ORDER, beginPaging, shownScreen, warmScreen, type Pager } from "../router";
 import { isRemote } from "./transport";
 import { voiceViewAvailable } from "./mobile/voice-entry";
+import { RECORDER_PLACE } from "./mobile/recorder-place";
 
 /** Android's back gesture lives at the screen's sides: a touch that starts this close is not ours. */
 export const EDGE_PX = 24;
@@ -47,9 +48,14 @@ const OVERLAYS = "[role='dialog'][aria-modal='true'], dialog[open], .msheet, .se
 /** A drag in progress that another handler owns (a Feed card, a picture track). */
 const OTHERS_DRAGGING = ".fd-item.is-swiping, .pf-track.is-drag";
 
-/** The screens a swipe moves between, in bar order; Record only where the app can run it. */
+/** The screens a swipe moves between, in bar order; Record only where the app can run it and
+ *  the phone offers it as a place (mobile/recorder-place.ts). */
 export function swipeOrder(recorderAvailable: boolean): string[] {
   return BAR_ORDER.filter((n) => n !== "voice" || recorderAvailable);
+}
+
+function recorderReachable(): boolean {
+  return RECORDER_PLACE && voiceViewAvailable();
 }
 
 /** The screen a finger moving `dir` (-1 left, 1 right) brings in from `view`, or null at an end. */
@@ -91,7 +97,7 @@ function inOpenChat(): boolean {
 function mayStart(target: Element | null, x: number): boolean {
   if (!isRemote()) return false;
   const here = shownScreen();
-  if (!here || !swipeOrder(voiceViewAvailable()).includes(here)) return false;
+  if (!here || !swipeOrder(recorderReachable()).includes(here)) return false;
   if (here === "sessions" && inOpenChat()) return false;
   if (x < EDGE_PX || x > pageWidth() - EDGE_PX) return false;
   if (document.querySelector(OVERLAYS)) return false;
@@ -148,7 +154,7 @@ export function installPhoneSwipe(): () => void {
       const here = shownScreen();
       cur.from = here;
       cur.dir = dx > 0 ? 1 : -1;
-      cur.to = here ? neighbourOf(here, cur.dir, swipeOrder(voiceViewAvailable())) : null;
+      cur.to = here ? neighbourOf(here, cur.dir, swipeOrder(recorderReachable())) : null;
       // Nothing to bring in from this side: the page keeps the drag.
       if (!cur.to) { g = null; return; }
       cur.locked = true;
