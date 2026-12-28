@@ -87,7 +87,10 @@ Sleep (S2) holds what the queue sees, so a card that is only in a transcript is 
 
 `attention_queue` is registered in `daemon/boot.rs` and is deliberately absent from `TRANSPORT_TABLE` (desktop pipe only): it
 spans every project, and a phone or peer machine gets it only after a slice scopes it. The test
-`attention_queue_is_desktop_pipe_only` pins that.
+`attention_queue_is_desktop_pipe_only` pins that. The desktop webview reaches it through the Tauri command
+`ipc::attention_queue` (`src-tauri/src/ipc/attention.rs`, listed in `lib.rs`'s `generate_handler!`): without it the
+webview's `invoke` is "Command not found" and Jarvis draws none of the queue (0.2.185 shipped so).
+`tests/jarvis-queue-ipc-wired.test.mjs` pins the wrapper.
 
 ## Not verified
 

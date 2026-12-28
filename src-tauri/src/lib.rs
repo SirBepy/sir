@@ -518,6 +518,7 @@ pub fn run() {
             ipc::compact_now,
             ipc::clean_up_worktrees,
             ipc::chat_quick_view,
+            ipc::attention_queue,
             ipc::publish_to_claude_ai,
             ipc::voice_clean_transcript,
             ipc::list_user_todos,
