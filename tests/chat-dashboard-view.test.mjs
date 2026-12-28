@@ -13,7 +13,7 @@ import { userEvent, toolUseEvent } from "./helpers/chat-events.mjs";
 const { ChatRenderer } = await import("../src/shared/chat/chat-renderer.ts");
 const { resetTransportForTests } = await import("../src/shared/transport.ts");
 const { setSettings } = await import("../src/shared/state.ts");
-const { ChatDashboard, attachChatDashboard, applyChatViewSetting, detachChatDashboard } = await import("../src/views/sessions/chat-dashboard/chat-dashboard.ts");
+const { ChatDashboard, attachChatDashboard, applyChatViewSetting, detachChatDashboard, disposeKeptChatDashboard, keptChatDashboard } = await import("../src/views/sessions/chat-dashboard/chat-dashboard.ts");
 const { dashboardLayout, readChatView } = await import("../src/views/sessions/chat-dashboard/chat-view-pref.ts");
 const { thinkingBarHtml } = await import("../src/views/sessions/session-thinking-bar.ts");
 const { state } = await import("../src/views/sessions/state.ts");
@@ -102,6 +102,19 @@ describe("chat view setting", () => {
     expect(bar.parentElement.classList.contains("composer-shell")).toBe(true);
     applyChatViewSetting();
     expect(pane.querySelector(".cdash")).toBeNull();
+  });
+
+  it("a parked dashboard let go later leaves the sheet of the chat now in its pane alone", () => {
+    globalThis.window.__TAURI__ = {};
+    const { pane, r } = mountPane();
+    const dash = new ChatDashboard(pane, r, "desktop");
+    dash.park();
+    expect(keptChatDashboard()).toBe(dash);
+    // The next chat's dashboard turned its sheet on in the same pane.
+    pane.setAttribute("data-chat-sheet", "");
+    disposeKeptChatDashboard();
+    expect(keptChatDashboard()).toBeNull();
+    expect(pane.hasAttribute("data-chat-sheet")).toBe(true);
   });
 
   it("switches an open chat between the views in place", async () => {

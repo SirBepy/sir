@@ -1451,7 +1451,8 @@ export class ChatDashboard {
     this.unlistenDrafts = null;
     if (this.draftsTimer !== null) clearTimeout(this.draftsTimer);
     this.draftsTimer = null;
-    this.dropChromeParts();
+    // A parked dashboard dropped its chrome on park; the pane now shows another chat, whose sheet attribute is not ours to take.
+    if (!this.parked) this.dropChromeParts();
     // After the sheet: it returns the transcript to the pane beside the phone's body, which must still be there.
     this.phone?.dispose();
     document.removeEventListener("click", this.onDocClick, true);
