@@ -237,7 +237,7 @@ mod tests {
     use super::super::dispatch::dispatch_tool_with;
     use super::super::tool_schemas::{
         TOOL_APPROVAL, TOOL_CLOSE, TOOL_CREATE_PROJECT, TOOL_FLEET_STATUS, TOOL_JOB_DEFAULTS, TOOL_LIST_PEERS, TOOL_POST_MESSAGE,
-        TOOL_CAPTURE_SECRET, TOOL_QUESTION, TOOL_READ_MESSAGES, TOOL_REPORT_STATUS, TOOL_REQUEST_SECRET, TOOL_RESPAWN,
+        TOOL_CAPTURE_SECRET, TOOL_QUESTION, TOOL_WITHDRAW_QUESTION, TOOL_READ_MESSAGES, TOOL_REPORT_STATUS, TOOL_REQUEST_SECRET, TOOL_RESPAWN,
         TOOL_REMIND_ME, TOOL_RESPOND_WORKER_PROMPT, TOOL_SCHEDULE, TOOL_SEND_MESSAGE, TOOL_SEND_TO_SESSION,
         TOOL_SHOW_PREVIEW, TOOL_SPAWN_CHAT, TOOL_SPAWN_WORKER, TOOL_UPDATE_MESSAGE,
         TOOL_DASHBOARD_CARD, TOOL_IN_MEETING, TOOL_PR_PREVIEW, TOOL_PROJECT_MCP, TOOL_WRITE_PLAN, TOOL_WRITE_USER_TODO,
@@ -373,7 +373,7 @@ mod tests {
             "",
         );
         let tools = resp["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 37);
+        assert_eq!(tools.len(), 38);
         let names: Vec<&str> = tools.iter()
             .filter_map(|t| t["name"].as_str())
             .collect();
@@ -526,7 +526,7 @@ mod tests {
             true,
         );
         let tools = resp["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 42, "37 base tools + 4 jarvis fleet tools + job_defaults");
+        assert_eq!(tools.len(), 43, "38 base tools + 4 jarvis fleet tools + job_defaults");
         let names: Vec<&str> = tools.iter()
             .filter_map(|t| t["name"].as_str())
             .collect();
@@ -766,12 +766,13 @@ mod tests {
             "cwd": "c", "prompt": "p", "text": "t", "target": null,
             "status": "done", "title": "t", "message": "m",
             "action": "add", "task": "task", "session_id": "s2",
-            "request_id": "r1", "allow": true,
+            "request_id": "r1", "allow": true, "id": "card1",
             "label": "l", "file": "f", "key": "k",
         });
         let cases: &[(&str, &str)] = &[
             (TOOL_APPROVAL, "/permissions/request"),
             (TOOL_QUESTION, "/questions/request"),
+            (TOOL_WITHDRAW_QUESTION, "/questions/withdraw"),
             (TOOL_REQUEST_SECRET, "/secrets/request"),
             (TOOL_CAPTURE_SECRET, "/secrets/capture"),
             (TOOL_CLOSE, "/sessions/close-confirm"),

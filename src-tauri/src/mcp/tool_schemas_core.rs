@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 
 pub const TOOL_APPROVAL: &str = "approval_prompt";
 pub const TOOL_QUESTION: &str = "ask_user_question";
+pub const TOOL_WITHDRAW_QUESTION: &str = "withdraw_question";
 pub const TOOL_REQUEST_SECRET: &str = "request_secret";
 pub const TOOL_CAPTURE_SECRET: &str = "capture_secret_from_page";
 
@@ -94,6 +95,15 @@ pub fn core_schemas() -> Vec<Value> {
                     }
                 },
                 "required": ["questions"]
+            }
+        }),
+        json!({
+            "name": TOOL_WITHDRAW_QUESTION,
+            "description": "Take down one of YOUR OWN open question cards because the user's reply in the chat already answered it or made it out of date, so it stops counting as waiting on them. 'id' is the card's id (the tool_use id of the ask_user_question call, also printed in that call's result). Use it when a typed reply settles the question; when the reply only half answers it, call ask_user_question again with 'replaces' set to that id and ask only what is still open. Only your own open question card can be withdrawn.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"id": {"type": "string"}},
+                "required": ["id"]
             }
         }),
         json!({

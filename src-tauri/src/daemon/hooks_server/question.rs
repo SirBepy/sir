@@ -109,7 +109,7 @@ pub(super) fn is_question_shaped(input: &Value) -> bool {
 /// itself "this tool", the builtin path names "AskUserQuestion" - otherwise
 /// byte-identical. One function instead of two hardcoded consts (todo 622;
 /// `861b4a06` drifted the old copies apart).
-fn fire_and_forget_note(tool_label: &str) -> String {
+fn fire_and_forget_note(tool_label: &str, id: &str) -> String {
     format!(
         "Your question has been shown to the user in the app and the card is now \
 waiting for their answer. Do NOT call {tool_label} again and do NOT keep working \
@@ -121,7 +121,7 @@ answer or skip it, so do not ask the same question again. If their message \
 begins \"About your open question card <id>:\" they did not understand the \
 card and are asking you about it: answer by calling {tool_label} again with the \
 question reworded so it needs no explanation, `replaces` set to that id and \
-`clarify_reply` holding your explanation to them, then end your turn."
+`clarify_reply` holding your explanation to them, then end your turn. This card's id is {id}. If their reply answers it, or makes it out of date, take it down with withdraw_question (id {id}) so it stops counting as waiting on them; if it only half answers it, ask again with `replaces` set to {id} and the part that is still open."
     )
 }
 
@@ -353,7 +353,7 @@ pub(super) async fn on_question_request(
         let note = if is_sub { crate::daemon::subchats::UNCONFIRMED_NOTE } else { UNCONFIRMED_NOTE };
         return (StatusCode::OK, Json(json!({ "acknowledged": false, "note": note })));
     }
-    (StatusCode::OK, Json(json!({ "acknowledged": true, "note": fire_and_forget_note("this tool") })))
+    (StatusCode::OK, Json(json!({ "acknowledged": true, "note": fire_and_forget_note("this tool", &body.id) })))
 }
 
 /// PreToolUse-hook endpoint for the builtin `AskUserQuestion` tool. The in-app
@@ -419,13 +419,33 @@ pub(super) async fn ask_question_decision(ctx: &Arc<HookCtx>, body: Value) -> Va
         "id": id, "questions": questions, "session_id": session_id.clone(), "degraded_builtin": true,
     });
     post_fire_and_forget_question(ctx, &id, payload, session_id.as_deref(), "AskUserQuestion").await;
-    deny_decision(&fire_and_forget_note("AskUserQuestion"))
+    deny_decision(&fire_and_forget_note("AskUserQuestion", &id))
+}
+
+#[derive(Deserialize, Default)]
+pub(super) struct QuestWithdrawBody {
+    id: String,
+    #[serde(default)]
+    session_id: Option<String>,
+}
+
+/// `withdraw_question`: the asker takes down its own open card (see `clarify_question::withdraw`).
+pub(super) async fn on_question_withdraw(
+    AxState(ctx): AxState<Arc<HookCtx>>,
+    ValidatedJson(body): ValidatedJson<QuestWithdrawBody>,
+) -> impl IntoResponse {
+    match crate::daemon::methods::clarify_question::withdraw(&ctx.state, body.id.trim(), body.session_id.as_deref()).await {
+        Ok(()) => (StatusCode::OK, Json(json!({ "ok": true }))),
+        Err(error) => (StatusCode::OK, Json(json!({ "ok": false, "error": error }))),
+    }
 }
 
 #[cfg(test)]
 mod dedupe_tests;
 #[cfg(test)]
 mod replace_tests;
+#[cfg(test)]
+mod withdraw_tests;
 
 #[cfg(test)]
 mod tests {
@@ -433,9 +453,11 @@ mod tests {
     // note must not tell the model the question is gone.
     #[test]
     fn the_ask_note_says_the_card_stays_open_after_an_unrelated_reply() {
-        let note = super::fire_and_forget_note("this tool");
+        let note = super::fire_and_forget_note("this tool", "toolu_x");
         assert!(!note.contains("dropped"));
         assert!(note.contains("stays open"));
+        // The asker decides whether a typed reply made the card stale, so it is told how to take it down.
+        assert!(note.contains("withdraw_question (id toolu_x)"));
     }
 
     use super::{

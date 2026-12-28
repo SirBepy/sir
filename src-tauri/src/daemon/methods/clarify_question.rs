@@ -179,6 +179,32 @@ pub(crate) async fn retract(state: &Arc<DaemonState>, old_id: &str) {
     state.notifier.publish("question_expired", json!({ "session_id": old["session_id"], "id": old_id }));
 }
 
+/// The asker takes down its own open card because Joe's reply made it stale (`withdraw_question`).
+/// Only the asker's own durable question card goes: another chat's, a broker or daemon card and a
+/// sub's final stamp stay until Joe answers them. The chat's `question` awaiting clears unless a
+/// sibling card is still open, so the dashboard's count and its click agree again.
+pub(crate) async fn withdraw(state: &Arc<DaemonState>, id: &str, session_id: Option<&str>) -> Result<(), String> {
+    let gone = || format!("{id:?} is not an open question card of this chat (Joe may have answered it already), so nothing was withdrawn.");
+    let Some(old) = state.prompt_payload(id).await else { return Err(gone()) };
+    if state.prompt_event(id).await.as_deref() != Some("question-requested")
+        || old["daemon_card"].as_bool() == Some(true)
+        // Two chat-less calls must not count as the same asker (None == None).
+        || session_id.is_none()
+        || old["session_id"].as_str() != session_id
+        || !old["final_stamp"].is_null()
+        || crate::daemon::broker::cards::is_broker_prompt(state, id).await
+    {
+        return Err(gone());
+    }
+    retract(state, id).await;
+    if let Some(sid) = session_id {
+        if state.clear_question_awaiting_if_no_others_pending(sid).await {
+            crate::daemon::machines::publish_instances_changed(state);
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn register(router: &mut Router, state: Arc<DaemonState>) {
     router.register("clarify_question", move |params, _ctx| {
         let state = state.clone();

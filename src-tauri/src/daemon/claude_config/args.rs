@@ -201,6 +201,7 @@ pub(crate) const TURN_STATUS_PROMPT: &str ="Call the report_turn_status tool as 
 /// through the ordinary permission relay instead, which auto-allows only a
 /// `find` call (read-only) at `hooks_server::permission::is_person_find`.
 pub(crate) const PRETRUSTED_TOOLS: &str = "mcp__cc_conductor__ask_user_question \
+     mcp__cc_conductor__withdraw_question \
      mcp__cc_conductor__request_secret \
      mcp__cc_conductor__capture_secret_from_page \
      mcp__cc_conductor__show_preview \
@@ -345,6 +346,7 @@ mod tests {
         let tools: Vec<&str> = PRETRUSTED_TOOLS.split(' ').collect();
         for name in [
             "mcp__cc_conductor__ask_user_question",
+            "mcp__cc_conductor__withdraw_question",
             "mcp__cc_conductor__request_secret",
             "mcp__cc_conductor__capture_secret_from_page",
             "mcp__cc_conductor__show_preview",
@@ -376,7 +378,7 @@ mod tests {
         ] {
             assert!(tools.contains(&name), "PRETRUSTED_TOOLS missing {name}: {tools:?}");
         }
-        assert_eq!(tools.len(), 29, "unexpected extra/missing entry: {tools:?}");
+        assert_eq!(tools.len(), 30, "unexpected extra/missing entry: {tools:?}");
     }
 
     /// The old wording had every chat announce its edits to its peers, in own
