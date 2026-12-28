@@ -106,3 +106,5 @@ test.describe("phone", () => {
     expect(box.height).toBeGreaterThanOrEqual(44);
   });
 });
+
+// Reviewed 2026-12-28 (a question card's chips show the project the asking chat works in, from its own folder, and drop a leading repo name from the chat's name): nothing this spec asserts changed, and it passes.

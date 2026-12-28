@@ -7,18 +7,26 @@ import { escapeHtml } from "../../../shared/escape-html";
 import { hydrateProjectTechIcons } from "../../../shared/projects";
 import type { Instance } from "../../../types/ipc.generated";
 import { cwdToProjectName } from "../sessions-helpers";
+import { repoOfFolder, withoutRepoPrefix } from "../sidebar-row-visuals";
 import { state } from "../state";
 
-/** The project folder and name a chat belongs to: a sub or a Jarvis worker stands for its main chat's project, because its
- *  own cwd is a worktree. Null when the chat is not in the session list (nothing to name a project by). */
+/** The project folder and name a chat belongs to: the repo of its own folder (a writing sub's worktree maps back to its repo).
+ *  Never its main chat's folder: Jarvis's subs work in every project while Jarvis itself sits in its own home folder. A chat
+ *  with no folder of its own falls back to its main chat's. Null when the chat is not in the session list. */
 export function projectOfChat(sessions: readonly Instance[], chatId: string | null | undefined): { cwd: string; name: string; machineId: string | null } | null {
   const own = chatId ? sessions.find((s) => s.session_id === chatId) : undefined;
   if (!own) return null;
   const parent = own.subchat_of ?? own.worker_of;
-  const home = (parent ? sessions.find((s) => s.session_id === parent) : undefined) ?? own;
-  const cwd = String(home.cwd ?? "");
+  const home = own.cwd ? own : (parent ? sessions.find((s) => s.session_id === parent) : undefined);
+  const cwd = home?.cwd ? repoOfFolder(String(home.cwd)) : "";
   if (!cwd) return null;
-  return { cwd, name: cwdToProjectName(cwd), machineId: home.machine?.id ?? null };
+  return { cwd, name: cwdToProjectName(cwd), machineId: home?.machine?.id ?? null };
+}
+
+/** A chat's name as its question card chips show it: without a leading repo name, which its project icon already says. */
+export function askerLabel(chatId: string | null | undefined, name: string): string {
+  const p = projectOfChat(state.sessions, chatId);
+  return p ? withoutRepoPrefix(name, p.cwd.split(/[\\/]/).filter(Boolean).pop() ?? "") : name;
 }
 
 let hydrating = false;

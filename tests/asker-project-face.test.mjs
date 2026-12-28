@@ -23,9 +23,38 @@ describe("a question card's chips lead with the project icon, not the chat type 
     ];
   });
 
-  it("a sub stands for its main chat's project, because its own folder is a worktree", () => {
+  it("a sub in its own worktree stands for that worktree's repo", () => {
     expect(projectOfChat(state.sessions, "sub-a")).toEqual({ cwd: "C:\\Projects\\alpha", name: "alpha", machineId: null });
     expect(projectOfChat(state.sessions, "main-b")?.name).toBe("beta");
+  });
+
+  // Jarvis sits in its own home folder and starts subs in every project, so a Jarvis sub's card shows the project it works
+  // in, and its name loses the repo prefix that icon already says (Joe, 2026-12-28: "prefix the question card with the
+  // project icon").
+  it("a Jarvis sub's chips show the repo it works in, not Jarvis's home, and drop the repo from its name", () => {
+    state.sessions = [
+      row("jarvis", "Jarvis", "C:\\Users\\joe\\AppData\\Roaming\\claude-conductor\\jarvis-home"),
+      row("j-sub", "claude_conductor-mic-mode-placement-variants", "C:\\Projects\\claude_conductor\\.claude\\worktrees\\j-sub\\tree", { subchat_of: "jarvis" }),
+      row("j-ro", "Zng app fix header", "C:\\Projects\\zng_app", { subchat_of: "jarvis" }),
+    ];
+    const from = box(fromChipHtml({ id: "j-sub", name: "claude_conductor-mic-mode-placement-variants" }));
+    expect(from.querySelector(".prompt-from > .proj-face")?.getAttribute("data-proj-face")).toBe("C:\\Projects\\claude_conductor");
+    expect(from.querySelector(".prompt-from__name")?.textContent).toBe("mic-mode-placement-variants");
+    const strip = box(askersStripHtml([
+      { askerId: "j-sub", label: "Claude conductor mic mode placement variants", count: 1, isMain: false, active: true },
+      { askerId: "j-ro", label: "Zng app fix header", count: 1, isMain: false, active: false },
+    ]));
+    const chips = [...strip.querySelectorAll(".prompt-asker")];
+    expect(chips.map((c) => c.querySelector(".proj-face")?.getAttribute("data-proj-face"))).toEqual(["C:\\Projects\\claude_conductor", "C:\\Projects\\zng_app"]);
+    expect(chips.map((c) => c.querySelector(".prompt-asker__name")?.textContent)).toEqual(["Mic mode placement variants", "Fix header"]);
+  });
+
+  it("keeps a name that does not start with the repo, or is only the repo", () => {
+    const el = box(askersStripHtml([
+      { askerId: "main-a", label: "Alpha", count: 1, isMain: true, active: true },
+      { askerId: "sub-a", label: "Review alpha code", count: 1, isMain: false, active: false },
+    ]));
+    expect([...el.querySelectorAll(".prompt-asker__name")].map((n) => n.textContent)).toEqual(["Alpha", "Review alpha code"]);
   });
 
   it("a chat that is not in the list has no project", () => {

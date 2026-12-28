@@ -17,7 +17,7 @@ import { chatMenuAttr } from "../../../shared/chat/chat-menu-target";
 import type { AuqAttachmentsController } from "./attachments";
 import type { AskerChip, AskerFace, AuqAttachment, CardReply, Question, QuestionDomain, QuestionUIOpts, Selection } from "./types";
 import { chatKindGlyphHtml } from "../chat-kind-glyph";
-import { askerProjectFaceHtml } from "./asker-project-face";
+import { askerLabel, askerProjectFaceHtml } from "./asker-project-face";
 import { copyBlockHtml } from "../../../shared/chat/copy-block";
 import { soundChipHtml } from "./option-sound";
 import { headlineOf } from "../../../shared/chat/chat-message-kinds";
@@ -270,7 +270,8 @@ export function askersStripHtml(chips: AskerChip[] | null | undefined): string {
     const what = c.blocking ? "waiting for permission" : c.secret ? "secret request" : `${c.count} ${c.count === 1 ? "question" : "questions"}`;
     // A lone secret request is the lock icon's own message: a "1" beside it says nothing.
     const count = c.secret && c.count === 1 ? "" : `<span class="prompt-asker__count">${c.count}</span>`;
-    return `<button type="button" class="prompt-asker${c.active ? " is-active" : ""}" data-asker="${escapeHtml(c.askerId)}"${chatMenuAttr(c.askerId)} aria-pressed="${c.active}" title="${escapeHtml(c.label)}: ${what}"${c.task ? ` data-task="${escapeHtml(c.task)}"` : ""}>${icon}<span class="prompt-asker__name">${escapeHtml(c.label)}</span>${count}</button>`;
+    const label = askerLabel(c.askerId, c.label);
+    return `<button type="button" class="prompt-asker${c.active ? " is-active" : ""}" data-asker="${escapeHtml(c.askerId)}"${chatMenuAttr(c.askerId)} aria-pressed="${c.active}" title="${escapeHtml(label)}: ${what}"${c.task ? ` data-task="${escapeHtml(c.task)}"` : ""}>${icon}<span class="prompt-asker__name">${escapeHtml(label)}</span>${count}</button>`;
   }).join("");
   // The outer wrapper is what opens and closes (grid rows 0fr -> 1fr, see
   // permission-modal-askers.css), so the strip appearing mid-card moves the card's
@@ -288,7 +289,7 @@ export function fromChipHtml(from: AskerFace | undefined): string {
   if (!from?.name) return "";
   const kind = from.main ? "main" : "sub";
   const icon = askerProjectFaceHtml(from.id) ?? (from.main ? "" : chatKindGlyphHtml(from.id, from.name, true));
-  return `<span class="prompt-from prompt-from--${kind}"${chatMenuAttr(from.id)}>${icon}<span class="prompt-from__name">${escapeHtml(from.name)}</span></span>`;
+  return `<span class="prompt-from prompt-from--${kind}"${chatMenuAttr(from.id)}>${icon}<span class="prompt-from__name">${escapeHtml(askerLabel(from.id, from.name))}</span></span>`;
 }
 
 export function collapsedHtml(

@@ -15,7 +15,7 @@
 // Reviewed 2026-11-24: the chip's model and effort are now words (modelEffortTextHtml), not a battery glyph; the lone-sub case asserts the words.
 // Reviewed 2026-11-19: a question card pick now carries the card body's scrollTop across its rebuild (question-ui-render.ts); nothing this spec asserts changed, and it passes (run of every dependent spec).
 // Reviewed 2026-11-15: the question card gained an `ordered` question type (tap options in sequence to number them); nothing this spec asserts changed, and it passes (full run of the dependent specs).
-// asserts: src/views/sessions/permission-modal/asker-face.ts, src/views/sessions/permission-modal/question-ui-templates.ts, src/views/sessions/permission-modal/question-ui-render.ts, src/views/sessions/permission-modal/permission-card.ts, src/views/sessions/permission-modal/secret-card.ts, src/views/sessions/permission-modal/askers.ts, src/views/sessions/permission-modal/from-hover.ts, src/views/sessions/permission-modal/broker-card.ts
+// asserts: src/views/sessions/permission-modal/asker-project-face.ts, src/views/sessions/permission-modal/asker-face.ts, src/views/sessions/permission-modal/question-ui-templates.ts, src/views/sessions/permission-modal/question-ui-render.ts, src/views/sessions/permission-modal/permission-card.ts, src/views/sessions/permission-modal/secret-card.ts, src/views/sessions/permission-modal/askers.ts, src/views/sessions/permission-modal/from-hover.ts, src/views/sessions/permission-modal/broker-card.ts
 import { test, expect, type Page } from "@playwright/test";
 import { capture, fireEvent, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat as selectChat, chatsLoaded } from "./harness";
 
@@ -51,15 +51,17 @@ const daemonCard = (over: Record<string, unknown> = {}) => ({
   sub_id: "sub-a", sub_name: "Review session code", seq: ++seq, questions, ...over,
 });
 
-async function mount(page: Page): Promise<void> {
+async function mount(page: Page, sessions = SESSIONS, mains = ["main"]): Promise<void> {
   await mountView(page, {
     view: "sessions",
     invoke: {
       ...SESSIONS_BASE_INVOKE,
-      list_instances: SESSIONS,
-      get_active_sessions: SESSIONS,
+      list_instances: sessions,
+      get_active_sessions: sessions,
       // "main" has Use subchats on: that is what makes it a main chat.
-      list_subchats_on: ["main"],
+      list_subchats_on: mains,
+      // No icon file: the chip's face falls to its project's monogram, as on a project without one.
+      get_project_icon: null,
       get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
       load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
       respond_question: false,
@@ -202,6 +204,24 @@ test.describe("view-harness / who a card says it comes from", () => {
     await fireEvent(page, "question-requested", [daemonCard({ id: "card-close", sub_id: undefined, sub_name: undefined, card_kind: "close_approval" })]);
     await expect(card(page)).toHaveCount(1);
     await expect(card(page).locator(".prompt-from")).toHaveCount(0);
+  });
+
+  // Jarvis sits in its own home folder and starts subs in every project: the chip shows the project the sub works in and its
+  // name without the repo prefix that icon already says (Joe, 2026-12-28: "prefix the question card with the project icon").
+  test("a Jarvis sub's chip leads with the project it works in and drops the repo from its name", async ({ page }) => {
+    const repo = "C:\\Users\\joe\\Projects\\claude_conductor";
+    const jarvis = [
+      sessionInstance({ session_id: "jarvis", name: "Jarvis", pid: 201, cwd: "C:\\Users\\joe\\AppData\\Roaming\\claude-conductor\\jarvis-home" }),
+      sessionInstance({ session_id: "j-sub", name: "claude_conductor-mic-mode-placement-variants", pid: 202, subchat_of: "jarvis", cwd: `${repo}\\.claude\\worktrees\\j-sub\\tree` }),
+    ];
+    await mount(page, jarvis, ["jarvis"]);
+    await openChat(page, "jarvis");
+    await fireEvent(page, "question-requested", [{ id: "prompt-j", session_id: "j-sub", display_session_id: "jarvis", seq: ++seq, sub_name: jarvis[1].name, questions }]);
+    const chip = header(page).locator(".prompt-from--sub");
+    await expect(chip.locator(".prompt-from__name")).toHaveText("mic-mode-placement-variants");
+    await expect(chip.locator(".proj-face")).toHaveAttribute("data-proj-face", repo);
+    await page.waitForTimeout(700);
+    await capture(card(page), "card-asker-chip-jarvis-sub");
   });
 
   test("with two askers the picker names them, the main chat's chip reading Main chat", async ({ page }) => {
