@@ -149,6 +149,20 @@ fn jarvis_home_dir() -> Result<std::path::PathBuf, RpcError> {
     Ok(dir)
 }
 
+/// Jarvis is the one main chat for every project: its "Use subchats" mode is on from the first
+/// spawn, so a `spawn_chat` from it makes a sub (`subchats::spawn`) instead of an ordinary chat,
+/// and its argv carries the main chat's rules. Written before the child exists, since the mode
+/// is baked into argv at spawn. A refusal (an API-credit default account) is logged and leaves
+/// the mode off, so Jarvis still starts.
+fn turn_subchats_on(state: &DaemonState, session_id: &str, account_id: Option<&str>) {
+    let accounts = crate::accounts::load_registry();
+    if let Err(e) =
+        crate::daemon::subchats::prepare_new_main(state, session_id, account_id, &accounts, crate::sessions::chat_config::set_subchats_on)
+    {
+        log::warn!("jarvis: cannot turn Use subchats on for {session_id}: {}", e.message);
+    }
+}
+
 /// Spawns a brand-new Jarvis singleton (fresh cwd seed, fresh session id,
 /// jarvis-flagged, `jarvis_session_id` repointed) and publishes the same
 /// notifications `ensure_jarvis_session`'s fresh-spawn branch always has.
@@ -163,8 +177,11 @@ async fn spawn_fresh_jarvis(state: &Arc<DaemonState>) -> Result<String, RpcError
         resume_id: None,
         account_id: None,
         fork: false,
-        new_session_id: None,
+        new_session_id: Some(uuid::Uuid::new_v4().to_string()),
     };
+    if let Some(sid) = params.new_session_id.as_deref() {
+        turn_subchats_on(state, sid, None);
+    }
     // check_metered_billing already gates inside spawn_session.
     let session = lifecycle::spawn_session(state, params).await.map_err(err_to_rpc)?;
     let sid = session.session_id.clone();
@@ -213,6 +230,11 @@ pub fn register_jarvis(router: &mut Router, state: Arc<DaemonState>) {
                 // fall through to respawning a fresh singleton.
                 if let Some(inst) = state.registry.get(&id) {
                     if inst.ended_at.is_none() {
+                        // A Jarvis made before it was the main chat gets the mode here; a live
+                        // child hears of it as a note on its next message.
+                        if !crate::sessions::chat_config::get(&id).is_some_and(|c| c.subchats_on) {
+                            turn_subchats_on(&state, &id, inst.account_id.as_deref());
+                        }
                         return Ok(json!({"session_id": id}));
                     }
                 }
@@ -298,6 +320,7 @@ mod tests {
 
     #[tokio::test]
     async fn ensure_jarvis_session_reuses_existing_pointer() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
         let state = test_state();
         state.registry.upsert_interactive("jv-1", std::path::Path::new("."), "proj-x", "2026-07-27T00:00:00Z");
         state.settings.set_jarvis_session_id("jv-1");
@@ -313,6 +336,33 @@ mod tests {
 
         assert!(resp.error.is_none(), "got {:?}", resp.error);
         assert_eq!(resp.result, Some(json!({"session_id": "jv-1"})));
+        assert!(
+            crate::sessions::chat_config::get("jv-1").is_some_and(|c| c.subchats_on),
+            "a Jarvis made before it was the main chat gets Use subchats on when it is reused"
+        );
+    }
+
+    /// Jarvis is the one main chat: its mode is written before the child spawns, so the
+    /// argv carries the main chat's rules and `spawn_chat` from it makes a sub.
+    #[test]
+    fn turn_subchats_on_writes_the_mode_for_a_session_with_no_row_yet() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let state = test_state();
+        assert!(crate::sessions::chat_config::get("jv-new").is_none_or(|c| !c.subchats_on));
+        turn_subchats_on(&state, "jv-new", None);
+        assert!(crate::sessions::chat_config::get("jv-new").is_some_and(|c| c.subchats_on));
+    }
+
+    /// Jarvis routes: every ask is a sub in a tagged repo, with no hidden workers, fan-out cap,
+    /// relay or state.md roster left in its standing instructions.
+    #[test]
+    fn jarvis_standing_instructions_route_asks_to_subs_in_the_tagged_repo() {
+        for want in ["only main chat", "spawn_chat", "For project X (path):", "Prefix every sub name with its repo", "ten started subs per repo"] {
+            assert!(JARVIS_CLAUDE_MD.contains(want), "missing: {want}");
+        }
+        for gone in ["spawn_worker", "send_to_session", "fleet_status", "Fan-out cap", "Relay policy", "state.md"] {
+            assert!(!JARVIS_CLAUDE_MD.contains(gone), "still there: {gone}");
+        }
     }
 
     #[test]
