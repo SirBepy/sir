@@ -299,6 +299,18 @@ impl Registry {
         true
     }
 
+    /// Names a row from its first prompt only while it has no name. The prompt is a
+    /// fallback title: a name given at spawn (`spawn_chat`'s `name`) must not lose to
+    /// it when the chat's SessionStart lands after the spawn set the name. Returns true
+    /// if the name changed.
+    pub fn set_name_if_unnamed(&self, session_id: &str, name: String) -> bool {
+        let mut guard = self.inner.lock().unwrap();
+        let Some(i) = guard.get_mut(session_id) else { return false };
+        if i.name.as_deref().is_some_and(|n| !n.trim().is_empty()) { return false; }
+        i.name = Some(name);
+        true
+    }
+
     /// Points a row at another folder. Only a held sub whose worktree is made at launch
     /// uses it (`subchats::worktree::make_tree`): it is registered in the project's own
     /// folder, which exists, and moves into its tree once the tree does. The project id is
@@ -396,6 +408,32 @@ mod tests {
         assert_eq!(entry.busy, false);
         assert_eq!(entry.project_id, orig_pid_proj, "project_id preserved");
         assert_eq!(new_pid_proj, orig_pid_proj);
+    }
+
+    #[test]
+    fn a_first_prompt_names_only_a_row_without_a_name() {
+        let registry = Registry::new();
+        let settings = fresh_settings();
+        for id in ["unnamed", "given"] {
+            registry.register(
+                RegisterInput {
+                    session_id: id.into(),
+                    cwd: PathBuf::from("/tmp/n"),
+                    pid: 1,
+                    kind: InstanceKind::Interactive,
+                    is_remote: false,
+                    transcript_path: None,
+                    started_at: "2026-05-08T03:00:00Z".into(),
+                },
+                &settings,
+                "2026-05-08T03:00:00Z",
+            );
+        }
+        registry.set_name("given", "Chip bar".into());
+        assert!(registry.set_name_if_unnamed("unnamed", "first prompt".into()));
+        assert!(!registry.set_name_if_unnamed("given", "first prompt".into()));
+        assert_eq!(registry.get("unnamed").unwrap().name.as_deref(), Some("first prompt"));
+        assert_eq!(registry.get("given").unwrap().name.as_deref(), Some("Chip bar"));
     }
 
     #[test]

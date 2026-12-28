@@ -142,7 +142,7 @@ pub(super) async fn name_from_first_prompt(state: Arc<DaemonState>, session_id: 
         let path = transcript.clone();
         let found = tokio::task::spawn_blocking(move || first_prompt(&path)).await.ok().flatten();
         if let Some(name) = found {
-            if !crate::daemon::subchats::name_is_fixed(&state.registry, &session_id) && state.registry.set_name(&session_id, name) {
+            if !crate::daemon::subchats::name_is_fixed(&state.registry, &session_id) && state.registry.set_name_if_unnamed(&session_id, name) {
                 crate::daemon::machines::publish_instances_changed(&state);
             }
             return;

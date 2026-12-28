@@ -131,6 +131,22 @@ async fn a_core_chat_is_named_from_the_first_prompt_in_its_journal() {
     panic!("the chat was never named: {:?}", core.rig.state.registry.get("core-name").map(|i| i.name));
 }
 
+/// A chat spawned with a `name` (set on the row right after the spawn) keeps it: the first prompt
+/// only names a chat that has no name.
+#[tokio::test]
+async fn a_core_chat_given_a_name_keeps_it_when_the_first_prompt_lands() {
+    let core = CoreRig::new();
+    core.scenario(vec![turn_step(), follow_up_step()]);
+    let session = spawn_session(&core.rig.state, core.rig.params("core-given")).await.unwrap();
+    core.rig.state.registry.set_name("core-given", "Chip bar and attachments".to_string());
+    core.rig.turn(&session, "Plan the migration of the billing tables").await;
+    // The namer polls once a second; give it more than one pass to (wrongly) overwrite.
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    let name = core.rig.state.registry.get("core-given").and_then(|i| i.name);
+    crate::daemon::lifecycle::kill_and_wait_for_teardown(&core.rig.state, "core-given").await;
+    assert_eq!(name.as_deref(), Some("Chip bar and attachments"));
+}
+
 /// `cancel_turn` reaches the in-process driver: the turn is stopped, the chat stays, and the next
 /// message runs.
 #[tokio::test]

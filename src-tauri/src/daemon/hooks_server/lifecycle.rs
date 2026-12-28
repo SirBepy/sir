@@ -183,8 +183,9 @@ pub(super) async fn on_session_start(
         }
         if let Some(path) = transcript_path_opt {
             if let Some(name) = poll_first_user_prompt(&path).await {
-                // A sub's first prompt is its brief, and its name was given at spawn.
-                if !crate::daemon::subchats::name_is_fixed(&state.registry, &sid) && state.registry.set_name(&sid, name) {
+                // A sub's first prompt is its brief, and its name was given at spawn; a
+                // plain chat spawned with a `name` keeps it too (the prompt only fills a gap).
+                if !crate::daemon::subchats::name_is_fixed(&state.registry, &sid) && state.registry.set_name_if_unnamed(&sid, name) {
                     changed = true;
                 }
             }
