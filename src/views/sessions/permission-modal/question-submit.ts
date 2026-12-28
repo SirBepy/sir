@@ -382,6 +382,7 @@ export async function showQuestionCard(
     // Joe does not read the sub, so its card names it and its one-line job; the main
     // chat's own card says "Main chat"; a daemon card names the sub it is about.
     from: askerFaceOf(payload),
+    ...(payload.title ? { title: payload.title } : {}),
     askers: askerId && shownOn ? () => askerChips(shownOn, askerId) : undefined,
     onPickAsker: askerId ? (to) => pickAsker(askerId, to) : undefined,
     initialDraft,

@@ -292,6 +292,23 @@ export function fromChipHtml(from: AskerFace | undefined): string {
   return `<span class="prompt-from prompt-from--${kind}"${chatMenuAttr(from.id)}>${icon}<span class="prompt-from__name">${escapeHtml(askerLabel(from.id, from.name))}</span></span>`;
 }
 
+/** The question card's header chip (Joe, 2026-12-28): the asking chat's project icon drawn big, the chat's type icon on its
+ *  bottom-right corner, then the card's own title, or the chat's name without its repo prefix when the asker gave none.
+ *  This is the one place a corner icon is wanted: the project says where the question is from, the corner says which kind of
+ *  chat asks it. Without a known project the type icon stands alone. Empty when nothing names the asker or the card. */
+export function askerHeadHtml(from: AskerFace | undefined, title?: string): string {
+  const named = title?.trim();
+  if (!from?.name && !named) return "";
+  if (!from) return `<span class="prompt-from prompt-from--head"><span class="prompt-from__name">${escapeHtml(named ?? "")}</span></span>`;
+  const kindIcon = from.main ? `<i class="ph ph-chat-circle-text" aria-hidden="true"></i>` : chatKindGlyphHtml(from.id, from.name ?? "", true);
+  const face = askerProjectFaceHtml(from.id);
+  const avatar = face
+    ? `<span class="prompt-avatar">${face}<span class="prompt-avatar__kind">${kindIcon}</span></span>`
+    : `<span class="prompt-avatar prompt-avatar--bare">${kindIcon}</span>`;
+  const name = named || askerLabel(from.id, from.name ?? "");
+  return `<span class="prompt-from prompt-from--head prompt-from--${from.main ? "main" : "sub"}"${chatMenuAttr(from.id)}>${avatar}<span class="prompt-from__name">${escapeHtml(name)}</span></span>`;
+}
+
 export function collapsedHtml(
   hasSummary: boolean,
   activeTab: number,

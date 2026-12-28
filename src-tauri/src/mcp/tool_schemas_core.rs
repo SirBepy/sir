@@ -89,6 +89,7 @@ pub fn core_schemas() -> Vec<Value> {
                     "topic": {"type": "string", "description": "Short id of the one decision this question settles, for example footer-height: lowercase letters, digits and . _ : -, at most 64. A sibling sub asking the same topic while your card is open is refused and woken when you are answered."},
                     "replaces": {"type": "string"},
                     "clarify_reply": {"type": "string"},
+                    "title": {"type": "string", "maxLength": 60, "description": "A few plain words naming what the whole card is about (\"Mic button placement\"), at most 60 characters. The card's header shows it beside your project's icon instead of your chat's name, so give one on every card."},
                     "questions": {
                         "type": "array",
                         "items": question_item_schema()

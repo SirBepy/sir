@@ -90,6 +90,10 @@ pub(super) struct QuestRequestBody {
     /// The asker's words to Joe in the chat column of the card it rewords.
     #[serde(default)]
     clarify_reply: Option<String>,
+    /// A few words naming the whole card, drawn in its header beside the project icon instead of the
+    /// asking chat's name. Already checked by `mcp/server/question_args.rs` (`normalize_title`).
+    #[serde(default)]
+    title: Option<String>,
 }
 
 /// True if `input` is a well-formed AskUserQuestion-shaped tool call (used by
@@ -299,6 +303,9 @@ pub(super) async fn on_question_request(
             Ok(stamp) => payload["final_stamp"] = stamp,
             Err(note) => return (StatusCode::OK, Json(json!({ "acknowledged": false, "note": note }))),
         }
+    }
+    if let Some(title) = body.title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        payload["title"] = json!(title);
     }
     if let Some(reply) = &body.reply {
         payload["reply"] = reply.clone();
@@ -936,6 +943,24 @@ mod tests {
         let reply_of = |id: &str| prompts.iter().find(|p| p["id"] == id).map(|p| p["payload"]["reply"].clone());
         assert_eq!(reply_of("r1"), Some(one_line));
         assert_eq!(reply_of("r2"), Some(finding));
+    }
+
+    /// The card's header shows the asker's `title` beside its project icon (Joe, 2026-12-28), so the
+    /// pending card carries it trimmed, and a blank one is left off so the header falls back to the chat's name.
+    #[tokio::test(start_paused = true)]
+    async fn a_cards_title_is_stored_on_the_pending_card_and_a_blank_one_is_left_off() {
+        let state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        let ctx = Arc::new(HookCtx { state: state.clone() });
+        register(&state, "s1");
+        for (id, title) in [("t1", " Mic button placement "), ("t2", "  ")] {
+            let mut body = tiny_body(id, "s1");
+            body.title = Some(title.to_string());
+            ask(&ctx, body).await;
+        }
+        let prompts = state.list_prompts().await;
+        let payload_of = |id: &str| prompts.iter().find(|p| p["id"] == id).unwrap()["payload"].clone();
+        assert_eq!(payload_of("t1")["title"], "Mic button placement");
+        assert!(payload_of("t2").get("title").is_none());
     }
 
     /// The tiny yes/no is stored like any card (durable, awaiting set) but raises no floating

@@ -142,6 +142,11 @@ fn prompt_tools(ctx: &Ctx, name: &str) -> Option<Value> {
                 Ok(Some(topic)) => body["topic"] = json!(topic),
                 Err(reason) => return Some(tool_error_result(ctx.id, &reason)),
             }
+            match question_args::normalize_title(&ctx.args) {
+                Ok(None) => {}
+                Ok(Some(title)) => body["title"] = json!(title),
+                Err(reason) => return Some(tool_error_result(ctx.id, &reason)),
+            }
             match question_args::normalize_clarify(&ctx.args) {
                 Ok(None) => {}
                 Ok(Some((replaces, reply))) => {

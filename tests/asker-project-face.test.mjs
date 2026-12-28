@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-// asserts: src/views/sessions/permission-modal/asker-project-face.ts, src/views/sessions/permission-modal/question-ui-templates.ts
+// asserts: src/views/sessions/permission-modal/asker-project-face.ts, src/views/sessions/permission-modal/question-ui-templates.ts, src/views/sessions/permission-modal/question-ui-header.ts
 
 import { describe, it, expect, beforeEach } from "vitest";
 import { state } from "../src/views/sessions/state.ts";
 import { askerProjectFaceHtml, projectOfChat } from "../src/views/sessions/permission-modal/asker-project-face.ts";
-import { askersStripHtml, fromChipHtml } from "../src/views/sessions/permission-modal/question-ui-templates.ts";
+import { askerHeadHtml, askersStripHtml, fromChipHtml } from "../src/views/sessions/permission-modal/question-ui-templates.ts";
+import { headWhoHtml, PLAIN_QUESTION } from "../src/views/sessions/permission-modal/question-ui-header.ts";
 
 const row = (session_id, name, cwd, extra = {}) => ({ session_id, name, cwd, model: "claude-sonnet-4-5", effort: "high", ...extra });
 
@@ -102,5 +103,51 @@ describe("a question card's chips lead with the project icon, not the chat type 
     const el = box(fromChipHtml({ id: "unlisted", name: "Review session code" }));
     expect(el.querySelector(".chat-kind-glyph")).not.toBeNull();
     expect(el.querySelector(".proj-face")).toBeNull();
+  });
+});
+
+// Joe, 2026-12-28: "show the project icon as the big icon, and then in its bottom right corner we put the chat type thats
+// asking... better than subchat name would be a overal title for the questions".
+describe("a question card's head: the project icon big, the chat type on its corner, the card's title", () => {
+  beforeEach(() => {
+    state.sessions = [
+      row("main-a", "Alpha main", "C:\\Projects\\alpha"),
+      row("sub-a", "alpha-review-session-code", "C:\\Projects\\alpha\\.claude\\worktrees\\sub-a\\tree", { subchat_of: "main-a" }),
+    ];
+  });
+
+  it("a sub's head carries its project's face with the sub glyph on the corner", () => {
+    const el = box(askerHeadHtml({ id: "sub-a", name: "alpha-review-session-code" }));
+    expect(el.querySelector(".prompt-avatar > .proj-face")?.getAttribute("data-proj-face")).toBe("C:\\Projects\\alpha");
+    expect(el.querySelector(".prompt-avatar > .prompt-avatar__kind .chat-kind-glyph")).not.toBeNull();
+    expect(el.querySelector(".prompt-from__name")?.textContent).toBe("review-session-code");
+  });
+
+  it("the main chat's corner is the main chat icon", () => {
+    const el = box(askerHeadHtml({ id: "main-a", name: "Alpha main", main: true }));
+    expect(el.querySelector(".prompt-avatar__kind .ph-chat-circle-text")).not.toBeNull();
+    expect(el.querySelector(".prompt-from--main")).not.toBeNull();
+  });
+
+  it("the card's title stands in for the chat's name", () => {
+    const el = box(askerHeadHtml({ id: "sub-a", name: "alpha-review-session-code" }, "  Mic button placement "));
+    expect(el.querySelector(".prompt-from__name")?.textContent).toBe("Mic button placement");
+  });
+
+  it("a chat with no known project shows its type icon alone, and nothing names nothing", () => {
+    const el = box(askerHeadHtml({ id: "unlisted", name: "Review session code" }));
+    expect(el.querySelector(".prompt-avatar--bare .chat-kind-glyph")).not.toBeNull();
+    expect(el.querySelector(".proj-face")).toBeNull();
+    expect(askerHeadHtml(undefined)).toBe("");
+    expect(askerHeadHtml({}, " ")).toBe("");
+  });
+
+  it("with a head the question's type follows it in quiet words, without one the type leads", () => {
+    const withHead = box(headWhoHtml(PLAIN_QUESTION, askerHeadHtml({ id: "sub-a", name: "x" }, "Mic"), "job"));
+    expect(withHead.querySelector(".prompt-who--head > .prompt-from--head + .prompt-who__kind .prompt-who__type")?.textContent).toBe("Question");
+    expect(withHead.querySelector(".prompt-who__kind + .prompt-who__task")?.textContent).toBe("job");
+    const bare = box(headWhoHtml(PLAIN_QUESTION, "", "job"));
+    expect(bare.querySelector(".prompt-who--head")).toBeNull();
+    expect(bare.querySelector(".prompt-who__task")?.textContent).toBe("job");
   });
 });

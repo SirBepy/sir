@@ -6,7 +6,7 @@ import { escapeHtml } from "../../../shared/escape-html";
 import { handleTicketHover, handleTicketHoverOut, linkifyTickets } from "../../../shared/chat/ticket-refs";
 import { renderCardShell } from "./host";
 import {
-  askersStripHtml, collapsedHtml, fromChipHtml, nextArrowDisabled, panelHtml, replyPanelHtml, REPLY_TAB, summaryPanelHtml,
+  askerHeadHtml, askersStripHtml, collapsedHtml, nextArrowDisabled, panelHtml, replyPanelHtml, REPLY_TAB, summaryPanelHtml,
 } from "./question-ui-templates";
 import { cardTypeAt, carryHead, headWhoHtml, pagerHtml, patchHead, patchProgress, progressHtml } from "./question-ui-header";
 import { createNumberList } from "./number-list";
@@ -353,15 +353,15 @@ export function createQuestionCardRenderer(deps: QuestionRenderDeps): QuestionCa
       const olderPendingBadge = opts.hasOlderPending
         ? `<i class="ph-fill ph-clock-counter-clockwise question-card-degraded-badge" title="An earlier question in this chat is still open too - this one isn't a repeat of what you just answered"></i>`
         : "";
-      // The picker already names every asker, so the sub's own name chip only
-      // shows while it is the lone asker in this window.
       const chips = opts.askers?.() ?? null;
-      const subChip = chips && chips.length > 1 ? "" : fromChipHtml(opts.from);
+      // The head stays while the picker shows too: it carries the card's own title and its project, not only a name.
+      const subChip = askerHeadHtml(opts.from, opts.title);
       // Opens the clarify column; only a card a chat is waiting on has one.
       const headerAskBtn = clarify?.buttonHtml() ?? "";
       // Same header on phone and desktop (Joe, 2026-10-26): minimize sits far
       // right on both, and Skip lives on the minimized bar (collapsedHtml).
-      const whoHtml = headWhoHtml(cardTypeAt(state.activeTab, questions, opts.degradedBuiltin), subChip, opts.from?.task);
+      // A title already says what the card is about, so the sub's job line only shows without one.
+      const whoHtml = headWhoHtml(cardTypeAt(state.activeTab, questions, opts.degradedBuiltin), subChip, opts.title?.trim() ? undefined : opts.from?.task);
       const headerHtml = `${whoHtml}<span class="prompt-head__spacer"></span>${opts.rightChipHtml ?? ""}${olderPendingBadge}${degradedBadge}${chatPreview ? chatPreviewBtnHtml() : ""}${headerAskBtn}${pagerHtml(totalPanels, questions, answeredAt, state.activeTab, state.firstTab)}<span class="prompt-head__sep" aria-hidden="true"></span><button type="button" class="icon-btn-sq prompt-icon-btn" data-act="minimize" title="Minimize"><i class="ph ph-minus"></i></button>`;
       const replyHtml = slideReply ? replyPanelHtml(slideReply, state.activeTab, { sessionId: opts.sessionId, promptId: opts.id }) : "";
       const panelsHtml = replyHtml + questions.map((q, qi) => panelHtml(q, qi, state.activeTab, selections, noneLabel, opts, notes.get(qi), state.editingNote?.qi === qi ? state.editingNote.label : null, qi === 0 ? inlineReply : undefined)).join("")
@@ -503,16 +503,7 @@ export function createQuestionCardRenderer(deps: QuestionRenderDeps): QuestionCa
     if (minimized || !opts.askers) return;
     const card = host.querySelector<HTMLElement>(".prompt-card");
     if (!card) return;
-    const shown = patchAskersStrip(card, opts.askers(), (id) => opts.onPickAsker?.(id));
-    const head = card.querySelector(".prompt-card__header");
-    const chip = head?.querySelector(".prompt-from");
-    if (shown) chip?.remove();
-    else if (!chip && opts.from?.name) {
-      const tpl = document.createElement("template");
-      tpl.innerHTML = fromChipHtml(opts.from);
-      const el = tpl.content.firstElementChild;
-      if (el) head?.querySelector(".prompt-who__type")?.after(el);
-    }
+    patchAskersStrip(card, opts.askers(), (id) => opts.onPickAsker?.(id));
   };
 
   const { minimize, expand } = createCollapseController({

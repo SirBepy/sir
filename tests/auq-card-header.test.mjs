@@ -80,6 +80,13 @@ describe("the header", () => {
     expect($(".prompt-card__header .prompt-who__task").textContent).toBe("Toasts sit bottom right");
     expect($(".prompt-from-task")).toBeNull();
   });
+
+  it("a card's title stands in for the sub's name and its job, with the type after it", () => {
+    card({ from: { id: "sub-1", name: "toasts-in-corner", task: "Toasts sit bottom right" }, title: "Toast placement" });
+    expect($(".prompt-card__header .prompt-from__name").textContent).toBe("Toast placement");
+    expect($(".prompt-card__header .prompt-who__task")).toBeNull();
+    expect($(".prompt-who--head .prompt-who__kind .prompt-who__type").textContent).toBe("User experience");
+  });
 });
 
 describe("the number and the progress line", () => {
@@ -363,8 +370,8 @@ describe("several chats asking", () => {
     expect($(".prompt-askers__row .prompt-askers__count")).toBeNull();
     expect($(".prompt-askers__count").textContent).toBe("2");
     expect($(".prompt-askers__count .ph-caret-down")).toBeNull();
-    // The tabs name the chat, so the header does not repeat it.
-    expect($(".prompt-card__header .prompt-from")).toBeNull();
+    // The head stays beside the tabs: it carries the card's project and title, not only the chat's name.
+    expect($(".prompt-card__header .prompt-from--head")).not.toBeNull();
   });
 
   it("follows a chat that starts or stops asking while the list is open", async () => {

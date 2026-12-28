@@ -15,7 +15,7 @@
 // Reviewed 2026-11-24: the chip's model and effort are now words (modelEffortTextHtml), not a battery glyph; the lone-sub case asserts the words.
 // Reviewed 2026-11-19: a question card pick now carries the card body's scrollTop across its rebuild (question-ui-render.ts); nothing this spec asserts changed, and it passes (run of every dependent spec).
 // Reviewed 2026-11-15: the question card gained an `ordered` question type (tap options in sequence to number them); nothing this spec asserts changed, and it passes (full run of the dependent specs).
-// asserts: src/views/sessions/permission-modal/asker-project-face.ts, src/views/sessions/permission-modal/asker-face.ts, src/views/sessions/permission-modal/question-ui-templates.ts, src/views/sessions/permission-modal/question-ui-render.ts, src/views/sessions/permission-modal/permission-card.ts, src/views/sessions/permission-modal/secret-card.ts, src/views/sessions/permission-modal/askers.ts, src/views/sessions/permission-modal/from-hover.ts, src/views/sessions/permission-modal/broker-card.ts
+// asserts: src/views/sessions/permission-modal/question-ui-header.ts, src/views/sessions/permission-modal/question-submit.ts, src/views/sessions/permission-modal/asker-project-face.ts, src/views/sessions/permission-modal/asker-face.ts, src/views/sessions/permission-modal/question-ui-templates.ts, src/views/sessions/permission-modal/question-ui-render.ts, src/views/sessions/permission-modal/permission-card.ts, src/views/sessions/permission-modal/secret-card.ts, src/views/sessions/permission-modal/askers.ts, src/views/sessions/permission-modal/from-hover.ts, src/views/sessions/permission-modal/broker-card.ts
 import { test, expect, type Page } from "@playwright/test";
 import { capture, fireEvent, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat as selectChat, chatsLoaded } from "./harness";
 
@@ -93,9 +93,9 @@ test.describe("view-harness / who a card says it comes from", () => {
     await expect(chip).toHaveCount(1);
     // The name, not the chip: the face's monogram letters are chip text too.
     await expect(chip.locator(".prompt-from__name")).toHaveText("Review session code");
-    // The chip leads with its chat's project icon, never the chat type icon (Joe, 2026-12-28).
-    await expect(chip.locator(".proj-face")).toHaveCount(1);
-    await expect(chip.locator("i.chat-kind-glyph")).toHaveCount(0);
+    // The head is the chat's project icon drawn big, with the chat's type on its corner (Joe, 2026-12-28).
+    await expect(chip.locator(".prompt-avatar > .proj-face")).toHaveCount(1);
+    await expect(chip.locator(".prompt-avatar__kind i.chat-kind-glyph")).toHaveCount(1);
     await expect(chip.locator("svg, img, .session-model-text")).toHaveCount(0);
     await page.waitForTimeout(700); // the card rises in; a shot mid-animation is washed out
     await capture(card(page), "card-asker-chip-lone-sub");
@@ -129,8 +129,8 @@ test.describe("view-harness / who a card says it comes from", () => {
     const chip = header(page).locator(".prompt-from--main");
     await expect(chip).toHaveCount(1);
     await expect(chip.locator(".prompt-from__name")).toHaveText("Main chat");
-    await expect(chip.locator(".proj-face")).toHaveCount(1);
-    await expect(chip.locator("i.chat-kind-glyph, svg")).toHaveCount(0);
+    await expect(chip.locator(".prompt-avatar > .proj-face")).toHaveCount(1);
+    await expect(chip.locator(".prompt-avatar__kind .ph-chat-circle-text")).toHaveCount(1);
     await expect(header(page).locator(".prompt-from--sub")).toHaveCount(0);
     await page.waitForTimeout(700);
     await capture(card(page), "card-asker-chip-main-chat");
@@ -223,15 +223,22 @@ test.describe("view-harness / who a card says it comes from", () => {
     await expect(chip.locator(".proj-face")).toHaveAttribute("data-proj-face", repo);
     await page.waitForTimeout(700);
     await capture(card(page), "card-asker-chip-jarvis-sub");
+
+    // A card's title stands in for the sub's name (Joe, 2026-12-28: "better than subchat name would be a overal title").
+    await fireEvent(page, "prompt-resolved", [{ id: "prompt-j", durable: true }]);
+    await fireEvent(page, "question-requested", [{ id: "prompt-jt", session_id: "j-sub", display_session_id: "jarvis", seq: ++seq, sub_name: "claude_conductor-mic-mode-placement-variants", title: "Mic button placement", questions }]);
+    await expect(header(page).locator(".prompt-from--sub .prompt-from__name")).toHaveText("Mic button placement");
+    await page.waitForTimeout(700);
+    await capture(card(page), "card-asker-chip-titled");
   });
 
-  test("with two askers the picker names them, the main chat's chip reading Main chat", async ({ page }) => {
+  test("with two askers the picker names them, the main chat's chip reading Main chat, and the head stays", async ({ page }) => {
     await mount(page);
     await openChat(page, "main");
     await fireEvent(page, "question-requested", [ownPrompt("main"), subPrompt("sub-a")]);
     await expect(card(page).locator(".prompt-askers .prompt-asker")).toHaveCount(2);
     await expect(card(page).locator(".prompt-asker__name").filter({ hasText: "Main chat" })).toHaveCount(1);
-    await expect(header(page).locator(".prompt-from")).toHaveCount(0);
+    await expect(header(page).locator(".prompt-from--head")).toHaveCount(1);
   });
 });
 // Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.

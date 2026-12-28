@@ -50,6 +50,32 @@ pub fn normalize_topic(args: &Value) -> Result<Option<String>, String> {
     }
 }
 
+/// The `title` cap, in characters: a few words that fit the card's header beside the project icon.
+pub const MAX_TITLE_CHARS: usize = 60;
+
+/// The call's `title`: a few words naming what the whole card is about, shown in the card's header instead of the asking
+/// chat's name (Joe, 2026-12-28). `Ok(None)` when absent or blank. Over the cap, not a string, or holding a line break is
+/// refused, because a quietly cut title would read as the asker's own words.
+pub fn normalize_title(args: &Value) -> Result<Option<String>, String> {
+    let bad = |why: &str| format!("`title` {why}: a few plain words, at most {MAX_TITLE_CHARS} characters, on one line. Nothing was shown to the user - call ask_user_question again.");
+    match args.get("title") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => {
+            let t = s.trim();
+            if t.is_empty() {
+                Ok(None)
+            } else if t.contains(['\n', '\r']) {
+                Err(bad("holds a line break"))
+            } else if t.chars().count() > MAX_TITLE_CHARS {
+                Err(bad("is too long"))
+            } else {
+                Ok(Some(t.to_string()))
+            }
+        }
+        Some(_) => Err(bad("must be a string")),
+    }
+}
+
 /// The reword of an open card (`replaces`, with the asker's words to Joe in `clarify_reply`):
 /// `Ok(None)` for an ordinary call. A `clarify_reply` with no `replaces` is refused, because a
 /// quietly dropped reply would leave the asker believing Joe read its explanation.
@@ -541,6 +567,22 @@ about wording leaves `domain` out - words are never a preview",
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_title_is_trimmed_and_a_blank_or_missing_one_is_none() {
+        assert_eq!(normalize_title(&json!({"title": "  Mic button placement "})), Ok(Some("Mic button placement".to_string())));
+        assert_eq!(normalize_title(&json!({"title": "   "})), Ok(None));
+        assert_eq!(normalize_title(&json!({})), Ok(None));
+        assert_eq!(normalize_title(&json!({"title": null})), Ok(None));
+        assert_eq!(normalize_title(&json!({"title": "x".repeat(MAX_TITLE_CHARS)})), Ok(Some("x".repeat(MAX_TITLE_CHARS))));
+    }
+
+    #[test]
+    fn a_long_multi_line_or_non_string_title_is_refused() {
+        assert!(normalize_title(&json!({"title": "x".repeat(MAX_TITLE_CHARS + 1)})).unwrap_err().contains("too long"));
+        assert!(normalize_title(&json!({"title": "Mic\nplacement"})).unwrap_err().contains("line break"));
+        assert!(normalize_title(&json!({"title": 7})).unwrap_err().contains("must be a string"));
+    }
 
     #[test]
     fn valid_payload_passes_through_unchanged() {

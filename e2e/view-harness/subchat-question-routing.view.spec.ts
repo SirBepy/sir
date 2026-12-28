@@ -134,8 +134,8 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
 
       await fireEvent(page, "question-requested", [subPrompt("sub-b", 1)]);
       await expect(chips(page)).toHaveCount(2);
-      // The picker names every asker, so the header chip yields to it.
-      await expect(card(page).locator(".prompt-card__header .prompt-from")).toHaveCount(0);
+      // The head stays beside the picker and names the card on screen: it carries the project and title, not only a name.
+      await expect(card(page).locator(".prompt-card__header .prompt-from__name")).toHaveText("Review session code");
       expect(await chipNames(page)).toEqual(["Fix login test", "Review session code"]);
       expect(await chipCounts(page)).toEqual(["1", "3"]);
       await expect(chips(page).nth(1)).toHaveClass(/is-active/);
@@ -330,3 +330,4 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
 // Reviewed 2026-12-21 (clarify column on the question card, header control and sheet): run after the change and it passes.
 // Reviewed 2026-12-26 (phone idle reads: one pending-prompt read, phone read marks once a minute, nothing while hidden): what this spec asserts is unchanged, run after it.
 // Reviewed 2026-12-26 (Jarvis is the way into a chat): the assertions on a chat's row state are removed with the chat heads; the card routing asserted here is unchanged.
+// Reviewed 2026-12-28 (the question card's head is the asking chat's project icon with its chat type on the corner, then the card's title or the chat's name; it stays beside the askers picker): run after the change and it passes.

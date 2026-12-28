@@ -134,6 +134,8 @@ export type { CardReply };
 export interface QuestionRequestedPayload extends PromptRouting {
   id: string;
   questions: Question | Question[];
+  /** A few words naming what the whole card is about, set by the asking chat; the header shows it beside the project icon. */
+  title?: string;
   reply?: CardReply;
   /** Raised by the daemon for its own code (a stalled sub, a close approval),
    *  not asked by a model: its answer goes to daemon code alone, so the card has
@@ -298,6 +300,8 @@ export interface QuestionUIOpts {
   /** Who asks, drawn as the header chip: a hidden sub (its type icon and name, with
    *  its one-line job under the header), or the main chat. Unset for a plain chat. */
   from?: AskerFace;
+  /** The card's own title (`ask_user_question`'s `title`), named in the header instead of the asking chat's name. */
+  title?: string;
   onSubmit: (
     answers: Answers,
     extras: { additionalMessage: string; attachments: AuqAttachment[] },
