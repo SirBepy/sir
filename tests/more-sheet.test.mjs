@@ -58,9 +58,9 @@ describe("what the sheet carries", () => {
     }
   });
 
-  it("leads with Settings, which shuts the sheet and opens the Settings screen", () => {
+  it("ends with Settings, which shuts the sheet and opens the Settings screen", () => {
     toggleMoreSheet();
-    expect(rowLabels("main")[0]).toBe("Settings");
+    expect(rowLabels("main").at(-1)).toBe("Settings");
     document.querySelector('[data-row="settings"]').click();
     expect(showView).toHaveBeenCalledWith("settings");
     expect(sheet()).toBeNull();
@@ -69,7 +69,7 @@ describe("what the sheet carries", () => {
   it("gives Jarvis, the phone's home, no project rows and no project todos", () => {
     state.sessions = [{ session_id: "s-1", pid: 42, cwd: "C:/data/jarvis-home", kind: "interactive", name: "Jarvis", jarvis: true }];
     toggleMoreSheet();
-    expect(rowLabels("main")).toEqual(["Settings", "More"]);
+    expect(rowLabels("main")).toEqual(["More", "Settings"]);
     expect([...document.querySelectorAll(".msheet-tile")].map((t) => t.dataset.tile)).toEqual(["preview"]);
   });
 

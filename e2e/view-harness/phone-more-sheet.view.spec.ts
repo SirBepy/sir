@@ -220,9 +220,9 @@ test.describe("view-harness / the phone's chat sheet", () => {
     const withKinds = { ...invoke(), list_instances: kinds, get_active_sessions: kinds, list_subchats_on: ["main"] };
     const want = {
       // A main chat bound to its project says Put away; the harness binds none, so either word.
-      main: { rows: ["Settings", "Hide chat", "Project dashboard", "More", /^(Put away|Close session)$/], tiles: ["preview", "history", "backlog"] },
-      "sub-1": { rows: ["Settings", "Hide chat", "Project dashboard", "More", "Close session"], tiles: ["preview", "backlog"] },
-      jarvis: { rows: ["Settings", "More"], tiles: ["preview", "history"] },
+      main: { rows: ["Hide chat", "Project dashboard", "More", /^(Put away|Close session)$/, "Settings"], tiles: ["preview", "history", "backlog"] },
+      "sub-1": { rows: ["Hide chat", "Project dashboard", "More", "Close session", "Settings"], tiles: ["preview", "backlog"] },
+      jarvis: { rows: ["More", "Settings"], tiles: ["preview", "history"] },
     } as const;
     for (const [id, { rows, tiles }] of Object.entries(want)) {
       const p = await page.context().newPage();

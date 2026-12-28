@@ -45,9 +45,7 @@ function actionRow(id: string, item: ItemDesc, label = item.label): SheetRow {
 const usable = (item: ItemDesc | null | undefined): item is ItemDesc => !!item?.run && !item.disabledReason;
 
 export function mainRows(ctx: ChatMenuCtx, openMore: () => void): SheetRow[] {
-  // The phone's one way into Settings, so it leads every sheet (Joe 2026-12-28: out of the
-  // bottom bar, into ⋮, "very accessible and obvious").
-  const rows: SheetRow[] = [{ id: "settings", icon: "gear", label: "Settings", chevron: true, run: () => showView("settings") }];
+  const rows: SheetRow[] = [];
   // Jarvis is the phone's home, not a project chat: it has no list to hide from, its folder
   // (jarvis-home) is no project to open a dashboard of, and closing it would close the home.
   if (!ctx.isJarvis) {
@@ -59,6 +57,9 @@ export function mainRows(ctx: ChatMenuCtx, openMore: () => void): SheetRow[] {
   rows.push({ id: "more", icon: "dots-three-outline", label: "More", chevron: true, stays: true, run: openMore });
   const close = ctx.isJarvis ? null : closeItemDesc(ctx, "chat menu");
   if (usable(close)) rows.push(actionRow("close", close));
+  // The phone's one way into Settings, so every sheet carries it, last, where the thumb is
+  // (Joe 2026-12-28: out of the bottom bar into ⋮, "very accessible", "on the bottom").
+  rows.push({ id: "settings", icon: "gear", label: "Settings", chevron: true, run: () => showView("settings") });
   return rows;
 }
 
