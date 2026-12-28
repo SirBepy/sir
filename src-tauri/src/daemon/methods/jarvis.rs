@@ -357,10 +357,11 @@ mod tests {
     /// relay or state.md roster left in its standing instructions.
     #[test]
     fn jarvis_standing_instructions_route_asks_to_subs_in_the_tagged_repo() {
-        for want in ["only main chat", "spawn_chat", "For project X (path):", "Prefix every sub name with its repo", "ten started subs per repo"] {
+        for want in ["only main chat", "spawn_chat", "For project X (path):", "short plain name", "no repo prefix", "ten started subs per repo"] {
             assert!(JARVIS_CLAUDE_MD.contains(want), "missing: {want}");
         }
-        for gone in ["spawn_worker", "send_to_session", "fleet_status", "Fan-out cap", "Relay policy", "state.md"] {
+        // The project icon in front of a sub's name says its repo, so the name does not (Joe, 2026-12-28).
+        for gone in ["spawn_worker", "send_to_session", "fleet_status", "Fan-out cap", "Relay policy", "state.md", "Prefix every sub name with its repo"] {
             assert!(!JARVIS_CLAUDE_MD.contains(gone), "still there: {gone}");
         }
     }
