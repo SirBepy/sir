@@ -385,8 +385,14 @@ purpose: the mac is the protection, and `verify` checks it before it interprets 
   Joe widened since cannot give a sub more than its main chat holds. With no live claims (the daemon restarted, or the parent is on
   another machine) it resolves from the root main chat's folder (walked up `subchat_of`, at most 8
   hops, because a sub works in a worktree outside any project); a parent the registry does not know
-  falls back to the sub's own folder. Autopilot is a flag on a chat, not a role, so an autopilot chat
-  resolves from the project.
+  falls back to the sub's own folder. The exception is a sub with Jarvis anywhere up its `subchat_of`
+  chain (`Settings.jarvis_session_id`, or a row flagged `jarvis`): it resolves from its own folder (a
+  worktree rolls up to its repo's project), never from Jarvis's claims or jarvis-home's binding,
+  because Jarvis is the one main chat for every project and its own set says nothing about the repo
+  the sub works in. So a Jarvis sub can hold services Jarvis itself does not: its ceiling is its own
+  repo's binding (or, in a folder of no project, the default from its git remote), the same set a
+  plain chat there gets. Autopilot is a flag on a chat, not a role, so an autopilot chat resolves
+  from the project.
 - The role in the token is `chat` or `sub`; it is part of the mac but the engine does not branch on it
   yet.
 - `SessionClaims::request` builds a `BrokerRequest` carrying the session id and the bound set

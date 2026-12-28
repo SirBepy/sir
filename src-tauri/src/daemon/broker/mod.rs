@@ -11,7 +11,8 @@
 //!   and `policy` (the trait step 3b implements).
 //! - `session` + `binding` (step 4): the per-session HMAC token (`CC_BROKER_TOKEN`),
 //!   its revocation when a chat closes, and the service set a chat is bound to
-//!   (`ProjectConfig.broker_services`, a sub inheriting its parent's).
+//!   (`ProjectConfig.broker_services`, a sub inheriting its parent's, a sub of
+//!   Jarvis taking its own repo's).
 //! - `front` (step 5): the logic behind the MCP tools `api_read` and `api_write`, and the
 //!   daemon's one `Engine` (`front::daemon_engine`).
 //! - `out_file` (step 6): where the loopback HTTP front (`hooks_server/api_broker_http.rs`,

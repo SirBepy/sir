@@ -40,14 +40,15 @@ pub(crate) async fn mint_for_launch(
     cwd: &Path,
     own_tracker: Option<TicketTracker>,
 ) -> session::BrokerToken {
-    let projects = state.settings.snapshot().effective_projects();
+    let settings = state.settings.snapshot();
+    let (projects, jarvis_id) = (settings.effective_projects(), settings.jarvis_session_id.clone());
     let registry = Arc::clone(&state.registry);
     let sub_is_set = sub_parent.is_some();
     // A sub copies what its main chat was launched with, not what settings say now.
     let parent_set = sub_parent.and_then(|p| state.broker_sessions.current(p)).map(|c| c.services);
     let (sub_parent, own_cwd) = (sub_parent.map(str::to_string), cwd.to_path_buf());
     let scope = tokio::task::spawn_blocking(move || {
-        binding::launch_scope(&registry, &projects, sub_parent.as_deref(), parent_set, &own_cwd, |p| {
+        binding::launch_scope(&registry, &projects, sub_parent.as_deref(), parent_set, &own_cwd, jarvis_id.as_deref(), |p| {
             if p == own_cwd.as_path() {
                 own_tracker.clone()
             } else {
@@ -161,6 +162,48 @@ mod tests {
         let t = mint_for_launch(&state, "sub", Some("main"), tree.path(), None).await;
         let c = claims_of(&state, &t);
         assert_eq!((c.role, names(&c)), (session::Role::Sub, vec!["figma"]), "a sub never holds more than its main chat does");
+    }
+
+    #[tokio::test]
+    async fn a_sub_of_jarvis_gets_the_set_of_the_repo_it_works_in_not_jarvis_homes() {
+        let jarvis_home = tempfile::tempdir().unwrap();
+        let zng_app = tempfile::tempdir().unwrap();
+        // The sub runs in a git worktree of zng-app, the way spawn_chat lays one out.
+        std::fs::create_dir_all(zng_app.path().join(".git").join("worktrees").join("sub-1")).unwrap();
+        let tree = zng_app.path().join(".claude").join("worktrees").join("sub-1").join("tree");
+        std::fs::create_dir_all(&tree).unwrap();
+        let gitdir = zng_app.path().join(".git").join("worktrees").join("sub-1");
+        std::fs::write(tree.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
+
+        let mut home = project(jarvis_home.path(), Some(&["figma"]));
+        home.id = "jarvis-home".into();
+        let mut app = project(zng_app.path(), Some(&["figma", "shortcut"]));
+        app.id = "zng-app".into();
+        let mut s = Settings::default();
+        s.projects = vec![home, app];
+        s.jarvis_session_id = Some("jarvis".into());
+        let state = DaemonState::new(new_session_map(), SettingsCache::new(s));
+        state.registry.upsert_interactive("jarvis", jarvis_home.path(), "jarvis-home", "2026-12-28T00:00:00Z");
+        state.registry.upsert_interactive("sub", &tree, "zng-app", "2026-12-28T00:00:00Z");
+        state.registry.set_subchat_of("sub", Some("jarvis".into()));
+        let jarvis_token = mint_for_launch(&state, "jarvis", None, jarvis_home.path(), None).await;
+
+        // Jarvis's claims are live, so the old rule would copy them. The first spawn names its parent; a relaunch reads the row.
+        for explicit in [Some("jarvis"), None] {
+            let parent = crate::daemon::subchats::launch_parent(&state, "sub", explicit);
+            let t = mint_for_launch(&state, "sub", parent.as_deref(), &tree, None).await;
+            let c = claims_of(&state, &t);
+            assert_eq!((c.role, names(&c)), (session::Role::Sub, vec!["figma", "shortcut"]), "explicit parent {explicit:?}");
+        }
+        assert_eq!(names(&claims_of(&state, &jarvis_token)), ["figma"], "Jarvis keeps jarvis-home's own binding");
+
+        // The registry flag alone marks Jarvis too, with no settings pointer.
+        let mut s = state.settings.snapshot();
+        s.jarvis_session_id = None;
+        state.settings.replace(s);
+        state.registry.set_jarvis("jarvis", true);
+        let t = mint_for_launch(&state, "sub", Some("jarvis"), &tree, None).await;
+        assert_eq!(names(&claims_of(&state, &t)), ["figma", "shortcut"]);
     }
 
     #[tokio::test]

@@ -8,7 +8,8 @@
 //! The set applies to every chat the daemon spawns. A hidden sub gets its
 //! parent's set: the claims the parent was last launched with when the daemon
 //! holds them (so a binding Joe widened since cannot give a sub more than its
-//! main chat has), else the set resolved from the root main chat's folder.
+//! main chat has), else the set resolved from the root main chat's folder. A
+//! sub of Jarvis resolves from its own folder (see `launch_scope`).
 //! Autopilot is a flag on an ordinary chat, so it resolves from the project like
 //! any other.
 
@@ -66,26 +67,37 @@ pub fn project_services(projects: &[ProjectConfig], cwd: &Path, tracker: Option<
 /// falls back to the sub's own folder. `tracker_for` answers
 /// `tickets::effective_tracker` for a folder and may run git, so callers run
 /// this off the async runtime.
+///
+/// A sub with Jarvis anywhere up its chain (`jarvis_id`, or a row flagged
+/// `jarvis`) resolves from its own folder instead: Jarvis is the one main chat
+/// for every project and lives in its own jarvis-home folder, so its set says
+/// nothing about the repo the sub was sent to work in.
 pub fn launch_scope(
     registry: &Registry,
     projects: &[ProjectConfig],
     sub_parent: Option<&str>,
     parent_set: Option<Vec<Service>>,
     own_cwd: &Path,
+    jarvis_id: Option<&str>,
     tracker_for: impl Fn(&Path) -> Option<TicketTracker>,
 ) -> (Role, Vec<Service>) {
     let Some(parent) = sub_parent else {
         return (Role::Chat, project_services(projects, own_cwd, tracker_for(own_cwd).as_ref()));
     };
-    if let Some(set) = parent_set {
-        return (Role::Sub, normalize(set));
-    }
     let mut root_cwd = own_cwd.to_path_buf();
+    let mut under_jarvis = jarvis_id == Some(parent);
     let mut next = Some(parent.to_string());
     for _ in 0..MAX_PARENT_HOPS {
         let Some(row) = next.take().and_then(|id| registry.get(&id)) else { break };
+        under_jarvis |= row.jarvis || jarvis_id == Some(row.session_id.as_str());
         root_cwd = row.cwd.clone();
         next = row.subchat_of.clone();
+    }
+    if under_jarvis {
+        return (Role::Sub, project_services(projects, own_cwd, tracker_for(own_cwd).as_ref()));
+    }
+    if let Some(set) = parent_set {
+        return (Role::Sub, normalize(set));
     }
     (Role::Sub, project_services(projects, &root_cwd, tracker_for(&root_cwd).as_ref()))
 }
@@ -186,11 +198,11 @@ mod tests {
         let reg = registry_with_rows(&[("main", main_dir.path(), None), ("sub", tree.path(), Some("main"))]);
         let none = |_: &Path| None;
 
-        let (role, set) = launch_scope(&reg, &projects, Some("main"), None, tree.path(), none);
+        let (role, set) = launch_scope(&reg, &projects, Some("main"), None, tree.path(), None, none);
         assert_eq!(role, Role::Sub);
         assert_eq!(names(&set), ["clockify"], "the sub's folder belongs to no project, the parent's does");
 
-        let (role, own) = launch_scope(&reg, &projects, None, None, tree.path(), none);
+        let (role, own) = launch_scope(&reg, &projects, None, None, tree.path(), None, none);
         assert_eq!(role, Role::Chat);
         assert_eq!(names(&own), ["figma"], "a plain chat in that folder gets only the default");
     }
@@ -202,11 +214,11 @@ mod tests {
         let b = tempfile::tempdir().unwrap();
         let projects = [project(main_dir.path().to_str().unwrap(), None, Some(&["hubstaff"]))];
         let reg = registry_with_rows(&[("main", main_dir.path(), None), ("mid", a.path(), Some("main")), ("leaf", b.path(), Some("mid"))]);
-        let (_, set) = launch_scope(&reg, &projects, Some("mid"), None, b.path(), |_| None);
+        let (_, set) = launch_scope(&reg, &projects, Some("mid"), None, b.path(), None, |_| None);
         assert_eq!(names(&set), ["hubstaff"]);
 
         let cyc = registry_with_rows(&[("x", a.path(), Some("y")), ("y", b.path(), Some("x"))]);
-        let (_, set) = launch_scope(&cyc, &projects, Some("x"), None, a.path(), |_| None);
+        let (_, set) = launch_scope(&cyc, &projects, Some("x"), None, a.path(), None, |_| None);
         assert_eq!(names(&set), ["figma"], "a cycle stops after the hop cap and resolves from where it stopped");
     }
 
@@ -214,7 +226,7 @@ mod tests {
     fn a_parent_the_registry_does_not_know_falls_back_to_the_subs_own_folder() {
         let dir = tempfile::tempdir().unwrap();
         let projects = [project(dir.path().to_str().unwrap(), None, Some(&["trello"]))];
-        let (role, set) = launch_scope(&Registry::new(), &projects, Some("away-main"), None, dir.path(), |_| None);
+        let (role, set) = launch_scope(&Registry::new(), &projects, Some("away-main"), None, dir.path(), None, |_| None);
         assert_eq!((role, names(&set)), (Role::Sub, vec!["trello"]));
     }
 
@@ -224,8 +236,30 @@ mod tests {
         // Joe has since widened the project to three services; the main chat still runs with one.
         let projects = [project(dir.path().to_str().unwrap(), None, Some(&["figma", "linear", "shortcut"]))];
         let reg = registry_with_rows(&[("main", dir.path(), None), ("sub", dir.path(), Some("main"))]);
-        let (role, set) = launch_scope(&reg, &projects, Some("main"), Some(vec![Service::Figma]), dir.path(), |_| None);
+        let (role, set) = launch_scope(&reg, &projects, Some("main"), Some(vec![Service::Figma]), dir.path(), None, |_| None);
         assert_eq!((role, names(&set)), (Role::Sub, vec!["figma"]));
+    }
+
+    #[test]
+    fn a_sub_under_jarvis_resolves_from_its_own_folder_even_with_jarvis_claims_live() {
+        let home = tempfile::tempdir().unwrap();
+        let repo = tempfile::tempdir().unwrap();
+        let projects = [
+            project(home.path().to_str().unwrap(), None, Some(&["figma"])),
+            project(repo.path().to_str().unwrap(), Some(TrackerKind::Shortcut), None),
+        ];
+        let reg = registry_with_rows(&[("jarvis", home.path(), None), ("mid", repo.path(), Some("jarvis"))]);
+        let tracker = |p: &Path| (p == repo.path()).then(|| TicketTracker { kind: TrackerKind::Shortcut, workspace: "zirtue".into() });
+
+        let (role, set) = launch_scope(&reg, &projects, Some("jarvis"), Some(vec![Service::Figma]), repo.path(), Some("jarvis"), tracker);
+        assert_eq!((role, names(&set)), (Role::Sub, vec!["figma", "shortcut"]));
+        let (_, set) = launch_scope(&reg, &projects, Some("mid"), Some(vec![Service::Figma]), repo.path(), Some("jarvis"), tracker);
+        assert_eq!(names(&set), ["figma", "shortcut"], "a sub of a Jarvis sub walks up to Jarvis");
+        let (_, set) = launch_scope(&Registry::new(), &projects, Some("jarvis"), None, repo.path(), Some("jarvis"), tracker);
+        assert_eq!(names(&set), ["figma", "shortcut"], "a Jarvis the registry has lost still counts");
+
+        let (_, set) = launch_scope(&reg, &projects, Some("jarvis"), Some(vec![Service::Figma]), repo.path(), Some("other"), tracker);
+        assert_eq!(names(&set), ["figma"], "under an ordinary main chat the sub still copies its claims");
     }
 
     #[test]
