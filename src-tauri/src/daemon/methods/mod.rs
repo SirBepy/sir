@@ -39,6 +39,7 @@ mod create_project;
 // "Add a project from GitHub" in the new-chat picker: gh search + clone.
 mod github_repos;
 mod files;
+mod cli_permissions;
 mod gaming_mode;
 mod modes;
 /// Shared mechanism (short-id truncation, capped-list overflow line) behind
@@ -127,6 +128,7 @@ pub use drain::register_drain;
 pub use create_project::register_create_project;
 pub use github_repos::register_github_repos;
 pub use files::register_files;
+pub use cli_permissions::register_cli_permissions;
 pub use gaming_mode::register_gaming_mode;
 pub use modes::register_modes;
 pub use feed_kind::register_feed_kind;

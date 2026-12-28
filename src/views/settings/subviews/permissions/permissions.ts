@@ -11,6 +11,7 @@ import { askConfirm } from "../../../../shared/confirm";
 import { isRemote } from "../../../../shared/transport";
 import { readDefaultFlags } from "../../../../shared/effort-presets";
 import { settingsHeader, toggleRow } from "../../ui";
+import { mountAllowRules } from "./allow-rules";
 import "./permissions.css";
 
 function projectShortName(cwd: string): string {
@@ -89,10 +90,11 @@ function template(rulesByCwd: Record<string, PermissionRule[]>, settings: Record
       ${settingsHeader("Permissions")}
       <div class="view-body">
         ${defaultsSection(settings)}
+        ${isRemote() ? "" : html`<div class="kit-section perm-allow" id="perm-allow"></div>`}
         <div class="kit-section">
           <div class="kit-section-title">Remembered rules</div>
           <p class="perm-hint">
-            Tool permissions you've marked as "Always Allow" in a chat. Rules are scoped per project (cwd). Destructive Bash patterns
+            Tool permissions you've marked as "Always Allow" on a permission card. Rules are scoped per project (cwd). Destructive Bash patterns
             (rm -rf, git push --force, drop database, etc.) always prompt regardless of rules.
           </p>
           ${entries.length === 0
@@ -164,6 +166,19 @@ export async function renderPermissionsView(root: HTMLElement): Promise<() => vo
 
   rerender();
 
+  // The allow-rule list owns the DOM under #perm-allow, so rerender() above (which only draws the
+  // empty host) never wipes it.
+  let disposeAllow: () => void = () => {};
+  const allowHost = root.querySelector<HTMLElement>("#perm-allow");
+  if (allowHost) {
+    const projects = Array.isArray(settings["projects"])
+      ? (settings["projects"] as { path?: unknown; name?: unknown }[]).flatMap((p) =>
+          typeof p.path === "string" && p.path ? [{ path: p.path, name: typeof p.name === "string" && p.name ? p.name : p.path }] : [],
+        )
+      : [];
+    disposeAllow = await mountAllowRules(allowHost, projects);
+  }
+
   // The toggles keep their own checked state across rerender() (lit updates
   // in place), so one delegated handler on root covers every redraw.
   const onToggle = (e: Event) => {
@@ -184,5 +199,8 @@ export async function renderPermissionsView(root: HTMLElement): Promise<() => vo
   };
   root.addEventListener("change", onToggle);
 
-  return () => root.removeEventListener("change", onToggle);
+  return () => {
+    root.removeEventListener("change", onToggle);
+    disposeAllow();
+  };
 }

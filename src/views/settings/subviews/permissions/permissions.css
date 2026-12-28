@@ -70,6 +70,81 @@
   color: var(--color-danger);
 }
 
+/* Allow rules: add form, then one block per scope. */
+.view-settings-permissions .perm-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.view-settings-permissions .perm-add__rule {
+  flex: 1 1 220px;
+  min-width: 0;
+  width: auto;
+  font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+}
+.view-settings-permissions .perm-add__scope {
+  flex: 0 1 180px;
+  min-width: 0;
+}
+.view-settings-permissions .perm-add__go {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.view-settings-permissions .perm-add__go:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.view-settings-permissions .perm-add__go:focus-visible,
+.view-settings-permissions .perm-add__rule:focus-visible,
+.view-settings-permissions .perm-add__scope:focus-visible,
+.view-settings-permissions .perm-rule__rm:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+/* A fixed-height line so a refusal appearing never shifts the lists below. */
+.view-settings-permissions .perm-add__msg {
+  height: 1.4em;
+  line-height: 1.4;
+  margin-bottom: 8px;
+  font-size: var(--fs-body);
+  color: var(--color-danger);
+}
+.view-settings-permissions .perm-allow__err {
+  display: block;
+  margin-bottom: 6px;
+  font-size: var(--fs-body);
+  color: var(--color-danger);
+}
+.view-settings-permissions .perm-allow__list {
+  max-height: 320px;
+  overflow-y: auto;
+}
+.view-settings-permissions .perm-allow__rule {
+  transition: opacity var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease), background var(--motion-fast) var(--motion-ease);
+}
+@starting-style {
+  .view-settings-permissions .perm-allow__rule {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.view-settings-permissions .perm-allow__rule.is-leaving {
+  opacity: 0;
+  transform: translateX(8px);
+  pointer-events: none;
+}
+@media (hover: hover) {
+  .view-settings-permissions .perm-allow__rule:hover {
+    background: var(--color-surface-alt);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .view-settings-permissions .perm-allow__rule.is-leaving {
+    transform: none;
+  }
+}
+
 .view-settings-permissions .perm-hint {
   font-size: var(--fs-body);
   color: var(--sb-muted);
