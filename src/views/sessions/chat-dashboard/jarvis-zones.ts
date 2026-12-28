@@ -21,10 +21,11 @@ const STATE_ICON: Record<Exclude<JarvisSlot, "working">, string> = {
   asking: "ph-seal-question", queued: "ph-hourglass", finished: "ph-check",
 };
 
-/** The project's own icon (hydrated into its logo after the draw), or its first letter until then. */
+/** The project's own icon (hydrated into its logo after the draw), or its first letter until then. `data-proj-fit`
+ *  trims the icon so every face fills its tile alike (project-icon-fit.ts). */
 export function face(p: Pick<JarvisProject, "cwd" | "name" | "machineId">, extraClass = ""): string {
   const machine = p.machineId ? ` data-proj-face-machine="${esc(p.machineId)}"` : "";
-  return `<span class="proj-face${extraClass ? ` ${extraClass}` : ""}" data-proj-face="${esc(p.cwd)}" data-proj-mono="${esc(p.name)}"${machine}><i class="ph ph-folder"></i></span>`;
+  return `<span class="proj-face${extraClass ? ` ${extraClass}` : ""}" data-proj-face="${esc(p.cwd)}" data-proj-mono="${esc(p.name)}" data-proj-fit${machine}><i class="ph ph-folder"></i></span>`;
 }
 
 /** What a chat's icon draws: a working chat its own type icon, the others one icon per state. */
@@ -59,15 +60,20 @@ function p1Row(r: ProjectRow, open: boolean): string {
 
 // ---- Desktop: round 8 rows ------------------------------------------------------------------------------
 
-/** "↑11", "↓2": the commits to push in green and to pull in amber. */
+const arrow = (dir: "up" | "down", n: number): string =>
+  `<span class="jpc-${dir}"><i class="ph-bold ph-arrow-${dir}" aria-hidden="true"></i>${n}</span>`;
+
+/** The commits to push (arrow up) and to pull (arrow down), each only when non-zero: icon arrows in the chip's own grey,
+ *  the size of the counts (Joe picked variant A, 2026-12-28). */
 export function arrowsHtml(g: { ahead: number; behind: number }): string {
-  return `${g.ahead ? `<span class="jpc-up">↑${g.ahead}</span>` : ""}${g.behind ? `<span class="jpc-down">↓${g.behind}</span>` : ""}`;
+  return `${g.ahead ? arrow("up", g.ahead) : ""}${g.behind ? arrow("down", g.behind) : ""}`;
 }
 
+/** The arrows alone say git; no upstream is a quiet struck cloud. */
 function gitChipHtml(g: GitChip): string {
   const quiet = g.kind === "none";
   return `<button type="button" class="jpc-chip${quiet ? " is-quiet" : ""}" data-pop="git" aria-haspopup="dialog" aria-expanded="false" title="${esc(g.title)}" aria-label="${esc(g.title)}">`
-    + `<i class="ph ${quiet ? "ph-cloud-slash" : "ph-git-branch"}" aria-hidden="true"></i>${quiet ? "" : arrowsHtml(g)}</button>`;
+    + (quiet ? `<i class="ph ph-cloud-slash" aria-hidden="true"></i>` : arrowsHtml(g)) + `</button>`;
 }
 
 /** The middle of a row: a shimmer in a chip's size until the project's figures land, then the git and todos chips. */

@@ -1,5 +1,6 @@
 // asserts: src/views/sessions/chat-dashboard/feed-swipe.ts, src/views/sessions/chat-dashboard/feed-menu.css, src/views/sessions/chat-dashboard/feed-card.css, e2e/view-harness/visual-review-scenes.ts
 // Reviewed 2026-12-26 (Jarvis home R2: visual-review-scenes.ts gains bootChatsWindow, sceneFor is untouched): what this spec asserts is unchanged, run after it and passing.
+// Reviewed 2026-12-28 (visual-review-scenes.ts gains an opt-in `icons` fixture for the Projects card): the Feed scenes this spec reads are unchanged.
 import { test, expect, type Page } from "@playwright/test";
 import { sceneFor } from "./visual-review-scenes";
 

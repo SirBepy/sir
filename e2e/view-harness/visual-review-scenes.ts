@@ -1,4 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, type InvokeMap, openChat } from "./harness";
 // A circular import on purpose: the jarvis-home scene reuses openJarvis, read only inside its states.
 import { JARVIS_HOME } from "./visual-review-scene-jarvis-home";
@@ -1351,8 +1353,8 @@ const JARVIS_COMMITS = {
 
 /** Answers the reads that depend on their argument (the mock map answers per command only): each project's own
  *  snapshot. Installed before the mock, so the first draw already reads it. */
-async function installJarvisFacts(page: Page, snapshots: Record<string, unknown>): Promise<void> {
-  await page.addInitScript((snaps) => {
+async function installJarvisFacts(page: Page, snapshots: Record<string, unknown>, icons: Record<string, unknown> = {}): Promise<void> {
+  await page.addInitScript(([snaps, faces]) => {
     type Core = { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
     let inner: { core: Core } | undefined;
     Object.defineProperty(window, "__TAURI__", {
@@ -1361,6 +1363,8 @@ async function installJarvisFacts(page: Page, snapshots: Record<string, unknown>
       set(v: { core: Core }) {
         const orig = v.core.invoke;
         v.core.invoke = (cmd, args) => {
+          // A project's icon by its folder, when the caller gave one.
+          if (cmd === "get_project_icon" && String(args?.root ?? "") in faces) return Promise.resolve(faces[String(args?.root)]);
           if (cmd !== "dashboard_snapshot") return orig(cmd, args);
           const id = String((args?.target as { id?: string } | undefined)?.id ?? "");
           return Promise.resolve(snaps[id] ?? null);
@@ -1368,8 +1372,17 @@ async function installJarvisFacts(page: Page, snapshots: Record<string, unknown>
         inner = v;
       },
     });
-  }, snapshots);
+  }, [snapshots, icons] as const);
 }
+
+const svgIcon = (body: string) => ({ mime: "image/svg+xml", base64: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">${body}</svg>`).toString("base64") });
+/** One icon of each shape a project ships: Conductor's own sparse mark (this repo's app icon), a full-bleed square
+ *  (Sir site), a squircle with transparent margins (rodge). Recorder has none, so it keeps its monogram. */
+const JARVIS_ICONS: Record<string, unknown> = {
+  [CC]: { mime: "image/png", base64: readFileSync(join(process.cwd(), "src-tauri/icons/128x128.png")).toString("base64") },
+  [SITE]: svgIcon(`<rect width="64" height="64" fill="#0a84ff"/><circle cx="32" cy="32" r="14" fill="#fff"/>`),
+  [RODGE]: svgIcon(`<rect x="8" y="8" width="48" height="48" rx="12" fill="#f9a8d4"/><circle cx="32" cy="32" r="9" fill="#fff"/>`),
+};
 
 /** Also the opener of jarvis-screen.view.spec.ts and jarvis-feed-faces.view.spec.ts, so the specs and the scene read
  *  one fixture. `more` adds five projects (nine in all); `facts: false` leaves every snapshot unanswered, so the rows'
@@ -1377,6 +1390,8 @@ async function installJarvisFacts(page: Page, snapshots: Record<string, unknown>
  *  open another chat) instead of its own window; `beforeOpen` runs after the mount and before Jarvis opens (a delayed read). */
 export async function openJarvis(page: Page, viewport: Viewport, o: {
   settings?: Record<string, unknown>; more?: boolean; facts?: boolean; invoke?: InvokeMap; inChats?: boolean; beforeOpen?: (page: Page) => Promise<void>;
+  /** The projects answer `get_project_icon` with JARVIS_ICONS (desktop, with facts) instead of having none. */
+  icons?: boolean;
 }): Promise<void> {
   const rows = o.more ? [...JARVIS_ROWS, ...JARVIS_MORE_ROWS] : JARVIS_ROWS;
   const invoke: InvokeMap = {
@@ -1388,7 +1403,7 @@ export async function openJarvis(page: Page, viewport: Viewport, o: {
     ...o.invoke,
   };
   // The phone mounts with no `__TAURI__` at all (and reads no snapshot), so the trap is the desktop's alone.
-  if (viewport !== "phone" && o.facts !== false) await installJarvisFacts(page, JARVIS_SNAPSHOTS);
+  if (viewport !== "phone" && o.facts !== false) await installJarvisFacts(page, JARVIS_SNAPSHOTS, o.icons ? JARVIS_ICONS : {});
   else if (viewport !== "phone") await page.addInitScript(() => {
     // Snapshots that never answer: the chips' figures have not landed.
     let inner: { core: { invoke: (cmd: string, args?: unknown) => Promise<unknown> } } | undefined;
@@ -1478,6 +1493,9 @@ const JARVIS: Scene = {
     "a-hover-todos": jvState("Pointer on Conductor's row: its todos chip fades in beside the git chip, nothing moves", {}, async (page) => {
       await page.locator("#session-pane .jpc-row").first().hover({ position: { x: 200, y: 10 } });
       await page.waitForTimeout(300);
+    }, ["desktop"]),
+    "a-icons": jvState("Each shape of project icon (a sparse mark, a full-bleed square, a squircle with margins, a monogram) as one tile size", { icons: true }, async (page) => {
+      await page.waitForTimeout(600);
     }, ["desktop"]),
     "a-loading": jvState("Figures not landed yet: each row's chips shimmer in a chip's size", { facts: false }, undefined, ["desktop"]),
     "a-nine": jvState("Nine projects: the list scrolls inside the card past eight rows", { more: true }, undefined, ["desktop"]),

@@ -2,6 +2,7 @@
 // asserts: src/shared/chat/dashboard/jarvis-feed.ts, src/shared/chat/dashboard/jarvis-model.ts, src/shared/chat/dashboard/dashboard-model.ts, src/views/sessions/chat-dashboard/dashboard-zones.ts, src/views/sessions/chat-dashboard/tiny-source.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts
 // asserts: src/views/sessions/statusbar-popover-shell.ts
 // asserts: src/views/sessions/chat-dashboard/chat-dashboard.css
+// asserts: src/shared/project-icon-fit.ts, src/shared/projects.ts
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { openJarvis } from "./visual-review-scenes";
 
@@ -47,7 +48,8 @@ test("desktop: a row per project with its git chip and counts, and no Clear or f
   await expect(pane.locator(".jpc-row")).toHaveCount(4);
   // Conductor: 11 to push; four working chats plus one asking run (red), four wait.
   const cc = row(page, "conductor");
-  await expect(cc.locator('.jpc-chip[data-pop="git"]')).toHaveText("↑11");
+  await expect(cc.locator('.jpc-chip[data-pop="git"] .jpc-up')).toHaveText("11");
+  await expect(cc.locator('.jpc-chip[data-pop="git"] .jpc-down')).toHaveCount(0);
   await expect(cc.locator('.jpc-seg-n[data-kind="run"]')).toHaveText("5");
   await expect(cc.locator('.jpc-seg-n[data-kind="run"]')).toHaveAttribute("data-asks", "");
   await expect(cc.locator('.jpc-seg-n[data-kind="queue"]')).toHaveText("4");
@@ -58,12 +60,57 @@ test("desktop: a row per project with its git chip and counts, and no Clear or f
   await expect(row(page, "sir-site").locator('.jpc-chip[data-pop="git"]')).toHaveClass(/is-quiet/);
   await expect(row(page, "sir-site").locator(".ph-cloud-slash")).toHaveCount(1);
   await expect(row(page, "sir-site").locator('.jpc-chip[data-pop="todos"]')).toHaveCount(0);
-  await expect(row(page, "rodge").locator('.jpc-chip[data-pop="git"]')).toHaveText("↑3↓1");
+  await expect(row(page, "rodge").locator('.jpc-chip[data-pop="git"] .jpc-up')).toHaveText("3");
+  await expect(row(page, "rodge").locator('.jpc-chip[data-pop="git"] .jpc-down')).toHaveText("1");
   // Recorder is level with its upstream: no git chip, only its todos.
   await expect(row(page, "recorder").locator('.jpc-chip[data-pop="git"]')).toHaveCount(0);
   await expect(row(page, "recorder").locator('.jpc-chip[data-pop="todos"]')).toHaveText("11");
   await expect(pane.locator(".jv-projects").getByRole("button", { name: /clear/i })).toHaveCount(0);
   await expect(pane.locator(".jv-projects").locator(".cdash-fold, [data-fold]")).toHaveCount(0);
+});
+
+// Joe, 2026-12-28, variant A: the git chip is arrow icons and counts in the chip's own grey, one size, no branch icon.
+test("desktop: the git chip is grey arrow icons the size of their counts, with no branch icon", async ({ page }) => {
+  await openJarvis(page, "desktop", {});
+  const git = row(page, "rodge").locator('.jpc-chip[data-pop="git"]');
+  await expect(git.locator(".ph-git-branch")).toHaveCount(0);
+  await expect(git.locator(".jpc-up i.ph-bold.ph-arrow-up")).toHaveCount(1);
+  await expect(git.locator(".jpc-down i.ph-bold.ph-arrow-down")).toHaveCount(1);
+  const look = await git.evaluate((chip) => {
+    const cs = (el: Element) => getComputedStyle(el);
+    const icons = [...chip.querySelectorAll("i")];
+    return {
+      chipSize: cs(chip).fontSize, chipColour: cs(chip).color,
+      iconSizes: icons.map((i) => cs(i).fontSize), colours: [...chip.querySelectorAll(".jpc-up, .jpc-down")].map((s) => cs(s).color),
+    };
+  });
+  expect(look.iconSizes).toEqual([look.chipSize, look.chipSize]);
+  expect(look.colours).toEqual([look.chipColour, look.chipColour]);
+  // The todos chip's icon is the same size as its count too.
+  const todos = row(page, "recorder").locator('.jpc-chip[data-pop="todos"]');
+  expect(await todos.evaluate((chip) => getComputedStyle(chip.querySelector("i")!).fontSize === getComputedStyle(chip).fontSize)).toBe(true);
+});
+
+test("desktop: every project face is one tile size, a sparse mark inset on it and a picture filling it", async ({ page }) => {
+  await openJarvis(page, "desktop", { icons: true });
+  const faces = page.locator("#session-pane .jpc-row .jv-ic");
+  await expect(faces).toHaveCount(4);
+  // Conductor's own icon is a sparse mark; Sir site's square and rodge's squircle are pictures; Recorder a monogram.
+  await expect(row(page, "conductor").locator(".proj-face")).toHaveClass(/is-mark/);
+  await expect(row(page, "sir-site").locator(".proj-face img")).toHaveCount(1);
+  await expect(row(page, "sir-site").locator(".proj-face")).not.toHaveClass(/is-mark/);
+  await expect(row(page, "rodge").locator(".proj-face")).not.toHaveClass(/is-mark/);
+  await expect(row(page, "recorder").locator(".proj-face")).toHaveClass(/is-monogram/);
+  const boxes = await faces.evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [r.width, r.height]; }));
+  expect(new Set(boxes.map((b) => b.join("x"))).size).toBe(1);
+  // rodge's squircle had 8px margins in a 64px file: trimmed, it fills the whole tile.
+  const fill = await row(page, "rodge").locator(".proj-face img").evaluate((img) => {
+    const tile = img.closest(".jv-ic")!.getBoundingClientRect(), r = img.getBoundingClientRect();
+    return { w: r.width / tile.width, src: (img as HTMLImageElement).src.slice(0, 22) };
+  });
+  expect(fill).toEqual({ w: 1, src: "data:image/png;base64," });
+  // The mark sits inset: the face pads it inside the tile.
+  expect(await row(page, "conductor").locator(".proj-face").evaluate((el) => getComputedStyle(el).paddingTop)).toBe("4px");
 });
 
 test("desktop: before a project's figures land its chips shimmer, never a blank row", async ({ page }) => {

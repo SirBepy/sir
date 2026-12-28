@@ -1,4 +1,5 @@
 // asserts: src/views/sessions/chat-dashboard/projects-card-menu.ts, src/views/sessions/chat-dashboard/projects-card-menu.css, src/views/sessions/chat-dashboard/jarvis-zones.ts, src/views/sessions/chat-dashboard/projects-card-pops.ts
+// Reviewed 2026-12-28 (git chip as grey arrow icons, faces one tile size): the count tooltips and the row menu are unchanged, run and passing.
 import { test, expect, type Page } from "@playwright/test";
 import { openJarvis } from "./visual-review-scenes";
 

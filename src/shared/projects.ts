@@ -13,6 +13,7 @@ import { escapeHtml } from "./escape-html";
 import { isNoProjectPath, NO_PROJECT_ICON_HTML } from "./no-project";
 import { dropPersistedProjectIcon, persistProjectIcon, readPersistedProjectIcon } from "./project-icon-store";
 import { isRemote } from "./transport";
+import { fitProjectFace } from "./project-icon-fit";
 
 export interface Avatar {
   kind?: "emoji" | "image" | "none" | "character";
@@ -140,7 +141,9 @@ export async function hydrateCharacterAvatars(root: HTMLElement | Document = doc
 }
 
 function paintProjectIcon(el: HTMLElement, url: string): void {
+  el.classList.remove("is-mark");
   el.innerHTML = `<img data-no-image-menu src="${url}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:7px">`;
+  if (el.dataset.projFit !== undefined) void fitProjectFace(el, url);
 }
 
 const iconDataUrl = (icon: { mime: string; base64: string }): string => `data:${icon.mime};base64,${icon.base64}`;

@@ -32,6 +32,11 @@
   cursor: pointer;
 }
 .jv-face .proj-face img, .jv-ic .proj-face img { border-radius: 0; }
+/* Every face one tile: a soft tint the card's surface does not swallow, so a transparent icon still shows the tile's
+   edge. A sparse mark (project-icon-fit.ts) sits inset on it; a painted picture fills it. */
+.jv-ic { background: color-mix(in srgb, var(--color-text) 7%, transparent); }
+.jv-ic .proj-face { box-sizing: border-box; }
+.jv-ic .proj-face.is-mark { padding: 4px; }
 .jv-face .proj-face.is-monogram, .jv-ic .proj-face.is-monogram { font-size: 0.8rem; font-weight: 700; line-height: 1; }
 
 /* "All projects" reads as a second title, in the heading's own voice. */
@@ -147,14 +152,16 @@
   background: color-mix(in srgb, var(--color-text) 6%, transparent);
   color: var(--color-text-muted);
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   cursor: pointer;
   transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease, opacity var(--motion-fast) ease, transform var(--motion-fast) var(--motion-ease);
 }
-.jpc-chip > i.ph { font-size: 12.5px; }
+/* One icon size in every chip, the size of its counts. */
+.jpc-chip i.ph, .jpc-chip i.ph-bold { font-size: 1em; }
 @media (hover: hover) {
   .jpc-chip:hover { background: color-mix(in srgb, var(--color-text) 12%, transparent); color: var(--color-text); }
 }
@@ -163,8 +170,9 @@
 .jpc-chip[aria-expanded="true"] { background: color-mix(in srgb, var(--color-text) 12%, transparent); color: var(--color-text); }
 /* No upstream: a quiet struck cloud. Level with upstream draws no git chip at all. */
 .jpc-chip.is-quiet { background: transparent; opacity: 0.55; }
-.jpc-up { color: var(--color-success); }
-.jpc-down { color: var(--color-warning); }
+/* Push and pull: an arrow icon and its count in the chip's own grey, which tints with the chip on hover. */
+.jpc-up, .jpc-down { display: inline-flex; align-items: center; gap: 2px; }
+.jpc-up + .jpc-down { margin-left: 4px; }
 .jpc-chip[data-pop="todos"] { opacity: 0; transform: translateX(-3px); pointer-events: none; }
 @media (hover: hover) {
   .jpc-row:hover .jpc-chip[data-pop="todos"] { opacity: 1; transform: none; pointer-events: auto; }
