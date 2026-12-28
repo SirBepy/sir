@@ -308,6 +308,22 @@ mod tests {
         }
     }
 
+    /// Jarvis does not answer a sub's question: the card is Joe's, and the sub is not a worker of
+    /// Jarvis (`subchat_of`, not `worker_of`), so the fleet tool refuses it and leaves it pending.
+    #[tokio::test]
+    async fn jarvis_cannot_answer_a_question_of_one_of_its_subs() {
+        let st = test_state();
+        for id in ["jv", "jv-sub"] {
+            st.registry.upsert_interactive(id, std::path::Path::new("."), "proj", "2026-12-28T00:00:00Z");
+        }
+        st.registry.set_jarvis("jv", true);
+        st.registry.set_subchat_of("jv-sub", Some("jv".into()));
+        st.add_prompt("q-sub", "question", json!({"session_id": "jv-sub", "questions": []}), false).await;
+        let err = respond_worker_prompt(&st, "jv", "q-sub", true, None, None).await.err().expect("refused");
+        assert!(err.contains("does not belong"), "{err}");
+        assert!(st.prompt_session_id("q-sub").await.is_some(), "the card stays open for Joe");
+    }
+
     #[test]
     fn five_hour_utilization_uses_each_accounts_latest_snapshot() {
         let map = five_hour_utilization_of(vec![

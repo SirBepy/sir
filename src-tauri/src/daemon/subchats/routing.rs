@@ -140,6 +140,23 @@ mod tests {
         assert_eq!(payload["display_session_id"], "main");
     }
 
+    /// A sub of Jarvis asks Joe straight: the card shows in the Jarvis window and its answer
+    /// goes to the sub, never through Jarvis.
+    #[test]
+    fn a_sub_of_jarvis_shows_its_card_in_the_jarvis_window_and_answers_to_the_sub() {
+        let st = state();
+        chat(&st, "jarvis");
+        st.registry.set_jarvis("jarvis", true);
+        chat(&st, "sub");
+        st.registry.set_subchat_of("sub", Some("jarvis".into()));
+        st.registry.set_name("sub", "zng-app-fix-header".into());
+        let mut payload = json!({"id": "q1", "session_id": "sub"});
+        stamp_prompt_routing(&st, &mut payload, Some("sub"));
+        assert_eq!(payload["session_id"], "sub", "the answer target is the sub");
+        assert_eq!(payload["display_session_id"], "jarvis");
+        assert_eq!(payload["sub_name"], "zng-app-fix-header", "a sub, not a worker: it carries its sub fields");
+    }
+
     #[test]
     fn a_jarvis_workers_prompt_names_its_jarvis_as_the_display_chat_without_sub_fields() {
         let st = state();

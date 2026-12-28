@@ -247,6 +247,20 @@ mod tests {
         assert!(queues.get(&sub).is_none(), "nothing is queued for the sub itself");
     }
 
+    /// Jarvis is the one main chat: a sub it started wakes it through the same queue as any
+    /// main chat's sub, with no Jarvis-only producer behind it.
+    #[tokio::test]
+    async fn a_sub_of_jarvis_wakes_jarvis_like_any_main_chat() {
+        let _data = super::super::TempDataDir::new();
+        let st = state();
+        let (main, sub) = sub_of(&st, "wake-jv", "zng-app-fix-header", true);
+        st.registry.set_jarvis(&main, true);
+        on_finished(&st, &sub);
+        let queues = st.repo_channel_wakes.lock().unwrap();
+        let line = queues.get(&main).and_then(|q| q.front()).expect("Jarvis is woken");
+        assert!(line.code_built && line.text.contains("\"zng-app-fix-header\""), "{}", line.text);
+    }
+
     #[tokio::test]
     async fn a_sub_without_report_back_never_wakes_its_parent() {
         let _data = super::super::TempDataDir::new();
