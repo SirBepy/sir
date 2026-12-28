@@ -62,7 +62,8 @@ import { fillShortAgo } from "./features-html";
 import { DoneHistory } from "./done-history";
 import { SubKinds } from "./sub-kinds";
 import { showsSubs } from "../main-chat";
-import { collectSubItems } from "./subs-source";
+import { collectSubItems, projectChatItems } from "./subs-source";
+import { loadHiddenSessions } from "../sessions-helpers";
 import { fetchSubCards } from "../../../shared/chat/subchat-cards";
 import type { SubCardItem } from "../../../shared/chat/dashboard/subs-model";
 import { CHAT_VIEW_CHANGED, dashboardLayout, readOpenSubAs, readSections, type DashLayout } from "./chat-view-pref";
@@ -593,6 +594,7 @@ export class ChatDashboard {
       answers: this.answers.sideData(),
       // Not loaded yet is not "no subs": the Feed would call every handed-off sub gone.
       subs: state.sessions.some((s) => s.session_id === this.renderer.sessionId) ? subItems : undefined,
+      projectChats: mainChat ? projectChatItems(this.renderer.sessionId ?? "", state.sessions, loadHiddenSessions()) : undefined,
       now,
       previews: this.previews.list,
       // Reading the gallery's collection walks every message, so a chat that switched the tab off skips it.

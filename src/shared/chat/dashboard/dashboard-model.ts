@@ -299,6 +299,8 @@ function featureSources(input: DashboardInput): { sources: FeatureSource[]; hist
     if (s.kind === "stopped" && finishedAt !== null && !idleAfterFinish) item = { ...s, kind: "finished", progress: "finished", finishedAt };
     return source(item, cards.get(s.id)?.subCard?.verdict ?? (rec?.verdict || null), input.subKinds?.get(s.id) ?? normalizeKind(s.subKind) ?? null, input.subFeatures?.get(s.id) ?? null);
   });
+  // The project's other open chats run beside the subs: lines of their own, never a finish or a history record.
+  for (const c of input.projectChats ?? []) if (!live.has(c.id)) sources.push(source(c, null, normalizeKind(c.subKind) ?? null, null));
   const history = [...records.values()].filter((r) => !live.has(r.sub_id))
     .map((r) => ({ ...source(goneItem(r), r.verdict || null, (r.kind as ChatKind | null | undefined) ?? null, r.feature ?? null), gone: true }));
   return { sources, history, ticketUrl };

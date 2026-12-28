@@ -5,7 +5,35 @@
 
 import type { Instance } from "../../../types/ipc.generated";
 import type { SubCardItem } from "../../../shared/chat/dashboard/subs-model";
+import { chatsByProject } from "../chats-by-project-model";
 import { mainChatInfo } from "../main-chat";
+
+/** The open chats of a main chat's project that are not its subs, exactly as Jarvis's Projects card lists them under
+ *  it (`chatsByProject`: only the ones asking, working or waiting), as Plan card items. Without them the project screen
+ *  showed none of the chats Jarvis counted as running there (2026-12-28, "i dont see the chats opened up in the
+ *  project... but on jarvis i see them"). `hidden` is the put-away set the card reads (`loadHiddenSessions`). */
+export function projectChatItems(mainId: string, sessions: readonly Instance[], hidden: ReadonlySet<string>): SubCardItem[] {
+  const project = chatsByProject(sessions, hidden).find((p) => p.key === mainId);
+  if (!project) return [];
+  const byId = new Map(sessions.map((s) => [s.session_id, s]));
+  return project.chats.filter((c) => !c.isSub && c.id !== mainId).map((c) => {
+    const inst = byId.get(c.id);
+    return {
+      id: c.id,
+      name: c.name,
+      kind: c.state === "idle" ? "queued" : c.state,
+      closing: false,
+      model: inst?.model ?? "",
+      effort: inst?.effort ?? "",
+      progress: c.note,
+      startedAt: inst?.started_at ?? null,
+      finishedAt: null,
+      steps: inst?.progress?.plan?.map((st) => ({ text: st.text, status: st.status })) ?? null,
+      ...(inst?.plan_line ? { planLine: { key: inst.plan_line.key, title: inst.plan_line.title } } : {}),
+      ...(inst?.sub_kind ? { subKind: inst.sub_kind } : {}),
+    };
+  });
+}
 
 /** `finishedAt` is the main chat's finish-card times (fetchSubCards); a sub with
  *  none falls back to the row's last busy/idle flip, and one with neither is

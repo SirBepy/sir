@@ -36,6 +36,10 @@ export interface DashboardInput {
   /** This chat's subs, read from the instance list (subs-source.ts); absent
    *  while that list does not hold this chat yet. */
   subs?: SubCardItem[];
+  /** A main chat's project's other open chats that are not its subs (a chat Jarvis started there, a second chat Joe
+   *  opened), as Jarvis's Projects card lists them under it (subs-source.ts `projectChatItems`). The Plan card lists
+   *  them with the subs, so the project screen shows what Jarvis counts; the Feed's sub rules never read them. */
+  projectChats?: SubCardItem[];
   /** Joe's per-kind Feed placement (`Settings.feed_kinds`, feed-contract.ts `placement`); any key or value may be wrong. */
   feedKinds?: FeedKindSettings;
   /** The chat's own project's per-kind choices (`ProjectConfig.feed_kinds`): they beat `feedKinds` for this chat's Feed. */
