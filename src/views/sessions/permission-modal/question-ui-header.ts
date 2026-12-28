@@ -34,14 +34,14 @@ export function cardTypeAt(tab: number, questions: Question[], degradedBuiltin =
   return degradedBuiltin ? { ...type, icon: "ph ph-plugs" } : type;
 }
 
-/** The header's left side. With an asker head (`askerHeadHtml`: big project icon, the card's title or the chat's name) it
- *  leads and the question's type follows in quiet words; without one the type leads. The job, when given, is one muted
- *  line after them on desktop, and the phone drops it. */
+/** The header's left side. An asker head (`askerHeadHtml`: big project icon, the card's title or the chat's name) stands
+ *  alone, with no question type beside it (Joe, 2026-12-29: "I don't think we need that little icon saying question and then
+ *  the word"); without one the type leads. The job, when given, is one muted line after them on desktop, and the phone drops it. */
 export function headWhoHtml(type: CardType, head: string, task: string | undefined): string {
   const job = task?.trim();
   const jobHtml = job ? `<span class="prompt-who__task" title="${escapeHtml(job)}">${escapeHtml(job)}</span>` : "";
   if (head) {
-    return `<span class="prompt-who prompt-who--head" style="--t:${type.color}">${head}<span class="prompt-who__kind"><i class="prompt-who__icon ${type.icon}" aria-hidden="true"></i><span class="prompt-who__type">${type.label}</span></span>${jobHtml}</span>`;
+    return `<span class="prompt-who prompt-who--head">${head}${jobHtml}</span>`;
   }
   return `<span class="prompt-who" style="--t:${type.color}"><i class="prompt-who__icon ${type.icon}" aria-hidden="true"></i><span class="prompt-who__text"><span class="prompt-who__type">${type.label}</span>${jobHtml}</span></span>`;
 }

@@ -142,10 +142,12 @@ describe("a question card's head: the project icon big, the chat type on its cor
     expect(askerHeadHtml({}, " ")).toBe("");
   });
 
-  it("with a head the question's type follows it in quiet words, without one the type leads", () => {
+  // Joe, 2026-12-29: "I don't think we need that little icon saying question and then the word".
+  it("a head stands without the question's type, and without a head the type leads", () => {
     const withHead = box(headWhoHtml(PLAIN_QUESTION, askerHeadHtml({ id: "sub-a", name: "x" }, "Mic"), "job"));
-    expect(withHead.querySelector(".prompt-who--head > .prompt-from--head + .prompt-who__kind .prompt-who__type")?.textContent).toBe("Question");
-    expect(withHead.querySelector(".prompt-who__kind + .prompt-who__task")?.textContent).toBe("job");
+    expect(withHead.querySelector(".prompt-who__type")).toBeNull();
+    expect(withHead.querySelector(".prompt-who__icon")).toBeNull();
+    expect(withHead.querySelector(".prompt-who--head > .prompt-from--head + .prompt-who__task")?.textContent).toBe("job");
     const bare = box(headWhoHtml(PLAIN_QUESTION, "", "job"));
     expect(bare.querySelector(".prompt-who--head")).toBeNull();
     expect(bare.querySelector(".prompt-who__task")?.textContent).toBe("job");

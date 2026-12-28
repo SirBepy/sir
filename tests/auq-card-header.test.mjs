@@ -81,11 +81,14 @@ describe("the header", () => {
     expect($(".prompt-from-task")).toBeNull();
   });
 
-  it("a card's title stands in for the sub's name and its job, with the type after it", () => {
+  it("a card's title stands in for the sub's name and its job, with no question type beside it", () => {
     card({ from: { id: "sub-1", name: "toasts-in-corner", task: "Toasts sit bottom right" }, title: "Toast placement" });
     expect($(".prompt-card__header .prompt-from__name").textContent).toBe("Toast placement");
     expect($(".prompt-card__header .prompt-who__task")).toBeNull();
-    expect($(".prompt-who--head .prompt-who__kind .prompt-who__type").textContent).toBe("User experience");
+    expect($(".prompt-card__header .prompt-who__type")).toBeNull();
+    // Paging on still works with no type to swap.
+    pick(0, "Yes 1");
+    expect($(".prompt-num").textContent).toBe("2/3");
   });
 });
 

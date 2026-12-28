@@ -46,7 +46,7 @@
   color: var(--color-text-muted);
 }
 /* The asker head (question-ui-templates.ts `askerHeadHtml`): the project icon big, the asking chat's type on its corner,
- * the card's title beside it, and the question's type after that in quiet words. */
+ * and the card's title beside it. */
 .prompt-who--head {
   gap: 10px;
   padding-left: 2px;
@@ -93,18 +93,6 @@
   border-radius: 7px;
   background: color-mix(in srgb, var(--color-text) 8%, transparent);
   font-size: 0.95rem;
-}
-.prompt-who__kind {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-  font-size: 0.74rem;
-  font-weight: 500;
-  color: var(--color-text-muted);
-}
-.prompt-who__kind .prompt-who__icon {
-  font-size: 0.82rem;
 }
 .prompt-who__icon.is-swapping,
 .prompt-who__type.is-swapping {
@@ -225,9 +213,8 @@
     align-self: flex-start;
     max-width: 100%;
   }
-  /* The phone pages by swiping and by the number, so the arrows and the job go. Beside a head the type keeps only its
-   * icon, so the title gets the width. */
-  #prompt-card-host:not(.prompt-card-host--viewport) .prompt-card__header:has(.prompt-pager) :is(.prompt-who__task, .prompt-who--head .prompt-who__type, .prompt-pager [data-nav], .prompt-head__sep, .prompt-head__spacer) {
+  /* The phone pages by swiping and by the number, so the arrows and the job go. */
+  #prompt-card-host:not(.prompt-card-host--viewport) .prompt-card__header:has(.prompt-pager) :is(.prompt-who__task, .prompt-pager [data-nav], .prompt-head__sep, .prompt-head__spacer) {
     display: none;
   }
   #prompt-card-host:not(.prompt-card-host--viewport) .prompt-card__header:has(.prompt-pager) .prompt-num {
