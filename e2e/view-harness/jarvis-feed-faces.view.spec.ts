@@ -33,7 +33,8 @@ test.describe("desktop", () => {
     const feed = page.locator('#session-pane [data-zone="feed"]');
     await feed.locator('[data-fd-item="ask:rg1/q2"]').waitFor();
     const names = await projectNames(page);
-    const asks = feed.locator('.fd-item[data-fd-item^="ask:"]');
+    // The queue's draft ask is a draft card keyed by its draft, led by its project's face like the others.
+    const asks = feed.locator('.fd-item[data-fd-item^="ask:"], .fd-item[data-fd-item="draft:q3"]');
     await expect(asks).toHaveCount(4);
     for (const item of await asks.all()) {
       const face = item.locator(":scope > button.fd-face");

@@ -26,7 +26,8 @@ const HOLD_MS = 2500;
 
 /** What the editors need of the Feed that owns them. */
 export interface DraftsHost {
-  sessionId(): string | null;
+  /** The chat whose drafts store holds the card's draft: the Feed's own chat, or on the Jarvis Feed the chat of the project that wrote it. */
+  sessionId(itemKey: string): string | null;
   /** The draft behind the card with this key, from the store as last read; null while it is not there. */
   card(itemKey: string): DraftCard | null;
   /** A write landed: the dashboard reads the store again. */
@@ -66,7 +67,7 @@ class DraftEditor {
 
   constructor(readonly el: HTMLElement, card: DraftCard, private readonly host: DraftsHost, readonly itemKey: string) {
     this.card = card;
-    this.sid = host.sessionId();
+    this.sid = host.sessionId(itemKey);
     this.draw();
     el.addEventListener("click", this.onClick);
     el.addEventListener("input", this.onInput);
@@ -531,7 +532,7 @@ export class FeedDrafts {
   /** Puts the draft into the state the sent look and History read ("copied") or back ("needs-you"), once a pending edit is stored. */
   async setState(itemKey: string, next: "copied" | "needs-you" | "archived"): Promise<boolean> {
     const card = this.host.card(itemKey);
-    const sid = this.host.sessionId();
+    const sid = this.host.sessionId(itemKey);
     if (!card || !sid) return false;
     // A save landing after the state would put a sent draft back to "needs you".
     if (!(await (this.editorOf(itemKey)?.flush() ?? Promise.resolve(true)))) {

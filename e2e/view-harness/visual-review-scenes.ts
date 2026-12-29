@@ -1287,7 +1287,7 @@ export const JARVIS_ROWS = [
   jvChat("rec", "Recorder", 916, REC, "p-rec", { ...jvWorking }),
 ];
 const jvAsk = (id: string, chat_id: string, project_id: string, kind: string, title: string, text: string, rank: number, age_ms: number) =>
-  ({ id: `${chat_id}/${id}`, chat_id, project_id, kind, title, text, age_ms, rank, topic: id, at_ms: NOW - age_ms, writer: chat_id, source: { source: "card", id }, rank_reason: "ask", focus: null });
+  ({ id: `${chat_id}/${id}`, chat_id, project_id, kind, title, text, age_ms, rank, topic: id, at_ms: NOW - age_ms, writer: chat_id, source: { source: kind === "draft" ? "draft" : "card", id }, rank_reason: "ask", focus: null });
 const JARVIS_QUEUE = {
   items: [
     jvAsk("q1", "cc3", "p-cc", "question", "Which look for the Projects card?", "P1 seven slots, P2 status circles or P3 work bars", 1, 4 * MIN),

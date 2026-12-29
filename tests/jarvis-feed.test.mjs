@@ -40,8 +40,27 @@ describe("an ask as a Feed card", () => {
     expect(shape("yes_no")).toEqual(["other", "warning", "yes_no"]);
     expect(shape("stuck")).toEqual(["blocker", "danger", "stuck"]);
     expect(shape("only_you")).toEqual(["do_this", "warning", "only_you"]);
-    // Never the "draft" row kind: that renderer needs a draft id of this chat's own store.
-    expect(shape("draft")).toEqual(["other", "primary", "draft"]);
+    // A draft with an id is a real draft row (opened and copied in the Feed, from its own project's store).
+    expect(shape("draft")).toEqual(["draft", "primary", "draft"]);
+  });
+
+  it("makes a draft ask a draft row that names its draft and its first unsent recipient, and keeps the chat it lives in", () => {
+    const c = askCandidate(ask("zng", { kind: "draft", sourceId: "d-77", text: "Lenar" }));
+    expect(c.kind).toBe("draft");
+    expect(c.draftId).toBe("d-77");
+    expect(c.draftRecipient).toBe("Lenar");
+    // The card's draft store is the writing chat's: its id rides on the ask.
+    expect(c.ask.chatId).toBe("zng-chat");
+    expect(c.asks).toBe(true);
+    // One card per draft, whatever the queue's item id.
+    const t = buildTopics([c], { dismissed: new Set(), restored: new Set() });
+    expect(t.feed.map((x) => x.topicKey ?? x.key)).toEqual(expect.arrayContaining([expect.stringContaining("d-77")]));
+  });
+
+  it("leaves a draft ask with no draft id a plain card: there is no store row to open", () => {
+    const c = askCandidate(ask("zng", { kind: "draft", sourceId: "" }));
+    expect(c.kind).toBe("other");
+    expect(c.draftId).toBeUndefined();
   });
 
   it("is its own topic, keyed by the queue item, and names the project and the chat it waits in", () => {

@@ -245,6 +245,12 @@ export class ChatDashboard {
   private draftReq = 0;
   private unlistenDrafts: (() => void) | null = null;
   private draftsTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The Jarvis Feed's draft cards of other projects: the drafts store is per project, so each writing chat's store is read for them. */
+  private foreignDrafts: MessageDraft[] = [];
+  private foreignChats: string[] = [];
+  private foreignSig = "";
+  private foreignReq = 0;
+  private foreignRetryAt = 0;
   /** rodge's waiting Gmail drafts as pointer rows, for the Feed's rodge cards (rodge-drafts-model.ts). */
   private rodgeList: RodgeDraftPointer[] = [];
   /** The window got its focus back: rodge's list is read again, since a draft may have been sent or written in Gmail meanwhile. */
@@ -334,8 +340,8 @@ export class ChatDashboard {
       mountPreviews: () => this.previews.mount(this.el),
       reply: (row, sent, answer) => this.replyToRow(row, sent, answer),
       legacy: (sid) => ({ keys: feedPending(sid), done: () => markFeedUploaded(sid) }),
-      drafts: () => this.draftStore?.drafts ?? [],
-      refreshDrafts: () => void this.loadDrafts(draftIdsOf(this.history.rows().messages)),
+      drafts: () => this.cardDrafts(),
+      refreshDrafts: () => this.refreshDrafts(),
       askDraft: {
         hint: (card) => askRoute(card.draft.origin_session_id, renderer.sessionId ?? "", state.sessions).hint,
         send: (card, note, body) => {
@@ -687,6 +693,7 @@ export class ChatDashboard {
       this.jarvis ??= new JarvisSource(() => this.schedule());
       this.jarvis.ensure();
       jarvis = { ...this.jarvis.side(state.sessions, this.phone !== null), parked: parkedDraftsOf(state.parkedDrafts) };
+      this.ensureForeignDrafts(jarvis.asks);
       // The transcripts are on this PC: a phone window (or a paired machine's) reads none and keeps the queue's asks only.
       if (!isRemote() && this.phone === null) {
         this.projectFeeds ??= new ProjectFeeds(this.renderer.constructor as new (el: HTMLElement) => ChatRenderer, () => this.schedule());
@@ -698,6 +705,7 @@ export class ChatDashboard {
       this.jarvis = null;
       this.projectFeeds?.dispose();
       this.projectFeeds = null;
+      this.ensureForeignDrafts(undefined);
     }
     const subsWaiting = mainChat ? this.subKinds.waiting(subItems.map((i) => i.id)) : undefined;
     this.subsWorking = subItems.filter((i) => i.kind === "working").length;
@@ -851,6 +859,50 @@ export class ChatDashboard {
     }
   }
 
+  /** The drafts the Feed's cards look up: this chat's store, then the other projects' drafts the Jarvis Feed shows (its own copy of an id wins). */
+  private cardDrafts(): readonly MessageDraft[] {
+    const own = this.draftStore?.drafts ?? [];
+    if (this.foreignDrafts.length === 0) return own;
+    const have = new Set(own.map((d) => d.id));
+    return [...own, ...this.foreignDrafts.filter((d) => !have.has(d.id))];
+  }
+
+  /** A card edit landed: this chat's store and, on the Jarvis Feed, the writing chats' stores are read again. */
+  private refreshDrafts(): void {
+    void this.loadDrafts(draftIdsOf(this.history.rows().messages));
+    void this.loadForeignDrafts();
+  }
+
+  /** The Jarvis chat's queue names drafts of other projects: their stores are read when that set changes. */
+  private ensureForeignDrafts(asks: readonly { kind: string; chatId: string; sourceId: string }[] | null | undefined): void {
+    const own = this.renderer.sessionId;
+    const drafts = (asks ?? []).filter((a) => a.kind === "draft" && a.sourceId && a.chatId && a.chatId !== own);
+    const sig = drafts.map((a) => `${a.chatId}:${a.sourceId}`).sort().join(",");
+    if (sig === this.foreignSig || (sig !== "" && Date.now() < this.foreignRetryAt)) return;
+    this.foreignSig = sig;
+    this.foreignChats = [...new Set(drafts.map((a) => a.chatId))];
+    if (this.foreignChats.length === 0) this.foreignDrafts = [];
+    else void this.loadForeignDrafts();
+  }
+
+  private async loadForeignDrafts(): Promise<void> {
+    const chats = this.foreignChats;
+    if (chats.length === 0) return;
+    const req = ++this.foreignReq;
+    const reads = await Promise.all(chats.map((sessionId) =>
+      invoke<{ drafts: MessageDraft[] }>("list_message_drafts", { sessionId }, { background: true }).then((v) => (Array.isArray(v?.drafts) ? v.drafts : []), () => null)));
+    if (this.disposed || req !== this.foreignReq) return;
+    // A chat whose store could not be read keeps its earlier drafts; the next derive after the pause reads again.
+    if (reads.some((r) => r === null)) {
+      this.foreignSig = "";
+      this.foreignRetryAt = Date.now() + ChatDashboard.draftRetryMs;
+    }
+    const fresh = reads.flatMap((r) => r ?? []);
+    const older = reads.some((r) => r === null) ? this.foreignDrafts.filter((d) => !fresh.some((f) => f.id === d.id)) : [];
+    this.foreignDrafts = [...fresh, ...older];
+    this.schedule();
+  }
+
   /** Reads rodge's waiting drafts (rodge-list.ts shares the call between chat windows). The Feed draws again only when the rows changed. */
   private async loadRodge(force: boolean): Promise<void> {
     let list = await readRodgeDrafts(force);
@@ -874,7 +926,7 @@ export class ChatDashboard {
         if (this.draftsTimer !== null) return;
         this.draftsTimer = setTimeout(() => {
           this.draftsTimer = null;
-          void this.loadDrafts(draftIdsOf(this.history.rows().messages));
+          this.refreshDrafts();
         }, 150);
       });
       if (this.disposed) un();

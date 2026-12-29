@@ -129,7 +129,8 @@ export class FeedCard {
   });
   /** The opened draft cards' editors (feed-draft-card.ts). */
   private readonly drafts = new FeedDrafts({
-    sessionId: () => this.deps.sessionId(),
+    // A draft another project wrote (the Jarvis Feed) lives in that project's store: its ask names the chat.
+    sessionId: (key) => this.rows.get(key)?.ask?.chatId ?? this.deps.sessionId(),
     card: (key) => { const r = this.rows.get(key); return r ? draftCardOf(r, draftsById(this.deps.drafts())) : null; },
     changed: () => this.deps.refreshDrafts(),
     ask: {

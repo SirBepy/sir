@@ -20,11 +20,13 @@ test("desktop: another project's asks are Feed cards above the news, with no Nee
   await expect(feed.locator('[data-fd-item="ask:cc3/q1"]')).toContainText("Which look for the Projects card?");
   const items = await feed.locator("[data-fd-item]").evaluateAll((els) => els.map((e) => e.getAttribute("data-fd-item")));
   // The four other-project asks, then Jarvis's own newer report; Jarvis's own queue item is never a second card.
-  expect(items.filter((k) => k?.startsWith("ask:")).sort()).toEqual(["ask:cc/q3", "ask:cc3/q1", "ask:rg1/q2", "ask:st1/q4"]);
+  // A draft ask is a draft card keyed by its draft (Joe opens and copies it here), not by its queue item.
+  const isAsk = (k: string | null): boolean => !!k && (k.startsWith("ask:") || k === "draft:q3");
+  expect(items.filter(isAsk).sort()).toEqual(["ask:cc3/q1", "ask:rg1/q2", "ask:st1/q4", "draft:q3"]);
   expect(items).not.toContain("ask:jarvis/q5");
   const news = items.indexOf("own:report");
   expect(news).toBeGreaterThan(-1);
-  expect(items.slice(0, news).every((k) => k?.startsWith("ask:"))).toBe(true);
+  expect(items.slice(0, news).every(isAsk)).toBe(true);
   await expect(pane.locator(".jv-needs, .jv-tiles-card, .jv-ask, .jv-tile")).toHaveCount(0);
   await expect(pane.locator('[data-zone="plan"], [data-zone="jarvisNeeds"], [data-zone="jarvisTiles"]')).toHaveCount(0);
   await expect(pane.locator(".jv-projects")).toHaveCount(1);

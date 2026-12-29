@@ -18,7 +18,7 @@ const TICK_MS = 250;
 
 /** What the Send button needs of the Feed that owns it. */
 export interface SendHost {
-  sessionId(): string | null;
+  sessionId(itemKey: string): string | null;
   card(itemKey: string): DraftCard | null;
   /** The store changed (the draft was marked sent): the dashboard reads it again. */
   changed(): void;
@@ -66,7 +66,7 @@ export class DraftSends {
       return;
     }
     const card = this.host.card(itemKey);
-    const sid = this.host.sessionId();
+    const sid = this.host.sessionId(itemKey);
     if (!card?.canSend || !sid) return;
     const hold: Hold = {
       sid, draftId: card.draft.id, recipient: card.variant.recipient, version: version ?? card.version, ticket: card.ticket,

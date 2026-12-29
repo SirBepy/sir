@@ -9,8 +9,8 @@ import type { TopicCandidate } from "./topic-keys";
 import type { TopicKind } from "./topic-kind";
 import type { JarvisAsk, JarvisAskKind, JarvisParkedDraft, JarvisSide } from "./jarvis-model";
 
-/** How each kind of ask draws as a Feed card. A draft and a reminder of another chat carry none of their own buttons here
- *  (the drafts store and the reminder's source are that chat's), so they are plain cards of their kind, not draft rows. */
+/** How each kind of ask draws as a Feed card. A reminder of another chat carries none of its own buttons here (the reminder's
+ *  source is that chat's), so it is a plain card. A draft with an id becomes a draft row in `askCandidate`. */
 const SHAPE: Readonly<Record<JarvisAskKind, { kind: FeedKind; tone: FeedTone; topicKind: TopicKind; title: string }>> = {
   question: { kind: "other", tone: "primary", topicKind: "question", title: "A question for you" },
   permission: { kind: "other", tone: "primary", topicKind: "question", title: "A permission for you" },
@@ -32,13 +32,17 @@ export function askCandidate(a: JarvisAsk): TopicCandidate {
   // A kind the daemon added after this build reads as a question: something waits on Joe, whatever it is.
   const s = SHAPE[a.kind] ?? SHAPE.question;
   const ask: FeedAskRef = { chatId: a.chatId, kind: a.kind, cwd: a.cwd, projectName: a.projectName, machineId: a.machineId, openId: a.openId };
+  // A draft names its id (`SourceRef.id`): its card is a real draft row, read and edited in the store of `ask.chatId`
+  // (chat-dashboard.ts reads that store for the Jarvis chat), so Joe opens and copies it here. Without an id it stays a plain card.
+  const draft = a.kind === "draft" && a.sourceId ? { kind: "draft" as const, draftId: a.sourceId, draftRecipient: a.text } : null;
   return {
-    key: `ask:${a.id}`, kind: s.kind, tone: s.tone, topicKind: s.topicKind,
+    key: `ask:${a.id}`, kind: draft ? draft.kind : s.kind, tone: s.tone, topicKind: s.topicKind,
     verdict: a.title.trim() || s.title, text: a.text, at: a.at, order: a.rank,
     writer: { id: null, name: a.projectName, own: false },
     turn: null, live: false, cleared: null, contextKey: null,
     // Every queue item waits on Joe: it breaks a mute, brings a closed topic back and never ages out of the Feed.
     asks: true, ask,
+    ...(draft ? { draftId: draft.draftId, draftRecipient: draft.draftRecipient } : {}),
   };
 }
 

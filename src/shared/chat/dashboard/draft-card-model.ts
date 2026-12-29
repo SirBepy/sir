@@ -65,6 +65,8 @@ function variantOf(draft: MessageDraft, row: DraftRowRef): DraftVariant | undefi
   const named = recipientOfKey(row.headKey ?? row.key);
   return draft.variants.find((v) => v.recipient === named)
     ?? draft.variants.find((v) => handleOf(v) === row.draftRecipient)
+    // The queue's draft card names the first unsent wording by its recipient (jarvis-feed.ts), not by a `|recipient` key.
+    ?? draft.variants.find((v) => !v.sent && v.recipient === row.draftRecipient)
     ?? draft.variants[0];
 }
 
