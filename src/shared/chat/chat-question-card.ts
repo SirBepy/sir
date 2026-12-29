@@ -189,6 +189,23 @@ export function refusedQuestionCard(m: RenderedMessage): RenderedMessage {
   return { ...m, text: "", failed: true };
 }
 
+/** The card a reworded ask takes down (`replaces` on an ask_user_question call), or null. The daemon drops
+ *  the old prompt but writes no answer or Skip for its transcript row, so the row stays open unless the
+ *  ask that names it settles it here. */
+export function replacedCardIdOf(input: unknown): string | null {
+  const id = (input as { replaces?: unknown } | null)?.replaces;
+  return typeof id === "string" && id !== "" ? id : null;
+}
+
+/** Reads a card as skipped once a later, accepted ask named it in `replaces`. Stays where it is: the
+ *  new card is already the last row. */
+function skipReplacedCard(r: ChatRenderer, id: string): void {
+  const i = findQuestionIndexById(r.messages, id, true);
+  if (i < 0) return;
+  r.messages[i] = { ...r.messages[i]!, text: AUQ_SKIPPED_TEXT };
+  r.dirtyIndices.add(i);
+}
+
 /** tool_result pre-pass: true once the result was absorbed by a question card. */
 export function tryHandleQuestionResult(
   r: ChatRenderer,
@@ -213,6 +230,9 @@ export function tryHandleQuestionResult(
     if (!r.hydrating) r.onToolTally?.(r.tallyState.build());
     return true;
   }
+  // The ask was taken (not refused above): the card it names is gone from the daemon.
+  const replaced = replacedCardIdOf(r.messages[qIdx]!.input);
+  if (replaced) skipReplacedCard(r, replaced);
   const ansText = !ev.is_error && ev.output?.type === "text" ? ev.output.text : "";
   if (isQuestionResolutionText(ansText)) {
     r.messages[qIdx] = { ...r.messages[qIdx]!, text: ansText };

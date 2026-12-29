@@ -15,7 +15,7 @@ import { draftResultFieldsOf, sendResultTurnOf } from "./chat-draft-card";
 import { applyPassedResult, isSubchatSend } from "./chat-subchat-passed";
 import { hasAskedQuestions } from "./question-texts";
 import { isRemote } from "../transport";
-import { isRefusedAsk, refusedQuestionCard, findNearestOpenQuestionId, findLastQuestionId, findStrandedSentinelAnswer, findStrandedSentinelExtra, matchSkipMarks } from "./chat-question-card";
+import { isRefusedAsk, refusedQuestionCard, findNearestOpenQuestionId, findLastQuestionId, findStrandedSentinelAnswer, findStrandedSentinelExtra, matchSkipMarks, replacedCardIdOf } from "./chat-question-card";
 import type { TurnUsageTotals } from "./turn-chips";
 
 // Re-exported: tests/chat-mcp-ask-question.test.mjs imports matchSkipMarks
@@ -334,13 +334,21 @@ export class ChatPaginator {
     // MCP asks refused before the daemon took them (see isRefusedAsk), or with nothing to ask: no card is drawn, and
     // none may soak up an answer, a skip mark or a note meant for the real one.
     const refusedQuestionIds = new Set<string>();
+    const replacedQuestionIds = new Set<string>();
     for (const ev of events) {
       if (ev.type === "tool_use" && isAskQuestionTool(ev.tool_name) && !ev.parent_tool_use_id) {
         questionToolIds.add(ev.id);
         questionCards.push({ id: ev.id, ts: Number(ev.timestamp) });
         const result = events.find((e) => e.type === "tool_result" && e.tool_use_id === ev.id);
         if (!hasAskedQuestions(ev.input) || (result?.type === "tool_result" && isRefusedAsk({ tool: ev.tool_name }, result))) refusedQuestionIds.add(ev.id);
+        // A taken, reworded ask settles the card it names (see replacedCardIdOf): one in this batch, or on an older page.
+        const replaced = replacedCardIdOf(ev.input);
+        if (replaced && result && !refusedQuestionIds.has(ev.id)) replacedQuestionIds.add(replaced);
       }
+    }
+    for (const m of this.cb.getMessages()) {
+      const replaced = m.kind === "question" && !m.failed ? replacedCardIdOf(m.input) : null;
+      if (replaced) replacedQuestionIds.add(replaced);
     }
     const liveQuestionCards = (upTo: number) => questionCards.slice(0, upTo).filter((c) => !refusedQuestionIds.has(c.id));
     for (const ev of events) {
@@ -577,7 +585,7 @@ export class ChatPaginator {
         msg.text = questionAnswerById.get(ev.id);
       } else if (ev.type === "tool_use" && msg.kind === "question" && strandedAnswerById.has(ev.id)) {
         msg.text = strandedAnswerById.get(ev.id);
-      } else if (ev.type === "tool_use" && msg.kind === "question" && skippedQuestionIds.has(ev.id)) {
+      } else if (ev.type === "tool_use" && msg.kind === "question" && (skippedQuestionIds.has(ev.id) || replacedQuestionIds.has(ev.id))) {
         msg.text = AUQ_SKIPPED_TEXT;
       }
       if (isBoundaryMessage(msg)) {
