@@ -14,7 +14,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { selectProjectRow } from "../helpers/select-project.js";
 import { openNewChatPicker, turnSubchatsOff } from "../helpers/new-chat.js";
-import { openChat } from "../helpers/open-chat.js";
+import { openChat, paneDiag } from "../helpers/open-chat.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FINDINGS = path.resolve(__dirname, "chat-flow-findings.json");
@@ -87,6 +87,13 @@ async function msgCounts() {
   }));
 }
 
+// Waits for the open chat to show `n` user bubbles; a timeout names what the pane held instead (a slow restore and a
+// pane that mounted another chat read the same from the count alone).
+async function waitForUserCount(n, timeoutMsg) {
+  await browser.waitUntil(async () => (await msgCounts()).user === n, { timeout: 20000, interval: 500, timeoutMsg })
+    .catch(async (e) => { throw new Error(`${e.message}; pane: ${await paneDiag()}`); });
+}
+
 // The live chats the daemon lists: a closed chat leaves the list (ended_at set).
 async function sidebarSessionIds() {
   return browser.execute(async () => {
@@ -113,7 +120,9 @@ async function startHaikuChat() {
   // Alt+1; effort is clamped to the bottom with four Alt+Down presses (the
   // start value is the project's last choice), then one Alt+Up gives medium.
   const composer = await $(".session-composer .composer-textarea");
-  await composer.waitForExist({ timeout: 20000 });
+  await composer.waitForExist({ timeout: 20000 }).catch(async (e) => {
+    throw new Error(`${e.message}; pane: ${await paneDiag()}`);
+  });
   await turnSubchatsOff();
   await composer.click();
   await browser.keys(["Alt", "1"]);
@@ -242,10 +251,7 @@ describe("Full chat flow exercise (multi-message, switch, close, reopen)", () =>
 
   it("switch back to A: counts unchanged (no dup/reorder)", async () => {
     await openChat(aId);
-    await browser.waitUntil(
-      async () => (await msgCounts()).user === 2,
-      { timeout: 20000, interval: 500, timeoutMsg: "chat A did not restore to 2 user msgs on switch-back" }
-    );
+    await waitForUserCount(2, "chat A did not restore to 2 user msgs on switch-back");
     await drainConsole("switch-to-A");
 
     const c = await msgCounts();
@@ -256,10 +262,7 @@ describe("Full chat flow exercise (multi-message, switch, close, reopen)", () =>
 
   it("switch to B: counts intact", async () => {
     await openChat(bId);
-    await browser.waitUntil(
-      async () => (await msgCounts()).user === 1,
-      { timeout: 20000, interval: 500, timeoutMsg: "chat B did not restore to 1 user msg" }
-    );
+    await waitForUserCount(1, "chat B did not restore to 1 user msg");
     await drainConsole("switch-to-B");
 
     const c = await msgCounts();
@@ -308,10 +311,7 @@ describe("Full chat flow exercise (multi-message, switch, close, reopen)", () =>
 
   it("reopen A and send a third message after all the churn", async () => {
     await openChat(aId);
-    await browser.waitUntil(
-      async () => (await msgCounts()).user === 2,
-      { timeout: 20000, interval: 500, timeoutMsg: "chat A not restored before 3rd msg" }
-    );
+    await waitForUserCount(2, "chat A not restored before 3rd msg");
     await drainConsole("reopen-A");
 
     await sendAndAwaitReply("Finally, reply with only the word DELTA and nothing else.");

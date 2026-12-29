@@ -11,6 +11,20 @@
 // The event queues the chat and mounts the Chats view again, so it is sent again only while the chat has not been
 // selected: the list may not hold a just-seeded chat yet, and the open is then dropped. A send after the select
 // would mount the view once more and wipe a pane that is still loading.
+// What the window shows right now, for a timeout message: a red run on a loaded PC otherwise says only that
+// something never appeared, with no way to tell a slow mount from a pane that holds another chat.
+export async function paneDiag() {
+  return browser.execute(() => ({
+    selected: localStorage.getItem("cc_last_selected_session"),
+    view: document.querySelector(".view-sessions")?.getAttribute("data-mobile-pane") ?? null,
+    chatsMode: document.body.classList.contains("chats-window-mode"),
+    composer: !!document.querySelector("#session-pane .session-composer"),
+    headerId: document.querySelector("#session-pane .session-header .title")?.getAttribute("data-chat-menu-id") ?? null,
+    users: document.querySelectorAll(".msg.user").length,
+    assistants: document.querySelectorAll(".msg.assistant").length,
+  })).then((d) => JSON.stringify(d), (e) => `diag failed: ${e}`);
+}
+
 export async function openChat(sessionId, { timeout = 20000 } = {}) {
   const send = () => browser.execute((id) => {
     localStorage.removeItem("cc_last_selected_session");
@@ -23,7 +37,7 @@ export async function openChat(sessionId, { timeout = 20000 } = {}) {
 
   await send();
   let sentAt = Date.now();
-  await browser.waitUntil(
+  const opened = browser.waitUntil(
     async () => {
       const s = await state();
       if (s.selected && s.composer) return true;
@@ -36,4 +50,7 @@ export async function openChat(sessionId, { timeout = 20000 } = {}) {
     },
     { timeout, interval: 250, timeoutMsg: `chat ${sessionId} never opened` },
   );
+  await opened.catch(async (e) => {
+    throw new Error(`${e.message}; pane: ${await paneDiag()}`);
+  });
 }

@@ -36,6 +36,21 @@ async function clearSession(sessionId) {
   }, sessionId);
 }
 
+/** A card that arrives while a message is being written mounts as its bar and opens by itself ten seconds later
+ *  (question-defer.ts). Whether Joe's composer counts as "being written" is not what this spec is about, so a bar is
+ *  opened by its own Restore button, the way a person would, and the card is then asserted. */
+async function openHeldCard() {
+  await browser.waitUntil(
+    async () => browser.execute(() => !!document.querySelector("#prompt-card-host .prompt-card, #prompt-card-host .prompt-collapsed")),
+    { timeout: 10000, interval: 250, timeoutMsg: "the question never mounted, not even as its bar" },
+  ).catch(() => {});
+  await browser.execute(() => document.querySelector('#prompt-card-host .prompt-collapsed [data-act="restore"]')?.click());
+  await browser.waitUntil(
+    async () => browser.execute(() => !!document.querySelector(".prompt-card")),
+    { timeout: 5000, interval: 250 },
+  ).catch(() => {});
+}
+
 async function installConsoleHook() {
   await browser.execute(() => {
     if (window.__qHook) return;
@@ -80,8 +95,9 @@ describe("AskUserQuestion card relay (frontend hop)", () => {
       }],
     }), SESS, QUESTION);
 
-    await browser.pause(1500);
+    await openHeldCard();
     const diag = await browser.execute(() => ({
+      ta: (() => { const t = document.querySelector(".session-composer .composer-textarea"); return t ? { v: t.value, focused: document.activeElement === t } : null; })(),
       seams: { inject: typeof window.__injectQuestion, select: typeof window.__setSelectedSession },
       cards: document.querySelectorAll(".prompt-card").length,
       hostHtml: (document.getElementById("prompt-card-host")?.outerHTML || "<none>").slice(0, 800),
@@ -138,7 +154,7 @@ describe("AskUserQuestion card relay (frontend hop)", () => {
       questions: [{ question: "Chats window card?", header: "H", multiSelect: false,
         options: [{ label: "Yes", description: "y" }, { label: "No", description: "n" }] }],
     }), SESS);
-    await browser.pause(1500);
+    await openHeldCard();
 
     const diag = await browser.execute(() => ({
       chatsMode: document.body.classList.contains("chats-window-mode"),
