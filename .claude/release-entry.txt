@@ -1,0 +1,3 @@
+# Read by /release step 4a: a release needs its What's new entry committed before the VERSION commit.
+doc: docs/architecture/release-shape.md
+entry: src/changelog/entries.ts
