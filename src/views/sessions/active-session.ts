@@ -40,7 +40,7 @@ import { syncContinuePlan } from "./continue-plan";
 import { openMainChat } from "./reopen-main";
 import { registerCta } from "../../shared/chat/cta-registry";
 import { mountRenderer } from "./active-session-mount";
-import { mountStatusbar } from "./active-session-statusbar";
+import { mountStatusbar, statusbarHostHtml } from "./active-session-statusbar";
 import { detachChatDashboard, parkChatDashboard } from "./chat-dashboard/chat-dashboard";
 import { mountComposer } from "./active-session-composer";
 import { handleTakeoverClick } from "./active-session-takeover";
@@ -276,7 +276,7 @@ export async function selectSession(sessionId: string, pane: HTMLElement): Promi
   }
 
   pane.innerHTML = [
-    `<div class="session-statusbar-host"></div>`,
+    statusbarHostHtml(sess),
     putAway && putAwayMain
       ? `<div class="readonly-banner put-away-banner" role="status"><i class="ph-fill ph-pause-circle"></i> <span class="readonly-banner-text"><strong>${escapeHtml(sess.subchat_of ? "Paused with its main chat" : putAwayLine(putAwayMain, state.sessions))}.</strong> Read-only: nothing runs until it is reopened.</span><button type="button" class="reopen-btn">${sess.subchat_of ? "Reopen main chat" : "Reopen"}</button></div>`
       : readOnly ? `<div class="readonly-banner"><i class="ph ph-eye"></i> <span class="readonly-banner-text">Read-only session</span><button type="button" class="refresh-btn" title="Reload messages"><i class="ph ph-arrows-clockwise"></i></button>${offersTakeover(sess, isRemote()) ? `<button type="button" class="takeover-btn">Take Over</button>` : ""}</div>` : "",

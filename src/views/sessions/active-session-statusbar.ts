@@ -16,6 +16,12 @@ import { perfPhase } from "../../shared/perf";
 /** First phone open with no stored layout: how long to wait on settings before drawing the default. */
 const SETTINGS_WAIT_MS = 1200;
 
+/** The pane's statusbar slot. Jarvis gets none: its chat has no bar under the message box (Joe,
+ * 2026-12-29), so mountStatusbar finds no host and every `state.statusbar?.` caller sees null. */
+export function statusbarHostHtml(sess: Pick<Instance, "jarvis">): string {
+  return sess.jarvis === true ? "" : `<div class="session-statusbar-host"></div>`;
+}
+
 /** Mount the statusbar for the session pane. Returns null if the host slot
  * isn't in the DOM, or if a newer mount/selectSession superseded this one
  * mid-await (same bail-out shape as mountRenderer). Sets `state.statusbar`

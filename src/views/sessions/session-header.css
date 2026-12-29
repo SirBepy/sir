@@ -140,8 +140,8 @@
      centred grid does (chat-dashboard.css .cdash-body pads by the same rule), and the arrow or
      the title is the first thing on that line. */
   .view-sessions .session-pane > .session-header { padding-left: max(20px, calc((100% - 1100px) / 2)); }
-  /* Jarvis is the home and has no bar across the top (Joe, 2026-12-27); its chips sit under the
-     message box (session-statusbar.css). A project's and a sub's chat keep both bars. The node stays:
+  /* Jarvis is the home and has no bar across the top (Joe, 2026-12-27) and none under the message box
+     (Joe, 2026-12-29: no statusbar is mounted, active-session-statusbar.ts). A project's and a sub's chat keep both bars. The node stays:
      code mode, the sub chrome sync and the phone's header merge read it. The detached Jarvis window's
      one menu button (session-header.ts addKebabButton) floats in the chat column's top right corner:
      an absolute box measures the pane's padding box, so the split's inset (--pw-dock-r) is added. */

@@ -36,7 +36,7 @@ vi.mock("../src/views/sessions/session-statusbar.ts", () => ({
   loadStatuslineHideZero: async () => false,
 }));
 
-const { mountStatusbar } = await import("../src/views/sessions/active-session-statusbar.ts");
+const { mountStatusbar, statusbarHostHtml } = await import("../src/views/sessions/active-session-statusbar.ts");
 const { state } = await import("../src/views/sessions/state.ts");
 
 function makePane(id) {
@@ -96,6 +96,24 @@ describe("mountStatusbar mount guard", () => {
     const sb = await pending;
     expect(sb).toBeInstanceOf(FakeStatusbar);
     expect(state.statusbar).toBe(sb);
+  });
+});
+
+// Joe, 2026-12-29: the Jarvis chat has no bar under its message box (account, model, effort, context, "this session").
+describe("the Jarvis chat's statusbar", () => {
+  it("draws no statusbar slot for Jarvis, and one for every other chat", () => {
+    expect(statusbarHostHtml({ jarvis: true })).toBe("");
+    expect(statusbarHostHtml({ jarvis: false })).toContain("session-statusbar-host");
+    expect(statusbarHostHtml({})).toContain("session-statusbar-host");
+  });
+
+  it("mounts no statusbar in a pane built for Jarvis", async () => {
+    const pane = document.createElement("div");
+    pane.innerHTML = statusbarHostHtml({ jarvis: true });
+    document.body.appendChild(pane);
+    state.selectedId = "jarvis";
+    await expect(mountStatusbar(pane, { ...makeSession("jarvis"), jarvis: true }, () => {})).resolves.toBeNull();
+    expect(state.statusbar).toBeNull();
   });
 });
 
