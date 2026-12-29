@@ -107,6 +107,8 @@ export interface PickedProject {
   path: string;
   name: string;
   machineId?: string | null;
+  /** The project's own folder, whichever worktree or start folder `path` names: what a project page is keyed by. */
+  rootPath?: string;
 }
 
 export async function pickProject(): Promise<PickedProject | null> {
@@ -248,7 +250,7 @@ export function openProjectPickerModal(
       // A group's slot opens its home repo, the group's one main chat (project-groups.md).
       const p = isGroupSlotKey(path) ? groupByKey(path)?.home : projectByPath(path);
       if (!p || p.path_exists === false) return false;
-      finish({ ...resolveRememberedLocation(p), machineId: null });
+      finish({ ...resolveRememberedLocation(p), machineId: null, rootPath: p.path });
       return true;
     };
     // Keyboard-navigable highlight. Always points at a row in the current
@@ -350,13 +352,13 @@ export function openProjectPickerModal(
         // scopes and can create worktrees here, none of which is routed to a
         // peer yet - resolve directly instead of opening it. For the same
         // reason a peer row shows no worktree badge: it would lead nowhere.
-        finish({ path: p.path, name: p.name, machineId: machineField.machineId });
+        finish({ path: p.path, name: p.name, machineId: machineField.machineId, rootPath: p.path });
         return;
       }
       // Worktrees and start folders are project concepts; a no-project chat
       // just starts in the folder's root.
       if (isNoProjectPath(p.path)) {
-        finish({ path: p.path, name: p.name, machineId: null });
+        finish({ path: p.path, name: p.name, machineId: null, rootPath: p.path });
         return;
       }
       const result = await openLocationModal(p, () => resolved);
@@ -379,7 +381,7 @@ export function openProjectPickerModal(
         await presentHostCard(renderModal);
         return;
       }
-      finish({ ...result, machineId: null });
+      finish({ ...result, machineId: null, rootPath: p.path });
     };
 
     // Add-a-project (empty-results state) and the favourites rail/drag now

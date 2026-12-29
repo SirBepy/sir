@@ -40,14 +40,25 @@ export function openProject(p: ProjectDoor): void {
  *  every other one, a put-away or quiet project included. It lands on the project's dashboard page, whose "Open main
  *  chat" reopens a put-away main chat (a new chat's draft would only reopen it on the first send; Joe, 2026-12-29: "I
  *  need to be able to reopen projects that are closed"). */
+let picking = false;
+
 export async function pickAndOpenProject(): Promise<void> {
-  const { pickProject } = await import("../project-picker");
-  const picked = await pickProject();
-  if (!picked) return;
-  if (picked.machineId) {
-    const { showToast } = await import("../../../shared/toast");
-    showToast("That project lives on another machine: open it from there.");
-    return;
+  // A second click while the picker is up would stack a second picker on the shared modal slot.
+  if (picking) return;
+  picking = true;
+  try {
+    const { pickProject } = await import("../project-picker");
+    const picked = await pickProject();
+    if (!picked) return;
+    if (picked.machineId) {
+      const { showToast } = await import("../../../shared/toast");
+      showToast("That project lives on another machine: open it from there.");
+      return;
+    }
+    // The project's own folder, not the worktree or start folder the picker's location step chose: the page and its
+    // Open main chat find the project by its root.
+    openProject({ cwd: picked.rootPath ?? picked.path, projectId: null, machineId: null, openId: "" });
+  } finally {
+    picking = false;
   }
-  openProject({ cwd: picked.path, projectId: null, machineId: null, openId: "" });
 }

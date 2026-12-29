@@ -31,6 +31,26 @@ describe("All projects picks a project and opens its page", () => {
     expect(openChatById).not.toHaveBeenCalled();
   });
 
+  it("opens the project's own folder, not the worktree or start folder the picker chose", async () => {
+    pickProject.mockResolvedValue({ path: "C:/p/zirt/wt/feature", name: "zirt", rootPath: "C:/p/zirt" });
+    await pickAndOpenProject();
+    await flush();
+    expect(openProjectDashboard).toHaveBeenCalledWith("C:/p/zirt", null);
+  });
+
+  it("ignores a second click while the picker is still open", async () => {
+    let finish;
+    pickProject.mockReturnValue(new Promise((r) => { finish = r; }));
+    const first = pickAndOpenProject();
+    await flush();
+    await pickAndOpenProject();
+    expect(pickProject).toHaveBeenCalledTimes(1);
+    finish({ path: "C:/p/zirt", name: "zirt", rootPath: "C:/p/zirt" });
+    await first;
+    await flush();
+    expect(openProjectDashboard).toHaveBeenCalledTimes(1);
+  });
+
   it("does nothing when the picker is dismissed", async () => {
     pickProject.mockResolvedValue(null);
     await pickAndOpenProject();
