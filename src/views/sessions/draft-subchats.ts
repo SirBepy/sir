@@ -171,6 +171,11 @@ function syncRoute(pane: ParentNode, config: SessionConfig): ProjectMainChat | n
       continue;
     }
     const { title, project } = goesToLine(shown!);
+    // Every chat in a project is a Jarvis sub (Joe, 2026-12-29), so a draft bound for Jarvis has
+    // no switch out of it. A forced plain draft (card text) still says so on its line.
+    const noSwitch = shown?.viaJarvis === true;
+    const switchLine = host.querySelector(".dmr-switch-label")?.closest(".ps-line");
+    for (const el of switchLine ? [switchLine] : host.querySelectorAll(".dmr-switch-label, .switch")) (el as HTMLElement).hidden = noSwitch;
     if (shown?.viaJarvis) {
       line.innerHTML = plain ? `A plain chat, not via Jarvis` : `Goes to <strong>Jarvis</strong>, for ${escapeHtml(project)}`;
     } else if (plain) line.innerHTML = `A plain chat, not ${escapeHtml(project)}'s main chat`;

@@ -9,7 +9,7 @@ vi.mock("../src/shared/api.ts", () => ({ api: { listProjects: (...a) => listProj
 const { adoptSubchatsOn } = await import("../src/views/sessions/permission-modal/gating.ts");
 const { loadProjectMainChats, mainChatFor, jarvisRouteFor, jarvisTag, listedAsProjectMain, setProjectMainChatsForTest, onProjectMainChatsChange } =
   await import("../src/views/sessions/project-main-chats.ts");
-const { draftRouteTarget, forceDraftPlain } = await import("../src/views/sessions/draft-subchats.ts");
+const { draftRouteTarget, forceDraftPlain, mountDraftSubchats, unmountDraftSubchats } = await import("../src/views/sessions/draft-subchats.ts");
 const { state } = await import("../src/views/sessions/state.ts");
 
 const inst = (over = {}) => ({
@@ -168,6 +168,24 @@ describe("a draft goes to Jarvis, tagged with its project", () => {
     expect(jarvisRouteFor("C:/Projects/elsewhere", state.sessions)).toBeNull();
     expect(draftRouteTarget({ ...config, plainChat: true })).toBeNull();
     expect(draftRouteTarget({ ...config, machineId: "peer" })).toBeNull();
+  });
+
+  // Joe, 2026-12-29: every chat in a project is a Jarvis sub, so the draft offers no
+  // "plain chat, not via Jarvis" way out; the line only says where the message goes.
+  it("has no Plain chat switch while the draft goes to Jarvis", () => {
+    document.body.innerHTML = `<div id="session-pane"><div class="composer-shell"></div></div>`;
+    const pane = document.getElementById("session-pane");
+    mountDraftSubchats(pane, state.pendingNewSession.config);
+    const route = pane.querySelector(".draft-main-route");
+    expect(route.hidden).toBe(false);
+    expect(route.querySelector(".dmr-line").textContent).toBe("Goes to Jarvis, for cv-site");
+    expect(route.querySelector(".switch").hidden).toBe(true);
+    expect(route.querySelector(".dmr-switch-label").hidden).toBe(true);
+    // The project's own main chat (Jarvis not running) keeps its switch.
+    state.sessions = [inst({ session_id: "main", name: "CV redesign" })];
+    mountDraftSubchats(pane, state.pendingNewSession.config);
+    expect(pane.querySelector(".draft-main-route .switch").hidden).toBe(false);
+    unmountDraftSubchats(pane);
   });
 
   it("never routes to a Jarvis that is closing or ended", () => {
