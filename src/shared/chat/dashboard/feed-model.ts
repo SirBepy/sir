@@ -108,6 +108,9 @@ export interface FeedAskRef {
   projectName: string;
   machineId: string | null;
   openId: string;
+  /** The prompt a question, permission or secret ask stands for (the queue's `SourceRef.id`): the Jarvis window offers its
+   *  card itself, and Reply brings that one up. Empty for an ask with no prompt. */
+  promptId?: string;
 }
 
 /** The daemon's reminder a card stands for (`remind_me`, daemon/reminders/). */

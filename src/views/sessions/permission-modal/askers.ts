@@ -9,7 +9,7 @@
 
 import { state } from "../state";
 import { MAIN_CHAT_LABEL } from "./asker-face";
-import { isDeferredPrompt, parkedAskersFor } from "./gating";
+import { isDeferredPrompt, parkedAskersShownIn } from "./gating";
 import { queuedQuestionsFor, queuedSecretsFor } from "./index";
 import type { AskerChip, QuestionRequestedPayload } from "./types";
 
@@ -57,10 +57,10 @@ function seqOf(askerId: string, payload: QuestionRequestedPayload): number {
   return n;
 }
 
-/** Askers with at least one unanswered question in `displayId`'s window. */
+/** Askers with at least one unanswered question in `displayId`'s window (the Jarvis window holds every chat's). */
 export function openAskersFor(displayId: string): OpenAsker[] {
   const out: OpenAsker[] = [];
-  for (const { askerId, prompt } of parkedAskersFor(displayId)) {
+  for (const { askerId, prompt } of parkedAskersShownIn(displayId)) {
     if (prompt.kind === "secret") {
       // Always one more thing waiting, on screen or parked: unlike a permission it
       // is never "just answered" in the slot, because settling it clears the slot.
@@ -149,7 +149,7 @@ export function askerChips(displayId: string, activeAskerId: string): AskerChip[
  *  back), then a question already marked answered (which shows nothing and is
  *  dropped, as it always was). Null when nothing is parked there. */
 export function nextParkedAskerFor(displayId: string): string | null {
-  const parked = parkedAskersFor(displayId);
+  const parked = parkedAskersShownIn(displayId);
   if (!parked.length) return null;
   const blocking = parked.find((p) => p.prompt.kind === "permission");
   if (blocking) return blocking.askerId;
@@ -165,5 +165,5 @@ export function nextParkedAskerFor(displayId: string): string | null {
  *  question pushed aside for one). Only then does a window hold several askers,
  *  which is when finishing one card should bring up the next. */
 export function hasSubPromptsIn(displayId: string): boolean {
-  return parkedAskersFor(displayId).some((p) => p.askerId !== displayId || isDeferredPrompt(p.prompt.payload.id));
+  return parkedAskersShownIn(displayId).some((p) => p.askerId !== displayId || isDeferredPrompt(p.prompt.payload.id));
 }

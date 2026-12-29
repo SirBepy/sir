@@ -7,7 +7,7 @@
 
 import { cardReplyOf } from "../../../shared/chat/question-texts";
 import { getTransport, isRemote } from "../../../shared/transport";
-import { findPendingPromptsDisplayedOn, findPendingPromptsForSession } from "./remote-prompt-poll";
+import { findAllPendingPrompts, findPendingPromptsDisplayedOn, findPendingPromptsForSession } from "./remote-prompt-poll";
 import { hasSubPromptsIn, nextParkedAskerFor } from "./askers";
 import { extractQuestions } from "./question-ui";
 import { fetchFreshestAuqDraft } from "./auq-draft-sync";
@@ -16,7 +16,10 @@ import {
   autoAllowIfRemembered,
   needsHumanApproval,
   isAutoAccept,
+  askerOfPrompt,
+  getSelectedSessionId,
   isForSelectedSession,
+  isJarvisChat,
   isQuietPrompt,
   markLatestQuestion,
   markQuestionSuperseded,
@@ -26,7 +29,7 @@ import {
   peekPendingPrompt,
   selectionGuard,
 } from "./gating";
-import { expandActiveCard, getActiveCardId, hasAnyCardUp } from "./question-state";
+import { expandActiveCard, getActiveCardAsker, getActiveCardId, hasAnyCardUp, isActiveCardId } from "./question-state";
 import { dropIfAlreadyAnswered } from "./answered-gate";
 import type { PendingPrompt } from "./gating";
 import { state } from "../state";
@@ -36,7 +39,7 @@ import { showSecretCard } from "./secret-card";
 import { findQuestionIndexById } from "../../../shared/chat/chat-question-card";
 import { cardQuestionTexts, isDaemonPromptId, questionTextsOf, sameQuestions } from "../../../shared/chat/question-texts";
 import { handlePromptResolved, rerenderSidebar, dismissQuestionCard, queueSecretRequest, queueSiblingQuestion, secretCardHooks, takeQueuedSiblingQuestionById } from "./index";
-import { showQuestionCard } from "./question-submit";
+import { pickAsker, showQuestionCard } from "./question-submit";
 
 /**
  * Drain a parked permission prompt for a session that just had auto-accept
@@ -96,6 +99,31 @@ export function replayPendingPrompt(displayId: string): boolean {
 export function surfaceNextForDisplay(displayId: string): void {
   if (!isForSelectedSession(displayId) || hasAnyCardUp() || !hasSubPromptsIn(displayId)) return;
   replayPendingPrompt(displayId);
+}
+
+/** A Jarvis Feed row's click on a question, permission or secret card of another chat: the card is already offered in
+ *  this window, so it comes up here (the card on screen steps aside with its draft) instead of Joe leaving for that
+ *  chat. False when the Jarvis window is not on screen or no asker holds the prompt `promptId` in its slot, which sends
+ *  the caller to the chat as before. */
+export function bringUpPrompt(promptId: string): boolean {
+  if (!isJarvisChat(getSelectedSessionId())) return false;
+  const askerId = askerOfPrompt(promptId);
+  if (!askerId) return false;
+  if (isActiveCardId(promptId)) {
+    expandActiveCard({ id: promptId });
+    return true;
+  }
+  const from = getActiveCardAsker();
+  if (from === askerId) return false;
+  if (from) {
+    pickAsker(from, askerId);
+    return true;
+  }
+  const pending = takePendingPrompt(askerId);
+  if (!pending) return false;
+  rerenderSidebar();
+  surfacePending(pending, true);
+  return true;
 }
 
 /** Show a parked question only if the daemon still lists it. A fetch that
@@ -273,7 +301,10 @@ async function applyRehydration(
  *  The push path sends each id once, so a park lost with its webview is never
  *  re-sent - pull instead. No-op if already parked (may hold a live draft). */
 export async function rehydratePendingPrompts(displayId: string): Promise<boolean> {
-  if (!displayId || parkedAskersFor(displayId).length) return false;
+  // The Jarvis window holds every chat's cards, so one parked card there says nothing about the others: each asker
+  // without a slot is re-parked below.
+  const hub = isJarvisChat(displayId);
+  if (!displayId || (!hub && parkedAskersFor(displayId).length)) return false;
   let prompts: unknown;
   try {
     prompts = await getTransport().call("list_pending_prompts");
@@ -283,12 +314,14 @@ export async function rehydratePendingPrompts(displayId: string): Promise<boolea
   }
   // A card surfaced (live event) while the fetch was in flight: its snapshot is
   // older than that slot, so parking from it would overwrite or duplicate it.
-  if (parkedAskersFor(displayId).length) return false;
+  if (!hub && parkedAskersFor(displayId).length) return false;
   // Everything shown in this window, each asker re-parked under its own id so
   // its slot, sibling queue and answer target stay per asker.
   const byAsker = new Map<string, ReturnType<typeof findPendingPromptsForSession>>();
-  for (const rec of findPendingPromptsDisplayedOn(prompts, displayId)) {
+  for (const rec of hub ? findAllPendingPrompts(prompts) : findPendingPromptsDisplayedOn(prompts, displayId)) {
     const askerId = rec.payload.session_id ?? displayId;
+    // An asker that already holds a slot keeps it (it may carry a live draft) and its own queue.
+    if (hub && peekPendingPrompt(askerId)) continue;
     byAsker.set(askerId, [...(byAsker.get(askerId) ?? []), rec]);
   }
   let parked = false;

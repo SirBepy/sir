@@ -10,7 +10,7 @@ import { CAPTURE_TOOL, captureFactsHtml } from "./capture-facts";
 import { clearHost, ensureHost, renderCardShell } from "./host";
 import { extractQuestions, formatAnswersAsMessage, renderQuestionUI } from "./question-ui";
 import { clearActivePermissionCardIfCurrent, setActivePermissionCard } from "./question-state";
-import { displayIdOf, resolveCwdForSession, storePendingPrompt } from "./gating";
+import { resolveCwdForSession, shownWindowOf, storePendingPrompt } from "./gating";
 import { askerFaceOf } from "./asker-face";
 import { wireChatNameHover } from "./from-hover";
 import { fromChipHtml } from "./question-ui-templates";
@@ -37,7 +37,7 @@ export function showPermissionCard(payload: PermissionRequestedPayload, restored
     renderQuestionUI({
       id: payload.id,
       sessionId: payload.session_id,
-      displayId: displayIdOf(payload),
+      displayId: shownWindowOf(payload),
       from: askerFaceOf(payload),
       questions,
       initialDraft: restoredDraft,

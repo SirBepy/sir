@@ -197,12 +197,27 @@ export function selectionGuard(): () => boolean {
   };
 }
 
+/** Whether `id` is a Jarvis chat (its Instance carries the flag). The Jarvis window is where Joe works from the home
+ *  screen, so it shows every chat's open card, not only its own and its subs': a project chat's question reaches him
+ *  there and its answer goes back to that chat (the card's `session_id` stays the answer target). Any other window
+ *  shows only its own. */
+export function isJarvisChat(id: string | null | undefined): boolean {
+  return !!id && state.sessions.some((s) => s.session_id === id && s.jarvis === true);
+}
+
+/** The window whose picker and next-card queue a prompt belongs to right now: the Jarvis window on screen when one is
+ *  (it holds every chat's cards), else the prompt's own display chat. */
+export function shownWindowOf(p: { session_id?: string; display_session_id?: string }): string | undefined {
+  return _selectedSessionId && isJarvisChat(_selectedSessionId) ? _selectedSessionId : displayIdOf(p);
+}
+
 /** Whether a card for `eventSessionId` shows now. Callers pass the prompt's
  *  DISPLAY id (`displayIdOf`), not its asker: a hidden sub is never selected, its
  *  main chat is. Auto-accept is the opposite and stays keyed on the asker. */
 export function isForSelectedSession(eventSessionId: string | undefined): boolean {
   if (!eventSessionId) return false;
   if (_selectedSessionId === eventSessionId) return true;
+  if (isJarvisChat(_selectedSessionId)) return true;
   // Removed: the closing-flag bypass fired in every window once commit
   // a3ef1d1a made `closing` a broadcast daemon flag, bleeding the closing
   // session's card onto whatever chat was on screen. Now follows the normal
@@ -278,6 +293,18 @@ export function markPromptDeferred(id: string): void {
 
 export function isDeferredPrompt(id: string): boolean {
   return _deferredPromptIds.has(id);
+}
+
+/** Every parked slot the window `windowId` offers Joe: `parkedAskersFor`'s, and for the Jarvis window every chat's. */
+export function parkedAskersShownIn(windowId: string): Array<{ askerId: string; prompt: PendingPrompt }> {
+  if (!isJarvisChat(windowId)) return parkedAskersFor(windowId);
+  return [..._pendingPrompts].map(([askerId, prompt]) => ({ askerId, prompt }));
+}
+
+/** The asker whose parked slot holds the prompt `id`, if any. */
+export function askerOfPrompt(id: string): string | null {
+  for (const [askerId, prompt] of _pendingPrompts) if (prompt.payload.id === id) return askerId;
+  return null;
 }
 
 /** Every parked slot whose card shows in `displayId`'s window: its own and each

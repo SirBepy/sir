@@ -18,6 +18,7 @@ import { forgetQuestion } from "./question-preload";
 import { withYesNoDefaults } from "./question-state";
 import {
   displayIdOf,
+  shownWindowOf,
   isLatestQuestion,
   resolveCwdForSession,
   storePendingPrompt,
@@ -159,7 +160,7 @@ export async function showQuestionCard(
   // The API broker's own cards: they render the rows they change and answer through
   // `respond_broker_card`, never as a question the model could read.
   if (isBrokerCard(payload)) {
-    const shown = displayIdOf(payload);
+    const shown = shownWindowOf(payload);
     showBrokerCard(payload, {
       onSettled: (wasShown) => {
         if (payload.session_id) markPendingPromptAnswered(payload.session_id, payload.id);
@@ -200,7 +201,7 @@ export async function showQuestionCard(
   // the first edit.
   if (payload.session_id) setLiveQuestionProgress(payload.session_id, payload.id, questions, initialDraft);
   const askerId = payload.session_id;
-  const shownOn = displayIdOf(payload);
+  const shownOn = shownWindowOf(payload);
   const fromSub = isSubPrompt(payload);
   const daemonCard = payload.daemon_card === true;
   const respond = (id: string, answers: Answers | Record<string, never>, skipped: boolean): Promise<boolean> =>

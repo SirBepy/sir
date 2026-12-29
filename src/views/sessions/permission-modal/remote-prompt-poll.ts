@@ -96,6 +96,12 @@ export function findPendingPromptsDisplayedOn(
   return findPendingPromptsMatching(prompts, (p) => (p.display_session_id || p.session_id) === displayId);
 }
 
+/** Every still-open prompt of every chat, in snapshot order: what the Jarvis window offers (gating.ts `isJarvisChat`). */
+export function findAllPendingPrompts(prompts: unknown): PendingPromptRecord[] {
+  if (!Array.isArray(prompts)) return [];
+  return findPendingPromptsMatching(prompts, () => true);
+}
+
 /** Every still-open prompt for `sessionId`, in snapshot order. Stateless unlike
  *  {@link reconcilePendingPrompts} - no "already emitted" memory - so a lost
  *  card can be rebuilt on demand however many times it takes. */

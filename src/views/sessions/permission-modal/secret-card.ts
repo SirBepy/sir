@@ -23,7 +23,7 @@ import {
   setActivePermissionCard,
   setActiveSecretCard,
 } from "./question-state";
-import { displayIdOf, storePendingPrompt } from "./gating";
+import { shownWindowOf, storePendingPrompt } from "./gating";
 import { askerFaceOf } from "./asker-face";
 import { askerChips } from "./askers";
 import { patchAskersStrip, wireRow } from "./askers-strip";
@@ -92,7 +92,7 @@ export function showSecretCard(payload: SecretRequestedPayload, hooks: SecretCar
   // The picker across the chats with something open in this window, so this card
   // is one among the others: another chat's question stays reachable from here
   // while the key is still being looked for. Needs the gate's hooks and an asker.
-  const chips = () => (hooks.onPickAsker && askerId ? askerChips(displayIdOf(payload) ?? askerId, askerId) : null);
+  const chips = () => (hooks.onPickAsker && askerId ? askerChips(shownWindowOf(payload) ?? askerId, askerId) : null);
   const pick = (to: string): void => { if (askerId) hooks.onPickAsker?.(askerId, to); };
 
   const escHandler = (e: KeyboardEvent): void => {
@@ -138,7 +138,7 @@ export function showSecretCard(payload: SecretRequestedPayload, hooks: SecretCar
   setActiveSecretCard({
     id: payload.id,
     askerId,
-    displayId: payload.display_session_id,
+    displayId: shownWindowOf(payload),
     teardown: teardownEsc,
     refreshAskers: () => refreshAskers(),
     expand: () => {

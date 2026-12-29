@@ -22,8 +22,9 @@ const SHAPE: Readonly<Record<JarvisAskKind, { kind: FeedKind; tone: FeedTone; to
   reminder: { kind: "other", tone: "primary", topicKind: "reminder", title: "A reminder" },
 };
 
-/** The asks whose card waits in its own chat's window (a question, permission or secret card, or a yes/no the Feed has no
- *  buttons for): Jarvis cannot answer them in place, so opening or replying to one opens that chat. */
+/** The asks whose card is a prompt of its own chat (a question, permission or secret card, or a yes/no the Feed has no
+ *  buttons for): the Jarvis window offers the card itself (permission-modal/gating.ts `isJarvisChat`), so Reply brings it up
+ *  there and falls back to opening that chat. */
 export const WAITS_IN_ITS_CHAT: ReadonlySet<string> = new Set<JarvisAskKind>(["question", "permission", "secret", "yes_no"]);
 
 /** One queue item as its Feed card. Its topic is its own key (`ask:<item id>`, topic-keys.ts: no writer id), so two asks of
@@ -31,7 +32,7 @@ export const WAITS_IN_ITS_CHAT: ReadonlySet<string> = new Set<JarvisAskKind>(["q
 export function askCandidate(a: JarvisAsk): TopicCandidate {
   // A kind the daemon added after this build reads as a question: something waits on Joe, whatever it is.
   const s = SHAPE[a.kind] ?? SHAPE.question;
-  const ask: FeedAskRef = { chatId: a.chatId, kind: a.kind, cwd: a.cwd, projectName: a.projectName, machineId: a.machineId, openId: a.openId };
+  const ask: FeedAskRef = { chatId: a.chatId, kind: a.kind, cwd: a.cwd, projectName: a.projectName, machineId: a.machineId, openId: a.openId, ...(WAITS_IN_ITS_CHAT.has(a.kind) && a.sourceId ? { promptId: a.sourceId } : {}) };
   // A draft names its id (`SourceRef.id`): its card is a real draft row, read and edited in the store of `ask.chatId`
   // (chat-dashboard.ts reads that store for the Jarvis chat), so Joe opens and copies it here. Without an id it stays a plain card.
   const draft = a.kind === "draft" && a.sourceId ? { kind: "draft" as const, draftId: a.sourceId, draftRecipient: a.text } : null;

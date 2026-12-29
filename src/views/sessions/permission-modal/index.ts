@@ -37,6 +37,7 @@ import {
   autoAllowIfRemembered,
   deferPendingPrompt,
   displayIdOf,
+  shownWindowOf,
   needsHumanApproval,
   hydrateAutoAccept,
   hydrateSubchatsOn,
@@ -72,7 +73,7 @@ export {
   parkedDisplayIds,
 } from "./gating";
 export { dismissQuestionCard } from "./question-ui";
-export { autoAcceptParked, replayPendingPrompt, rehydratePendingPrompts, rehydrateAndReplay, reopenPendingPrompt, surfaceNextForDisplay, surfaceParkedPrompt } from "./resurface";
+export { autoAcceptParked, bringUpPrompt, replayPendingPrompt, rehydratePendingPrompts, rehydrateAndReplay, reopenPendingPrompt, surfaceNextForDisplay, surfaceParkedPrompt } from "./resurface";
 import { surfaceNextForDisplay } from "./resurface";
 export { showQuestionCard };
 
@@ -200,7 +201,7 @@ export const secretCardHooks: SecretCardHooks = {
     }
     rerenderSidebar();
     refreshActiveCardAskers();
-    const shownOn = displayIdOf(payload);
+    const shownOn = shownWindowOf(payload);
     if (shownOn) surfaceNextForDisplay(shownOn);
   },
   // A lambda, not the function itself: question-submit imports this module, and a
@@ -447,7 +448,7 @@ export function handlePromptResolved(id: string, durable = false): void {
   const sid = findSessionForPendingId(id);
   // Read before the slot is cleared: the window that showed this prompt is the
   // one that may now owe Joe its next card.
-  const shownOn = sid ? displayIdOf(peekPendingPrompt(sid)?.payload ?? {}) : undefined;
+  const shownOn = sid ? shownWindowOf(peekPendingPrompt(sid)?.payload ?? {}) : undefined;
   clearPendingPromptById(id);
   // An Allow/Deny card has no draft to protect, and a permission prompt is never
   // `durable`, so without this its card stayed up after the phone answered it (the

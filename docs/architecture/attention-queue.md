@@ -92,6 +92,17 @@ spans every project, and a phone or peer machine gets it only after a slice scop
 webview's `invoke` is "Command not found" and Jarvis draws none of the queue (0.2.185 shipped so).
 `tests/jarvis-queue-ipc-wired.test.mjs` pins the wrapper.
 
+## Answering from the Jarvis window
+
+A question, permission or secret item is also answered where Joe works, on the Jarvis window: the permission gate
+(`views/sessions/permission-modal/gating.ts`) treats a selected Jarvis chat (`isJarvisChat`) as the window for every chat's
+open cards. `isForSelectedSession` accepts any chat's prompt there, `shownWindowOf` names the Jarvis chat as the card's
+window (picker, next-card queue), `parkedAskersShownIn` lists every parked asker, and a reload re-parks every chat's
+cards from the daemon (`resurface.ts`). The card's `session_id` stays the answer target, so the answer goes to the asking
+chat. The Feed row of such an item carries the prompt id (`FeedAskRef.promptId`, the queue's `source.id`) and its Reply
+calls `bringUpPrompt` to bring that card up in place, falling back to opening the chat. Any other window shows only its
+own cards. Test: `tests/jarvis-window-offers-every-chats-cards.test.mjs`.
+
 ## Not verified
 
 No live daemon run against real data, no real-Mac run, and the new Rust and JS tests were not proven red against a deliberately

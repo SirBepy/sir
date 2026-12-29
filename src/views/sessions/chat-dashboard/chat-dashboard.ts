@@ -1146,10 +1146,14 @@ export class ChatDashboard {
     }
     const ask = row.ask;
     if (ask && !row.tiny) {
-      // Another project's ask (the Jarvis chat's Feed): a question, permission or secret card waits in that chat's own
-      // window, so Reply opens it. Anything else is a message to that chat, quoted the way a reply to this chat is.
+      // Another project's ask (the Jarvis chat's Feed): a question, permission or secret card is offered in this window
+      // too, so Reply brings it up here; without it (not on screen, held behind another chat's slot) it opens that chat.
+      // Anything else is a message to that chat, quoted the way a reply to this chat is.
       if (WAITS_IN_ITS_CHAT.has(ask.kind)) {
-        void import("../session-controls").then((m) => m.openChatById(ask.chatId));
+        void import("../permission-modal").then((p) => {
+          if (ask.promptId && p.bringUpPrompt(ask.promptId)) return;
+          void import("../session-controls").then((m) => m.openChatById(ask.chatId));
+        });
         return;
       }
       const lead = replyLead(row.verdict || row.text);
