@@ -154,6 +154,11 @@ export interface RenderedMessage {
   output?: ContentBlock;
   is_error?: boolean;
   streaming?: boolean;
+  /** A bubble that was typed live and then closed without its finalized text
+   *  (a later block, a tool card or a new turn came first). The transcript's
+   *  copy of the same text claims it in place instead of drawing a second
+   *  bubble (claimStreamedBubble). */
+  streamedOnly?: boolean;
   ts: number;
   /** Set on tool_use events that are child calls dispatched by a subagent.
    *  Equals the tool_use id of the parent Agent/Task dispatch. Null for

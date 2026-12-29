@@ -272,6 +272,28 @@ function growOvertakenReply(
   return true;
 }
 
+/** A finalized text whose live-typed bubble already closed (a later block, a
+ *  tool card or a turn boundary came first; the runner never finalizes those, only
+ *  the transcript does) completes that bubble in place. Drawing it as a new row
+ *  showed the same answer twice, once above and once below the cards between.
+ *  The newest such bubble whose text the final starts with is the one, searched
+ *  back to the last message Joe sent. */
+function claimStreamedBubble(r: ChatRenderer, final: RenderedMessage): boolean {
+  const finalText = blocksToText(final.content ?? []).trim();
+  if (!finalText) return false;
+  for (let i = r.messages.length - 1; i >= 0; i--) {
+    const m = r.messages[i]!;
+    if (m.kind === "user") return false;
+    if (m.kind !== "assistant" || !m.streamedOnly || m.parentToolUseId) continue;
+    const typed = blocksToText(m.content ?? []).trim();
+    if (!typed || !finalText.startsWith(typed)) continue;
+    r.messages[i] = { ...m, content: final.content, streamedOnly: false };
+    r.dirtyIndices.add(i);
+    return true;
+  }
+  return false;
+}
+
 export function handleAssistantMessageEvent(
   r: ChatRenderer,
   ev: Extract<ChatEvent, { type: "assistant_message" }>,
@@ -342,7 +364,7 @@ export function handleAssistantMessageEvent(
   } else {
     const joined = blocksToText(ev.content);
     if (r.streamingIndex !== null) {
-      r.messages[r.streamingIndex] = msg;
+      r.messages[r.streamingIndex] = (ev as { streamedOnly?: boolean }).streamedOnly ? { ...msg, streamedOnly: true } : msg;
       r.dirtyIndices.add(r.streamingIndex);
       r.streamingIndex = null;
       r.auqPendingResult = false;
@@ -365,7 +387,7 @@ export function handleAssistantMessageEvent(
       // Re-emit suppressed: no status update - the post-AUQ final will
       // fire setTurnStatus when it arrives via its own streaming path.
     } else {
-      r.messages.push(msg);
+      if (!claimStreamedBubble(r, msg)) r.messages.push(msg);
       r.setTurnStatus(detectStatusToken(joined));
     }
   }

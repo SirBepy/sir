@@ -138,6 +138,14 @@ export class DeliveryPolicy {
     const blockChanged = !!acc && block !== acc.block;
     // A block change restarts the accumulator; finalize the OLD synth first (todo 693).
     if (blockChanged && acc!.evRef) this.finalizeStreamRef(entry, acc!.evRef);
+    // The runner never delivers a finalized copy of a block a later block
+    // superseded (only the turn's last text rides the `result` line), so the
+    // transcript watcher's copy of it would draw the same text a second time.
+    // Not `assistantFinal`: a new block opening with the same words must not
+    // be swallowed as a partial of this one.
+    if (blockChanged && acc!.text) {
+      entry.recent.push({ sig: `a:${acc!.text}`, text: acc!.text, assistantFinal: false, ts: Date.now(), source: "runner" });
+    }
     const nextRef = blockChanged ? null : (acc?.evRef ?? null);
     if (ev.snapshot) {
       if (acc && block === acc.block && seq <= acc.seq) return; // stale resync
@@ -178,7 +186,7 @@ export class DeliveryPolicy {
   private finalizeStreamRef(entry: CacheEntry, ref: ChatEvent): void {
     const idx = entry.events.lastIndexOf(ref);
     if (idx === -1) return;
-    const finalized = { ...ref, streaming: false } as ChatEvent;
+    const finalized = { ...ref, streaming: false, streamedOnly: true } as unknown as ChatEvent;
     entry.events[idx] = finalized;
     entry.subscribers.forEach((fn) => {
       try { fn(finalized); } catch { /* ignore */ }

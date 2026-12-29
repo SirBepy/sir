@@ -157,7 +157,7 @@ export function flushRender(r: ChatRenderer): void {
 export function finalizeStreamingBubble(r: ChatRenderer): void {
   if (r.streamingIndex === null) return;
   const existing = r.messages[r.streamingIndex] as RenderedMessage;
-  r.messages[r.streamingIndex] = { ...existing, streaming: false };
+  r.messages[r.streamingIndex] = { ...existing, streaming: false, streamedOnly: true };
   r.dirtyIndices.add(r.streamingIndex);
   r.streamingIndex = null;
 }
