@@ -185,6 +185,11 @@ pub fn on_finished(state: &Arc<DaemonState>, sub_id: &str) {
     if work {
         notice = format!("{notice} {START_WORK}");
     }
+    // A report-back finish that leaves nothing queued ends the project's work: the wake carries
+    // the same wrap-up ask as the last-one-out wake, so the Feed hears what got done and what is next.
+    if reported && !unmet && !work && super::last_out::queue_finished(state, &parent) {
+        notice = format!("{notice} {}", super::last_out::WRAP_UP);
+    }
     // A waking sub's rider line carries no round sentence (`back.rs`), so the wake is the
     // one place the main chat hears that nothing continues this round.
     if super::back::round_is_unfollowed(state, &parent, sub_id, &name) {
@@ -259,6 +264,25 @@ mod tests {
         let queues = st.repo_channel_wakes.lock().unwrap();
         let line = queues.get(&main).and_then(|q| q.front()).expect("Jarvis is woken");
         assert!(line.code_built && line.text.contains("\"zng-app-fix-header\""), "{}", line.text);
+    }
+
+    #[tokio::test]
+    async fn the_last_report_back_finish_asks_for_a_done_message_with_next_steps_and_an_earlier_one_does_not() {
+        let _data = super::super::TempDataDir::new();
+        let st = state();
+        let (main, sub) = sub_of(&st, "wake-wrap", "Fix login", true);
+        let other = "wake-wrap-busy";
+        st.registry.upsert_interactive(other, std::path::Path::new("."), "proj", "2026-12-04T00:00:00Z");
+        st.registry.set_subchat_of(other, Some(main.clone()));
+        st.registry.set_busy(other, true);
+        on_finished(&st, &sub);
+        assert!(!woken_text(&st, &main).contains("next_actions"), "another sub still runs");
+        st.repo_channel_wakes.lock().unwrap().clear();
+        st.registry.set_busy(other, false);
+        st.registry.set_subchat_finished(other, true);
+        on_finished(&st, &sub);
+        let text = woken_text(&st, &main);
+        assert!(text.contains(super::super::last_out::WRAP_UP), "{text}");
     }
 
     #[tokio::test]

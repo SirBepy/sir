@@ -22,11 +22,15 @@ fn armed<R>(f: impl FnOnce(&mut HashMap<String, HashSet<(String, u32)>>) -> R) -
     f(ARMED.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashMap::new))
 }
 
+/// The ask that closes a project's queue (Joe, 2026-12-29): one Feed message, what got done, and the
+/// next steps as reply chips. Fixed text, like the notice it rides on.
+pub(super) const WRAP_UP: &str = "Send Joe one report message: what got done (deployed, released, merged), and your suggested next steps as next_actions, each a reply he can click to accept. Leave next_actions out only when nothing at all is left to do.";
+
 /// The wake text. A count and fixed words: no byte a sub wrote.
 fn notice(finished: usize, plan_open: bool, round_open: bool) -> String {
     let s = if finished == 1 { "" } else { "s" };
     let mut text = format!(
-        "Nothing is running and nothing is queued, and {finished} sub{s} finished since your last turn. Read what came back (the subchat tool: action status), queue any work that is left, and send Joe one short line on where things stand."
+        "Nothing is running and nothing is queued, and {finished} sub{s} finished since your last turn. Read what came back (the subchat tool: action status), queue any work that is left. {WRAP_UP}"
     );
     if plan_open {
         text = format!("{text} {}", super::wake::PLAN_NUDGE);
@@ -81,6 +85,12 @@ fn outstanding(state: &DaemonState, m: &Member) -> bool {
         })
 }
 
+/// Whether nothing of `main`'s family runs, queues or waits and no run holds more lanes: the
+/// queue Joe set up for the project is finished. The main chat's own state is not asked.
+pub(super) fn queue_finished(state: &DaemonState, main: &str) -> bool {
+    !super::run::has_open_run(main) && !family::live_subs(state, main).iter().any(|m| outstanding(state, m))
+}
+
 /// Whether `main` sits idle with nothing that would bring it a turn.
 fn stranded(state: &DaemonState, main: &str) -> bool {
     let Some(inst) = state.registry.get(main) else { return false };
@@ -91,9 +101,8 @@ fn stranded(state: &DaemonState, main: &str) -> bool {
         && !super::put_away::is_gated(state, main)
         && !super::pause::is_paused(&inst, chrono::Utc::now().timestamp())
         && !super::closing::is_closing(main)
-        && !super::run::has_open_run(main)
+        && queue_finished(state, main)
         && !state.repo_channel_wakes.lock().unwrap().get(main).is_some_and(|q| q.iter().any(|l| l.code_built))
-        && !family::live_subs(state, main).iter().any(|m| outstanding(state, m))
 }
 
 /// Forgets the finishes in `seen`, all heard of. Never the whole entry: a finish armed
@@ -388,6 +397,9 @@ mod tests {
             assert!(!n.contains('\u{2014}') && !n.contains('"'), "{n}");
         }
         assert!(notice(1, false, false).contains("1 sub finished"));
+        for n in [notice(1, false, false), notice(2, true, true)] {
+            assert!(n.contains(WRAP_UP) && n.contains("next_actions") && n.contains("deployed, released, merged"), "{n}");
+        }
         assert!(notice(3, true, false).contains("write_plan"));
         assert!(notice(1, false, true).contains(wake::ROUND_NUDGE) && !notice(1, false, false).contains(wake::ROUND_NUDGE));
     }

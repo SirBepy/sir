@@ -5,9 +5,9 @@
 //! record of what it hid (`sessions::auto_hidden`) so it only ever brings back its own.
 //!
 //! A chat is idle when [`blocker`] finds nothing: it and its subs are not working, no card is
-//! open, nothing waits on Joe, no draft is unsent, Joe has viewed its latest result (the
-//! daemon's `viewed_at_ms` mark, so he sees a result before the chat can go quiet), and it is not
-//! pinned. The clock restarts whenever any of that stops being true, and starts no earlier than
+//! open, nothing waits on Joe, its Feed is cleared (the attention queue holds nothing of it), no
+//! draft is unsent, Joe has viewed its latest result (the daemon's `viewed_at_ms` mark, so he
+//! sees a result before the chat can go quiet), and it is not pinned. The clock restarts whenever any of that stops being true, and starts no earlier than
 //! Joe's last view of the chat. A chat he has open stays awake because his window renews its
 //! viewed mark every minute while the chat is on screen (`chat-seen.ts`, `startViewedHeartbeat`).
 //!
@@ -36,11 +36,12 @@ use crate::sessions::message_drafts::{self as drafts_store, DraftState, MessageD
 use crate::sessions::{auto_hidden, chat_config};
 use crate::types::Instance;
 
-/// How long a chat must stay idle before it hides.
-pub const AUTO_HIDE_AFTER: Duration = Duration::from_secs(10 * 60);
+/// How long a chat must stay idle before it hides: Joe has not used it, and nothing has worked in
+/// it, for this long (Joe, 2026-12-29: "over six hours"; ten minutes dismissed projects too early).
+pub const AUTO_HIDE_AFTER: Duration = Duration::from_secs(6 * 60 * 60);
 
-/// Overrides [`AUTO_HIDE_AFTER`] with a number of seconds, for a live run that cannot wait ten
-/// minutes. Read once, on first use.
+/// Overrides [`AUTO_HIDE_AFTER`] with a number of seconds, for a live run that cannot wait six
+/// hours. Read once, on first use.
 pub const HIDE_SECS_ENV: &str = "CC_AUTO_HIDE_SECS";
 
 /// A draft this old is stale and holds nothing back (the heads' pencil ignores it too).
@@ -73,6 +74,9 @@ pub struct Facts {
     pub subs_unviewed: bool,
     /// The chat holds a draft still to send.
     pub draft: bool,
+    /// The Feed still holds a card of this chat that waits on Joe, or the queue could not be read
+    /// (an unknown never counts as cleared).
+    pub feed_open: bool,
     /// When Joe last had this chat on screen (epoch ms, 0 = never).
     pub viewed_ms: i64,
     /// Epoch ms this daemon started (0 = no floor). `last_event_at` is not stored, so a restored
@@ -142,6 +146,9 @@ pub fn blocker(i: &Instance, f: &Facts) -> Option<&'static str> {
     }
     if f.draft {
         return Some("it holds a draft");
+    }
+    if f.feed_open {
+        return Some("its Feed is not cleared");
     }
     if unviewed(i.last_event_at.as_deref(), f.viewed_ms, f.boot_ms) {
         return Some("its latest result is unviewed");
@@ -273,6 +280,20 @@ impl Drafts {
     }
 }
 
+/// The chats whose Feed holds a card that waits on Joe, read once per sweep. `None` once the read
+/// failed: every chat then counts as not cleared.
+#[derive(Default)]
+struct FeedChats(Option<Option<HashSet<String>>>);
+
+impl FeedChats {
+    async fn holds(&mut self, state: &Arc<DaemonState>, id: &str) -> bool {
+        if self.0.is_none() {
+            self.0 = Some(crate::daemon::attention::queue_now(state).await.ok().map(|q| q.items.into_iter().map(|it| it.chat_id).collect()));
+        }
+        self.0.as_ref().and_then(Option::as_ref).map_or(true, |chats| chats.contains(id))
+    }
+}
+
 fn viewed_ms_of(id: &str) -> i64 {
     chat_config::get(id).map_or(0, |c| c.viewed_at_ms)
 }
@@ -298,7 +319,7 @@ fn sub_facts(state: &DaemonState, main: &str, main_viewed: i64, boot: i64) -> (b
     (working, unviewed)
 }
 
-async fn facts_for(state: &Arc<DaemonState>, i: &Instance, drafts: &mut Drafts) -> Facts {
+async fn facts_for(state: &Arc<DaemonState>, i: &Instance, drafts: &mut Drafts, feed: &mut FeedChats) -> Facts {
     // The viewed mark is read first: the cheap row-only check below compares the chat's last
     // result with it, so a default of 0 would call every chat that ever ran "unviewed".
     let mut f = Facts { viewed_ms: viewed_ms_of(&i.session_id), boot_ms: boot_ms(), ..Facts::default() };
@@ -310,6 +331,7 @@ async fn facts_for(state: &Arc<DaemonState>, i: &Instance, drafts: &mut Drafts) 
     f.open_prompt = crate::daemon::lifecycle::has_open_prompt(state, &i.session_id).await;
     (f.subs_working, f.subs_unviewed) = sub_facts(state, &i.session_id, f.viewed_ms, f.boot_ms);
     f.draft = drafts.owns(&i.project_id, &i.session_id);
+    f.feed_open = feed.holds(state, &i.session_id).await;
     f
 }
 
@@ -373,6 +395,7 @@ async fn candidates(state: &Arc<DaemonState>) -> Vec<(Instance, Facts)> {
     let hidden: HashSet<String> = merged_lists(state).sessions.into_iter().collect();
     let auto = auto_hidden::list();
     let mut drafts = Drafts::default();
+    let mut feed = FeedChats::default();
     let mut rows = Vec::new();
     for i in state.registry.list() {
         if hidden.contains(&i.session_id) {
@@ -386,7 +409,7 @@ async fn candidates(state: &Arc<DaemonState>) -> Vec<(Instance, Facts)> {
             }
             auto_hidden::clear_shown(&i.session_id);
         }
-        let f = facts_for(state, &i, &mut drafts).await;
+        let f = facts_for(state, &i, &mut drafts, &mut feed).await;
         rows.push((i, f));
     }
     rows
@@ -412,7 +435,7 @@ pub async fn sweep(state: &Arc<DaemonState>) {
 async fn hide(state: &Arc<DaemonState>, id: &str) {
     let Some(row) = state.registry.get(id) else { return };
     let mut drafts = Drafts::default();
-    let f = facts_for(state, &row, &mut drafts).await;
+    let f = facts_for(state, &row, &mut drafts, &mut FeedChats::default()).await;
     if blocker(&row, &f).is_some() {
         seen_idle().remove(id);
         return;

@@ -71,6 +71,7 @@ fn every_listed_condition_blocks_a_hide() {
         ("open card", Box::new(|_, f| f.open_prompt = true)),
         ("a sub working", Box::new(|_, f| f.subs_working = true)),
         ("a draft", Box::new(|_, f| f.draft = true)),
+        ("a Feed card that waits on Joe", Box::new(|_, f| f.feed_open = true)),
         ("unviewed result", Box::new(|i, _| i.last_event_at = Some(RESULT.into()))),
         ("a sub finished unviewed", Box::new(|_, f| f.subs_unviewed = true)),
     ];
@@ -267,6 +268,35 @@ fn only_an_open_fresh_unsent_draft_holds_a_chat_visible() {
     assert!(!open(draft(DraftState::Archived, "me", None, fresh, &[false])), "archived");
     assert!(!open(draft(DraftState::NeedsYou, "me", None, "2026-11-10T11:00:00Z", &[false])), "stale after a week");
     assert!(!open(draft(DraftState::NeedsYou, "me", None, fresh, &[true, true])), "every wording posted");
+}
+
+#[test]
+fn the_default_quiet_stretch_is_six_hours() {
+    // Joe, 2026-12-29: a project is dismissed only after he has not used it, and nothing has worked
+    // in it, for over six hours.
+    assert_eq!(AUTO_HIDE_AFTER, Duration::from_secs(6 * 60 * 60));
+    assert_eq!(parse_secs(None), Duration::from_secs(21_600));
+}
+
+#[tokio::test]
+async fn a_chat_stays_while_its_feed_holds_a_card_and_an_unreadable_feed_counts_as_not_cleared() {
+    let st = state();
+    let mut known = FeedChats(Some(Some(["busy-feed".to_string()].into())));
+    assert!(known.holds(&st, "busy-feed").await, "a card waits on Joe");
+    assert!(!known.holds(&st, "cleared").await, "its Feed is cleared");
+    let mut unknown = FeedChats(Some(None));
+    assert!(unknown.holds(&st, "cleared").await, "the queue could not be read, so nothing is cleared");
+}
+
+#[tokio::test]
+async fn a_chat_with_an_empty_feed_hides_through_the_real_attention_queue() {
+    let _data = TempDataDir::new();
+    let st = state();
+    add(&st, "rem");
+    let mut feed = FeedChats::default();
+    assert!(!feed.holds(&st, "rem").await, "an empty Feed holds nothing");
+    hide(&st, "rem").await;
+    assert_eq!(hidden_ids(&st), vec!["rem".to_string()], "nothing in the Feed, so the chat hides");
 }
 
 #[test]
