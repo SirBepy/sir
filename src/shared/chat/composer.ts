@@ -12,6 +12,8 @@ import { nextSendOrder, PutBack } from "./restore-order";
 import { SlashProvider } from "./caret-popup/providers/slash";
 import { slashProviderOfAccount } from "./provider-commands";
 import { FileProvider } from "./caret-popup/providers/file";
+import { ProjectProvider } from "./caret-popup/providers/project";
+import type { ProjectChoice } from "./project-mentions";
 import { insertAtCaret } from "./caret-popup/insert-at-caret";
 import type { ChatRenderer } from "./chat-renderer";
 import { parseBuiltin, HANDLERS, type BuiltinContext } from "./builtins";
@@ -83,6 +85,8 @@ export interface ComposerOptions {
   /** The chat's own idle placeholder in place of "Type a message" (the Jarvis chat takes asks for any project), or
    *  null for the default. Offline, read-only and blocked still beat it. */
   idlePlaceholder?: () => string | null;
+  /** The projects "@" lists in place of files (the Jarvis chat). Read at each keystroke; an empty list leaves "@" on files. */
+  atProjects?: () => readonly ProjectChoice[];
   /** Stage the built blocks as a held message (while busy, or frozen-hold). */
   onStage?: (blocks: ContentBlock[]) => boolean | void;
   /** True when a held set exists for the active session. When not busy but
@@ -161,6 +165,7 @@ export class Composer {
   private sendBtn: HTMLButtonElement | null = null;
   private slash: SlashProvider | null = null;
   private file: FileProvider | null = null;
+  private project: ProjectProvider | null = null;
   private field: ComposerFieldWiring | null = null;
   private destroyed = false;
   private sending = false;
@@ -293,6 +298,7 @@ export class Composer {
     });
     this.file = new FileProvider();
     this.file.start(opts.projectDir ?? null);
+    if (opts.atProjects) this.project = new ProjectProvider(opts.atProjects);
     this.render();
     document.addEventListener("visibilitychange", this._visibilityHandler);
     window.addEventListener("focus", this._windowFocusHandler);
@@ -336,6 +342,7 @@ export class Composer {
     this.slash = null;
     this.file?.stop();
     this.file = null;
+    this.project = null;
     if (!this.opts.embedded) _composerInstanceCount = Math.max(0, _composerInstanceCount - 1);
   }
 
@@ -492,6 +499,7 @@ export class Composer {
       attachments: this.att,
       slash: this.slash ?? undefined,
       file: this.file ?? undefined,
+      project: this.project ?? undefined,
       voice: this.cv,
       computeHighlightHtml: () => this.highlight.computeHtml(),
       // Send stays clickable on an empty box: a held set still flushes through it.

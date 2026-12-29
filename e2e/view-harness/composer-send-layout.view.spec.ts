@@ -186,3 +186,5 @@ for (const [name, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
 // Reviewed 2026-12-15 (message box: removed chips narrow away, the box height follows its content, a live dictation is held across a card redraw): nothing this spec asserts changed, and it passes.
 // Rechecked 2026-12-17: touch sizing now needs (pointer: coarse) too, and this spec's contract still holds.
 // Reviewed 2026-12-26 (the "+" menu gained Take a photo between Attach image and Attach file, opening a webcam dialog on a desktop and the camera app on a phone): nothing this spec asserts changed, and it passes.
+
+// Reviewed 2026-12-29 (Jarvis's box lists projects on @, a new project picker row in the caret popup): what this spec asserts is unchanged, run after the change.

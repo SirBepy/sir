@@ -24,7 +24,8 @@ import { syncChats } from "./sidebar";
 import { sendWithFailureRecovery } from "./send-with-failure-recovery";
 import { refreshNextChips } from "./next-chip-strip";
 import { isTouchPhone } from "../../shared/mobile-viewport";
-import { pageProjectFor, withProjectTag } from "./project-page";
+import { pageProjectFor, withMentionTags, withProjectTag } from "./project-page";
+import { projectChoices } from "./project-main-chats";
 
 /** The Jarvis chat's idle message box text. */
 export const JARVIS_PLACEHOLDER = "Tell Jarvis what to do, any project";
@@ -46,7 +47,9 @@ export function mountComposer(
   // only fires for an explicit "send now" click.
   const sendBundle = async (typed: ContentBlock[]): Promise<void> => {
     // On a project's page the message is about that project (project-page.ts).
-    const blocks = withProjectTag(typed, sessionId);
+    // "@name" picked in Jarvis's box tags the project too, so a message that names another project goes there.
+    const isJarvis = !!(state.sessions.find((s) => s.session_id === sessionId) ?? sess).jarvis;
+    const blocks = withMentionTags(withProjectTag(typed, sessionId), isJarvis ? projectChoices() : [], pageProjectFor(sessionId)?.path ?? null);
     const inst = state.sessions.find((s) => s.session_id === sessionId);
     if (inst?.frozen) {
       try {
@@ -91,6 +94,8 @@ export function mountComposer(
     onSend: sendBundle,
     readOnlyReason: () => (inPutAwayFamily(sess, state.sessions) ? "Put away - read-only until it is reopened" : null),
     // Jarvis takes work for every project, so its box says so (docs/design/jarvis-home/ picture 1).
+    // "@" lists projects in Jarvis's box (empty elsewhere, where "@" stays on files).
+    atProjects: () => ((state.sessions.find((s) => s.session_id === sessionId) ?? sess).jarvis ? projectChoices() : []),
     idlePlaceholder: () => {
       const page = pageProjectFor(sessionId);
       if (page) return `Tell Jarvis what to do in ${page.name}`;

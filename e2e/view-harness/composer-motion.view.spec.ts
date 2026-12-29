@@ -147,3 +147,5 @@ test("the field's height animates when typed text wraps to a second line", async
 // Reviewed 2026-12-26 (the "+" menu gained Take a photo between Attach image and Attach file, opening a webcam dialog on a desktop and the camera app on a phone): nothing this spec asserts changed, and it passes.
 
 // Reviewed 2026-12-26 (Round R3a: the chat heads are gone, syncChats replaces renderSidebar, Jarvis is the way into a chat): what this spec asserts is unchanged, run after it and passing.
+
+// Reviewed 2026-12-29 (Jarvis's box lists projects on @, a new project picker row in the caret popup): what this spec asserts is unchanged, run after the change.

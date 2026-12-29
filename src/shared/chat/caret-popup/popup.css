@@ -150,3 +150,28 @@
     font-size: 18px;
   }
 }
+
+/* Project picker row (Jarvis's "@"): the project's face beside its name and folder. */
+.caret-popup .row--project {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.caret-popup .row--project .row-face {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+}
+.caret-popup .row--project .row-text {
+  min-width: 0;
+  flex: 1;
+}
+.caret-popup .row--project .row-text .head {
+  font-family: inherit;
+}
+@media (max-width: 768px) and (pointer: coarse) {
+  .caret-popup .row--project { min-height: var(--control-h); box-sizing: border-box; }
+}

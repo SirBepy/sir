@@ -80,6 +80,12 @@ export function projectPathOf(projectId: string): string | null {
   return rows.find((r) => r.id === projectId)?.path ?? null;
 }
 
+/** Every project "@" can name in Jarvis's box: the configured ones with a folder of their own, in the
+ *  order the project list gives. Empty before the projects load; the "No project" folder is no project. */
+export function projectChoices(): Array<{ name: string; path: string }> {
+  return rows.filter((r) => !isNoProjectPath(r.path)).map((r) => ({ name: r.name, path: r.path }));
+}
+
 /** The configured project whose folder is `cwd`: its id and name, or null for a folder that is none. */
 export function projectAt(cwd: string): { id: string; name: string } | null {
   const row = rows.find((r) => samePath(r.path, cwd));

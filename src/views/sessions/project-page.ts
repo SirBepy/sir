@@ -8,6 +8,8 @@ import { isRemote } from "../../shared/transport";
 import { showToast } from "../../shared/toast";
 import type { ContentBlock } from "../../types/ipc.generated";
 import { jarvisTag, projectAt } from "./project-main-chats";
+import { mentionedProjects } from "../../shared/chat/project-mentions";
+import { blocksToText } from "../../shared/chat/content-blocks";
 import { cwdToProjectName } from "./sessions-helpers";
 import { chatHome } from "./chats-by-project-model";
 import { state } from "./state";
@@ -75,6 +77,16 @@ export function withProjectTag(blocks: ContentBlock[], sessionId: string): Conte
   const project = pageProjectFor(sessionId);
   if (!project) return blocks;
   return [{ type: "text", text: `${jarvisTag(project.name, project.path)}\n\n` } as ContentBlock, ...blocks];
+}
+
+/** A message that names a project with "@name" (the picker in Jarvis's box) goes tagged with it, one line per
+ *  project, so Jarvis starts the work in that repo and never guesses. The project a page already tags is skipped. */
+export function withMentionTags(blocks: ContentBlock[], projects: readonly { name: string; path: string }[], skipPath: string | null = null): ContentBlock[] {
+  const tags = mentionedProjects(blocksToText(blocks), projects)
+    .filter((p) => !skipPath || p.path !== skipPath)
+    .map((p) => jarvisTag(p.name, p.path));
+  if (!tags.length) return blocks;
+  return [{ type: "text", text: `${tags.join("\n")}\n\n` } as ContentBlock, ...blocks];
 }
 
 /** Back to Jarvis's own screen. */

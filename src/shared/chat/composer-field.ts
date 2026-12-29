@@ -18,6 +18,7 @@ import type { ComposerCoreOptions } from "./composer-core/types";
 import type { SuggestProvider } from "./caret-popup/types";
 import { SlashProvider } from "./caret-popup/providers/slash";
 import { FileProvider } from "./caret-popup/providers/file";
+import type { ProjectProvider } from "./caret-popup/providers/project";
 import { ComposerAttachments, type Attachment, type PastedBlock } from "./composer-attachments";
 import type { LightboxComposerBridge } from "./lightbox";
 import { hasLeavingChip } from "./attachment-exit";
@@ -170,6 +171,8 @@ export interface WireComposerFieldOpts
   projectDir?: string | null;
   slash?: SlashProvider;
   file?: FileProvider;
+  /** Takes "@" before `file`: a box that points at projects (Jarvis) lists them, not files. */
+  project?: ProjectProvider;
   voice?: ComposerVoice;
   /** Rows the host adds under Attach and Voice in the "+" menu; read when the menu opens. */
   menu?(anchor: HTMLElement): ComposerMenuItem[];
@@ -462,7 +465,7 @@ export function wireComposerField(row: HTMLElement, opts: WireComposerFieldOpts)
     onSend: _onSend, onSubmit: _onSubmit, canSend: _canSend, isReady: _isReady, onEnterKey, keepEnabled: _keepEnabled,
     keepUntilSent: _keepUntilSent,
     disabled: _disabled, attachments: _attachments, external: _external, projectDir: _projectDir, slash: _slash,
-    file: _file, voice: _voice, menu: _menu, hasMenu: _hasMenu, enterIsNewline, onInput, onResize, computeHighlightHtml,
+    file: _file, project: _project, voice: _voice, menu: _menu, hasMenu: _hasMenu, enterIsNewline, onInput, onResize, computeHighlightHtml,
     onCtrlEnter,
     ...coreOpts
   } = opts;
@@ -474,7 +477,7 @@ export function wireComposerField(row: HTMLElement, opts: WireComposerFieldOpts)
     textarea,
     highlightEl: row.querySelector<HTMLElement>(".composer-highlight"),
     anchor: coreOpts.anchor ?? row,
-    providers: disabled ? [] : ([slash, ...(file ? [file] : [])] as unknown as SuggestProvider<unknown>[]),
+    providers: disabled ? [] : ([slash, ...(opts.project ? [opts.project] : []), ...(file ? [file] : [])] as unknown as SuggestProvider<unknown>[]),
     paste,
     computeHighlightHtml: computeHighlightHtml ?? (ownHighlight ? () => ownHighlight.computeHtml() : undefined),
     onInput: disabled ? undefined : () => { sync(); onInput?.(); },

@@ -207,3 +207,5 @@ test.describe("view-harness / composer Take a photo (phone)", () => {
     await expect(page.locator(".cam-capture")).toHaveCount(0);
   });
 });
+
+// Reviewed 2026-12-29 (Jarvis's box lists projects on @, a new project picker row in the caret popup): what this spec asserts is unchanged, run after the change.
