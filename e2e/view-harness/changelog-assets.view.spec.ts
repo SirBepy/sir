@@ -2948,3 +2948,115 @@ test("0.2.186 A project's new-chat box goes to Jarvis", async ({ page }) => {
   await shootUnion(page, boxes, V186, "new-chat-to-jarvis", 24);
 });
 // 0.2.186 entry added to src/changelog/entries.ts: contract unchanged (reviewed).
+
+const V187 = "0.2.187";
+test("0.2.187 A project's own page, with + New main chat", async ({ page }) => {
+  const CWD = "C:/Projects/claude_usage_in_taskbar";
+  const rows = [
+    sessionInstance({ session_id: "s-w", pid: 201, name: "Loop todos: cycle 3", cwd: CWD, busy: true, awaiting: "working" }),
+    sessionInstance({ session_id: "s-q", pid: 202, name: "Projects dashboard brainstorm", cwd: CWD, awaiting: "question" }),
+  ];
+  await page.setViewportSize({ width: 1032, height: 560 });
+  await mountView(page, {
+    view: "sessions",
+    invoke: {
+      ...SESSIONS_BASE_INVOKE, list_instances: rows, get_active_sessions: rows,
+      dashboard_list_targets: [], dashboard_snapshot: conductorSnapshot(), dashboard_history: conductorHistory(),
+      load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
+    },
+  });
+  await chatsLoaded(page);
+  await openChat(page, "s-q");
+  await page.keyboard.press("Control+Shift+D");
+  const root = page.locator(".pd-root.is-page");
+  await root.waitFor();
+  const chips = page.locator(".pd-qa-host.is-page");
+  await expect(chips.locator(".pd-chip").nth(1)).toHaveText("+ New main chat");
+  await page.waitForTimeout(900);
+  await page.addStyleTag({ content: "#test-build-banner { display: none !important; }" });
+  const boxes = [await root.locator(".pd-head").boundingBox(), await chips.boundingBox()].filter((b): b is NonNullable<typeof b> => !!b);
+  await shootUnion(page, boxes, V187, "project-page", 16);
+});
+test("0.2.187 Jarvis's subs sit under the project they run in", async ({ page }) => {
+  const JV = "C:/Users/joe/AppData/Roaming/sir/jarvis-home";
+  const CC = "C:/Projects/claude_conductor";
+  const proj = (id: string, name: string, p: string) => ({ id, name, path: p, avatar: null, created_at: "", last_active_at: null, main_chat_id: id === "p-jv" ? "jarvis" : null });
+  const sub = (id: string, name: string, cwd: string, project_id: string, over: Record<string, unknown> = {}) =>
+    sessionInstance({ session_id: id, name, cwd, project_id, busy: false, awaiting: null, subchat_of: "jarvis", ...over } as never);
+  const rows = [
+    sessionInstance({ session_id: "jarvis", name: "Jarvis", cwd: JV, project_id: "p-jv", jarvis: true, busy: true } as never),
+    sub("cc1", "Sidebar grouping fix", `${CC}/.claude/worktrees/sub-1/tree`, "p-cc", { busy: true }),
+    sub("cc2", "Project dashboard fix", `${CC}/.claude/worktrees/sub-2/tree`, "p-cc", { awaiting: "question" }),
+  ];
+  await openJarvis(page, "desktop", {
+    facts: false,
+    invoke: {
+      list_instances: rows, get_active_sessions: rows, list_subchats_on: ["jarvis"], attention_queue: { items: [] },
+      list_projects: [proj("p-jv", "jarvis-home", JV), proj("p-cc", "claude_conductor", CC)],
+      list_repo_groups: [],
+    },
+  });
+  const pane = page.locator("#session-pane");
+  const cc = pane.locator('.jpc-row[aria-label^="claude_conductor: "]');
+  await cc.click();
+  const pop = page.locator(".jpc-pop-plan");
+  await expect(pop).toContainText("Sidebar grouping fix");
+  await page.waitForTimeout(700);
+  await page.addStyleTag({ content: "#test-build-banner { display: none !important; }" });
+  const boxes = [await cc.boundingBox(), await pop.boundingBox()].filter((b): b is NonNullable<typeof b> => !!b);
+  await shootUnion(page, boxes, V187, "subs-under-project", 40);
+});
+test("0.2.187 A question card names the asking chat's project", async ({ page }) => {
+  const rows = [
+    sessionInstance({ session_id: "main", name: "CV redesign", pid: 101, cwd: "C:/Projects/cv_site", project_id: "p-cv" }),
+    sessionInstance({ session_id: "sub-a", name: "Review session code", pid: 102, subchat_of: "main", cwd: "C:/Projects/cv_site", project_id: "p-cv", busy: true }),
+  ];
+  await page.setViewportSize({ width: 1000, height: 720 });
+  await mountView(page, {
+    view: "sessions",
+    invoke: {
+      ...SESSIONS_BASE_INVOKE, list_instances: rows, get_active_sessions: rows, list_subchats_on: ["main"], get_project_icon: null,
+      get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
+      load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
+      respond_question: false, send_message: null, confirm_question_rendered: null, list_auto_accept: [], set_auto_accept: null,
+    },
+  });
+  await chatsLoaded(page);
+  await openChat(page, "main");
+  await page.locator("#session-pane .session-composer").waitFor();
+  await fireEvent(page, "question-requested", [{
+    id: "prompt-q", session_id: "sub-a", display_session_id: "main", seq: 1, sub_name: "Review session code",
+    title: "Which layout for the page?",
+    questions: [{ question: "Two columns or one?", header: "Layout", options: [{ label: "Two columns", description: "Wide, with a side list" }, { label: "One column", description: "Simple and narrow" }] }],
+  }]);
+  const card = page.locator(".prompt-card");
+  await card.waitFor();
+  await page.waitForTimeout(900);
+  await page.addStyleTag({ content: "#test-build-banner { display: none !important; }" });
+  await shoot(page, card, V187, "question-card-head", 20);
+});
+test.describe("0.2.187 phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+  test("0.2.187 The phone's chat menu holds Settings", async ({ page }) => {
+    const rows = [sessionInstance({ session_id: "a", name: "Fix the footer", pid: 101, model: "claude-opus-5-5", cwd: "C:/Projects/conductor", project_id: "p-cc", account_id: "acc-1" })];
+    await mountViewPhone(page, {
+      view: "sessions",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE, list_instances: rows, get_active_sessions: rows, list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+        list_accounts: [{ id: "acc-1", label: "personal", icon: "user", colour: "#8b5cf6", kind: "subscription" }],
+        get_git_info: { branch: "master", repo: "conductor", ahead: 3, behind: 0, sha: "abc1234", insertions: null, deletions: null },
+        context_status: { pct_used: 34, occupancy: 68000, window: 200000, window_known: true },
+      },
+    });
+    await chatsLoaded(page);
+    await openChat(page, "a");
+    await page.locator("#session-pane .session-composer textarea").waitFor();
+    await page.locator("#viewMoreBtn").tap();
+    await page.locator('.msheet[data-state="open"]').waitFor();
+    await expect.poll(() => page.locator(".msheet").evaluate((el) => (el as HTMLElement).style.getPropertyValue("--msheet-at"))).toBe("1");
+    await page.waitForTimeout(500);
+    await page.addStyleTag({ content: "#test-build-banner { display: none !important; }" });
+    await page.screenshot({ path: path.join(IMG, V187, "phone-menu-settings.png") });
+  });
+});
+// 0.2.187 entry added to src/changelog/entries.ts: contract unchanged (reviewed).

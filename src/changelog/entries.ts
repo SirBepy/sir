@@ -18,6 +18,10 @@
 // split reads only `image`, so a change nobody can see in the UI (a fix, a
 // "not there yet" list) is simply a card without one.
 
+import projectPage from "./img/0.2.187/project-page.png";
+import subsUnderProject from "./img/0.2.187/subs-under-project.png";
+import questionCardHead from "./img/0.2.187/question-card-head.png";
+import phoneMenuSettings from "./img/0.2.187/phone-menu-settings.png";
 import projectsCardMenu from "./img/0.2.186/projects-card-menu.png";
 import jarvisFeedProjects from "./img/0.2.186/jarvis-feed-projects.png";
 import newChatToJarvis from "./img/0.2.186/new-chat-to-jarvis.png";
@@ -170,6 +174,68 @@ export interface ChangelogEntry {
 }
 
 export const ENTRIES: ChangelogEntry[] = [
+  {
+    version: "0.2.187",
+    date: "2026-12-29",
+    items: [
+      {
+        icon: "ph-folder-open",
+        title: "Projects open their page",
+        caption: "Going into a project from Jarvis shows the project's page, with its chats and a New main chat button.",
+        image: projectPage,
+        alt: "A project's page with its chats listed and the + New chat and + New main chat buttons along the bottom",
+        details: [
+          "Open on the Projects card, its menu, the phone's project line and a Feed face all show the project's page, not one of its chats.",
+          "Ctrl+N on a project page or in a project chat starts a new main chat of that project, never Jarvis.",
+          "The project page has a + New main chat button.",
+        ],
+      },
+      {
+        icon: "ph-tree-structure",
+        title: "Jarvis's helpers sit in their project",
+        caption: "A chat Jarvis starts is listed under the project it works in, not under Jarvis.",
+        image: subsUnderProject,
+        alt: "The Projects card with a project's panel open, listing the two chats Jarvis has running in it",
+        details: [
+          "Each chat Jarvis starts shows on the row of the project it runs in.",
+          "A project's page counts those chats as live chats.",
+        ],
+      },
+      {
+        icon: "ph-question",
+        title: "Question cards say who asks",
+        caption: "A question card leads with the asking chat's project icon and a short title of its own.",
+        image: questionCardHead,
+        alt: "A question card whose head shows a project icon with a small chat type mark beside the title Which layout for the page",
+        details: [
+          "The card's head is the project's icon, big, with the kind of chat that is asking on its corner.",
+          "Next to it is a short title for the question, or the chat's name without the project's name.",
+          "The chips name the project the chat works in.",
+        ],
+      },
+      {
+        icon: "ph-dots-three-vertical",
+        title: "Phone menu holds Settings",
+        caption: "On the phone, Settings is the last row of a chat's three-dots menu.",
+        image: phoneMenuSettings,
+        alt: "The phone's chat menu open, with Hide chat, Project dashboard, More, Close session and Settings rows",
+        details: [
+          "Settings left the bottom bar and is now the last row of the chat's menu.",
+          "The recorder button is gone from the bottom bar.",
+          "The menu lists only what fits the chat you are in.",
+        ],
+      },
+      {
+        icon: "ph-arrow-u-up-left",
+        title: "Going back is instant",
+        caption: "Jarvis stays loaded behind other screens, so returning to it is immediate.",
+        details: [
+          "The Jarvis screen stays loaded while another chat or a project page is open, so going back is instant and keeps your place.",
+          "The chat header's round icon matches the icon the project lists give that chat, a check once it has finished.",
+        ],
+      },
+    ],
+  },
   {
     version: "0.2.186",
     date: "2026-12-28",
