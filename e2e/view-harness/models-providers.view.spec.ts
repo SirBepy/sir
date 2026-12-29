@@ -161,7 +161,7 @@ test.describe("view-harness / Accounts and Models & effort", () => {
   test("a cell left on its default names what it runs today, a set one shows its value and the row its chips", async ({ page }) => {
     await mountWho(page);
     // A job with no rule runs on its main chat's account at the tier default; a chat kind on Settings' default account.
-    await expect(face(cell(page, "research", "account"))).toHaveText("Main chat's");
+    await expect(face(cell(page, "research", "account"))).toHaveText("Same as main chat");
     await expect(face(cell(page, "research", "model"))).toHaveText("Sonnet (default)");
     await expect(face(cell(page, "research", "effort"))).toHaveText("Medium (default)");
     await expect(row(page, "research").locator(".mp-cell.is-dflt")).toHaveCount(3);
@@ -277,7 +277,7 @@ test.describe("view-harness / Accounts and Models & effort", () => {
     await expect.poll(() => savedRule(page, "build")).toBeUndefined();
     await page.locator("#mp-sh-done").click();
     await expect(row(page, "build").locator(".mp-cell.is-dflt")).toHaveCount(3);
-    await expect(face(cell(page, "build", "account"))).toHaveText("Main chat's");
+    await expect(face(cell(page, "build", "account"))).toHaveText("Same as main chat");
     await expect(row(page, "build").locator(".mp-then")).toHaveCount(0);
   });
 

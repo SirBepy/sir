@@ -276,28 +276,76 @@ fn a_rule_naming_a_deleted_or_api_credit_account_falls_through() {
     assert_eq!(run(&s, None, "build", Explicit::default()).account_id, None);
 }
 
+/// A chat Joe talks to, and the push gate, never land on a Google account through a rule.
 #[test]
-fn a_rule_naming_a_harness_account_falls_through() {
+fn a_chat_or_gate_rule_naming_a_harness_account_falls_through() {
     let mut accts = accounts();
     accts.push(account("g1", AccountKind::Harness, &[]));
-    let s = settings(&[("personal", &[("build", rule(Some("g1"), None, None))])]);
-    let r = resolve(&s, None, &accts, "build", Some("max-1"), Explicit::default());
-    assert_eq!(r.account_id, None);
+    for kind in ["main_chat", "new_chat", "gate"] {
+        let s = settings(&[("personal", &[(kind, rule(Some("g1"), None, None))])]);
+        let r = resolve(&s, None, &accts, kind, Some("max-1"), Explicit::default());
+        assert_eq!(r.account_id, None, "{kind}");
+    }
+}
+
+/// Settings > Models & effort offers a Google account for the jobs a sub does, so a rule on
+/// `build` (the implementer) routes the sub to Gemini. Every job kind but the gate may; an
+/// API-credit account is refused everywhere; a ChatGPT (Codex) account only for the reviewer.
+#[test]
+fn a_job_kind_rule_may_name_a_google_account() {
+    let mut accts = accounts();
+    accts.push(account("g1", AccountKind::Harness, &[]));
+    for kind in crate::daemon::subchats::kind::KINDS.iter().filter(|k| **k != "gate") {
+        let s = settings(&[("personal", &[(kind, rule(Some("g1"), None, None))])]);
+        let r = resolve(&s, None, &accts, kind, Some("max-1"), Explicit::default());
+        assert_eq!((r.account_id.as_deref(), r.sources.account), (Some("g1"), Source::GroupRule), "{kind}");
+    }
+    // A project's own override works the same way.
+    let p = project(None, &[("build", rule(Some("g1"), None, None))]);
+    let r = resolve(&settings(&[]), Some(&p), &accts, "build", Some("max-1"), Explicit::default());
+    assert_eq!((r.account_id.as_deref(), r.sources.account), (Some("g1"), Source::ProjectOverride));
+    let mut codex = account("cx", AccountKind::Harness, &[]);
+    codex.harness = Some(crate::accounts::model::HarnessConfig { provider: crate::accounts::HarnessProvider::Codex, ..Default::default() });
+    accts.push(codex);
+    let s = settings(&[("personal", &[("build", rule(Some("cx"), None, None))])]);
+    assert_eq!(resolve(&s, None, &accts, "build", Some("max-1"), Explicit::default()).account_id, None);
 }
 
 /// The reviewer of a Google sub may itself run on a Google account (it has no Claude to hand the
-/// review to), so the `sub_reviewer` rule is the one place a rule may name one. Every other kind
-/// still falls through, and an API-credit account is refused for it too.
+/// review to), so the `sub_reviewer` rule may name one, ChatGPT included. An API-credit account is refused for it too.
 #[test]
-fn only_the_sub_reviewer_rule_may_name_a_harness_account() {
+fn the_sub_reviewer_rule_may_name_a_harness_account() {
     let mut accts = accounts();
     accts.push(account("g1", AccountKind::Harness, &[]));
-    let s = settings(&[("personal", &[(SUB_REVIEWER_KIND, rule(Some("g1"), None, None)), ("build", rule(Some("g1"), None, None))])]);
+    let s = settings(&[("personal", &[(SUB_REVIEWER_KIND, rule(Some("g1"), None, None))])]);
     let r = resolve(&s, None, &accts, SUB_REVIEWER_KIND, Some("max-1"), Explicit::default());
     assert_eq!((r.account_id.as_deref(), r.sources.account), (Some("g1"), Source::GroupRule));
-    assert_eq!(resolve(&s, None, &accts, "build", Some("max-1"), Explicit::default()).account_id, None);
     let s = settings(&[("personal", &[(SUB_REVIEWER_KIND, rule(Some("credit"), None, None))])]);
     assert_eq!(resolve(&s, None, &accts, SUB_REVIEWER_KIND, Some("max-1"), Explicit::default()).account_id, None);
+}
+
+/// A main chat passes a Claude tier (the voice and default spawns do); a rule that moved the sub
+/// to a Google account must not turn that into "the account has no model sonnet".
+#[test]
+fn a_claude_tier_the_main_chat_passed_is_dropped_on_a_google_account_a_rule_picked() {
+    let mut g = account("g1", AccountKind::Harness, &[]);
+    g.harness = Some(crate::accounts::model::HarnessConfig {
+        models: vec![crate::accounts::model::HarnessModel { id: "gemini-4-hydrogen".into(), label: "Gemini 4".into(), efforts: vec!["low".into(), "medium".into()] }],
+        default_model: Some("gemini-4-hydrogen".into()),
+        ..Default::default()
+    });
+    let mut accts = accounts();
+    accts.push(g);
+    let s = settings(&[("personal", &[("build", rule(Some("g1"), None, None))])]);
+    let main = Explicit { model: Some("sonnet"), effort: Some("medium"), rule_binds: true, ..Default::default() };
+    let r = resolve(&s, None, &accts, "build", Some("max-1"), main);
+    assert_eq!(r.account_id.as_deref(), Some("g1"));
+    assert_ne!(r.model.as_deref(), Some("sonnet"), "{:?}", r.notes);
+    assert!(r.notes.iter().any(|n| n.contains("Google account")), "{:?}", r.notes);
+    // A model the rule names for the account is kept, and one the account lists is not dropped.
+    let s = settings(&[("personal", &[("build", rule(Some("g1"), Some("gemini-4-hydrogen"), Some("low")))])]);
+    let r = resolve(&s, None, &accts, "build", Some("max-1"), main);
+    assert_eq!((r.model.as_deref(), r.effort.as_deref()), (Some("gemini-4-hydrogen"), Some("low")));
 }
 
 /// `provider: "google"` names the account itself, so it is an explicit pick: no rule, range or

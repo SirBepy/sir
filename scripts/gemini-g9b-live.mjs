@@ -8,6 +8,8 @@
 //           script and finishes; the daemon runs the review (on the sub's own Google account).
 //   cmain   a Claude main chat starts a Google sub the same way. With `--reviewer claude` a `sub_reviewer`
 //           routing rule binds the Claude account, so the daemon's review of that Google sub runs on Claude.
+//   rule    a Claude main chat starts a sub with NO provider argument and a Claude model; a `build` routing rule
+//           (Settings > Models & effort) names the Google account, so the sub must run on Gemini.
 //   hooks   a plain Google chat: Joe's em dash rule refuses a chat tool call with an em dash (PreToolUse arm),
 //           and a reply with an em dash gets exactly one Stop follow-up (Stop arm).
 //   kill    a Google chat starts a long turn, the daemon is killed mid-turn; `resume` starts a new daemon on
@@ -32,6 +34,7 @@ const flag = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : n
 const steps = (argv[0] || "").split(",").filter(Boolean);
 const daemonSrc = flag("--daemon");
 const reviewerClaude = flag("--reviewer") === "claude";
+const buildRule = steps.includes("rule");
 const root = "C:\\tmp\\g9b-live";
 const dataDir = path.join(root, "data");
 const projectDir = path.join(root, "proj");
@@ -95,6 +98,7 @@ fs.mkdirSync(google.config_dir, { recursive: true });
 if (!fs.existsSync(path.join(google.config_dir, "projects"))) fs.symlinkSync(path.join(os.homedir(), ".claude", "projects"), path.join(google.config_dir, "projects"), "junction");
 const settings = { projects: [{ id: "00000000-0000-4000-8000-000000000009", path: projectDir, name: "g9b-live", created_at: nowIso }], default_account_id: claudeId, spawnedChatsInheritAutoAccept: true };
 if (reviewerClaude) settings.routing = { groups: { personal: { sub_reviewer: { account_id: claudeId, model: "sonnet", effort: "low" } } } };
+if (buildRule) settings.routing = { groups: { personal: { ...(settings.routing?.groups?.personal || {}), build: { account_id: googleId, model: MODEL, effort: EFFORT } } } };
 fs.writeFileSync(path.join(dataDir, "settings.json"), JSON.stringify(settings));
 fs.writeFileSync(path.join(dataDir, "remote-devices.json"), '{"devices":[],"enabled":true,"schema":1}');
 { const st = readState(); st.claudeId = claudeId; writeState(st); }
@@ -248,7 +252,7 @@ const startMain = async (accountId, model, effort, subchats) => {
 const setProjectBranchLog = () => git("log", "--oneline", "-5").stdout.trim();
 
 // ---- the sub scenario shared by gmain and cmain ----
-async function subScenario(label, mainSid, provider, wantReviewOn) {
+async function subScenario(label, mainSid, provider, wantReviewOn, asked = { model: MODEL, effort: EFFORT }) {
   // "migration" in the name puts the file on the risky list (facts/risk.rs), which is what owes a review.
   const file = label === "gmain" ? "migration-notes.txt" : `migration-notes-${label}.txt`;
   const spawnArgs = {
@@ -256,7 +260,7 @@ async function subScenario(label, mainSid, provider, wantReviewOn) {
     goal: "Prove that a Google sub can edit, commit and finish",
     done_when: `${file} holds the single line g9b-live-ok, is committed on your branch with the commit script, and you called finish_subchat`,
     writes: true, files: [file], review: true, report_back: true, provider,
-    model: MODEL, effort: EFFORT, planned_steps: ["Create the file", "Commit it with the commit script", "Finish"],
+    model: asked.model, effort: asked.effort, planned_steps: ["Create the file", "Commit it with the commit script", "Finish"],
   };
   await send(mainSid, `Call the spawn_chat tool exactly once with exactly these arguments, then end your turn with one short sentence and no polling. When the app later wakes you with the sub's result, reply with one short sentence saying what it reported.\n\n${JSON.stringify(spawnArgs)}`);
   const sids = [mainSid]; let sub = null; let subDone = false; const t1 = Date.now();
@@ -284,12 +288,13 @@ async function subScenario(label, mainSid, provider, wantReviewOn) {
   const sb = sub ? blocks(sub) : [];
   const reviewCall = sb.find((x) => x.kind === "tool_use" && x.name === "Agent" && /^daemon-review-/.test(x.id || ""));
   const reviewRes = reviewCall && sb.find((x) => x.kind === "tool_result" && x.id === reviewCall.id);
-  check(`${label}: the main chat started a ${provider} sub`, !!sub);
+  check(`${label}: the main chat started a ${provider || "rule-routed"} sub`, !!sub);
   check(`${label}: the sub created ${file}`, sb.some((x) => x.kind === "tool_use" && /write_file|Write|Edit|Bash|PowerShell/i.test(x.name || "") && JSON.stringify(x.input || "").includes(file)));
   check(`${label}: the sub committed through the commit script`, sb.some((x) => x.kind === "tool_use" && /commit-pathspec/.test(JSON.stringify(x.input || ""))));
   check(`${label}: the daemon review is in the sub's transcript`, !!reviewCall, reviewRes ? `result ${reviewRes.is_error ? "with findings" : "clean"}: ${String(reviewRes.text).slice(0, 160)}` : "");
   check(`${label}: finish_subchat was accepted`, subDone);
-  const merged = fs.existsSync(path.join(projectDir, file));
+  // The merge back runs after the sub's turn ends, which can be after the main chat is idle: poll for it.
+  const merged = await waitFor("the sub's commit to be merged", () => fs.existsSync(path.join(projectDir, file)), 150).catch(() => false);
   check(`${label}: the commit reached the project's own branch (merged back)`, merged, setProjectBranchLog().split("\n")[0]);
   // Only `lean_call` (the Claude runner) writes sub-review-empty-mcp.json; the Google runner writes nothing there.
   // lean_call keeps no session log, so this file is the whole trace of a Claude review.
@@ -306,6 +311,15 @@ const S = {
   async cmain() {
     const main = await startMain(claudeId, "sonnet", "low", true);
     await subScenario("cmain", main, "google", reviewerClaude ? "claude" : "google");
+  },
+  async rule() {
+    const main = await startMain(claudeId, "sonnet", "low", true);
+    // The main chat asks for a Claude tier and names no provider, as a real one does; the rule must win.
+    await subScenario("rule", main, undefined, "google", { model: "sonnet", effort: "low" });
+    const sub = readState().rule && readState().rule.sub;
+    const r = sub && await row(sub);
+    check("rule: the build rule put the sub on the Google account", !!r && r.account_id === googleId, r ? `account ${r.account_id}, model ${r.model}, effort ${r.effort}` : "no sub row");
+    check("rule: the sub runs the Gemini model, not the Claude tier the main chat asked for", !!r && r.model === MODEL, r ? String(r.model) : "");
   },
   async hooks() {
     const id = await startMain(googleId, MODEL, EFFORT, false); const sids = [id];

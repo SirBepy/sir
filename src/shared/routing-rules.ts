@@ -5,6 +5,7 @@
 
 import type { Account, RouteFallback, RouteRange, RouteRule, RoutingConfig } from "../types/ipc.generated";
 import { EFFORTS, MODELS } from "./effort-presets";
+import { isJobKind } from "./routing-kinds";
 
 export interface PaymentGroupMeta {
   id: string;
@@ -79,7 +80,7 @@ export function applyToKinds(
   group: string,
   kinds: readonly string[],
   patch: BulkPatch,
-  accounts: readonly Pick<Account, "id" | "kind" | "endpoint">[],
+  accounts: readonly Pick<Account, "id" | "kind" | "endpoint" | "harness">[],
   claudeModels: readonly string[] = MODELS,
 ): BulkResult {
   let next = routing ?? { groups: {} };
@@ -94,7 +95,7 @@ export function applyToKinds(
       else served = false;
     }
     if (patch.effort) {
-      if (effortChoices(account).includes(patch.effort)) rule.effort = patch.effort;
+      if (effortChoices(account, rule.model).includes(patch.effort)) rule.effort = patch.effort;
       else served = false;
     }
     (served ? applied : skipped).push(kind);
@@ -122,35 +123,66 @@ export function restoreKinds(routing: RoutingConfig | undefined, group: string, 
   return next;
 }
 
-/** Whether a rule can name this account: every kind except API credit (the daemon refuses it) and a Google account (its model and effort lists are its own, not a rule's to pick). */
+/** Whether a rule can name this account as a FALLBACK or for any kind: every kind except API credit (the daemon refuses it) and a Google account (see `canRunKind` for the jobs one may take). */
 export function isRoutableAccount(a: { kind?: string }): boolean {
   return a.kind !== "api_credit" && a.kind !== "harness";
+}
+
+type HarnessLike = { kind?: string; harness?: { provider?: string } | null };
+
+/** A Google (Antigravity) account: a Harness account that is not ChatGPT (Codex). */
+export function isGoogleAccount(a: HarnessLike | undefined): boolean {
+  return a?.kind === "harness" && a.harness?.provider !== "codex";
+}
+
+/** Whether the row `kindId` may name this account: every routable account, plus a Google account for the jobs a sub does except the push gate (it stays on Claude, as the daemon's `rule_may_name` says). */
+export function canRunKind(a: HarnessLike, kindId: string): boolean {
+  return isRoutableAccount(a) || (isGoogleAccount(a) && isJobKind(kindId) && kindId !== "gate");
 }
 
 export function isEndpoint(a: { kind?: string } | undefined): boolean {
   return a?.kind === "endpoint";
 }
 
-/** Model ids a rule on this account may pick: the Claude families, or the Endpoint account's own list. */
-export function modelChoices(account: Pick<Account, "kind" | "endpoint"> | undefined, claudeModels: readonly string[] = MODELS): string[] {
+/** The models a Google account lists; an empty list means it has not read any yet. */
+function harnessModels(account: Pick<Account, "kind" | "harness"> | undefined): NonNullable<Account["harness"]>["models"] {
+  return account?.kind === "harness" ? account.harness?.models ?? [] : [];
+}
+
+/** Model ids a rule on this account may pick: the Claude families, the Endpoint account's own list, or the Google account's own list. */
+export function modelChoices(account: Pick<Account, "kind" | "endpoint" | "harness"> | undefined, claudeModels: readonly string[] = MODELS): string[] {
   if (isEndpoint(account)) return [...(account?.endpoint?.models ?? [])];
+  if (account?.kind === "harness") return harnessModels(account).map((m) => m.id);
   return [...claudeModels];
 }
 
-/** Efforts a rule on this account offers. An endpoint's server may not honour all five, so it gets the three common ones. */
-export function effortChoices(account: { kind?: string } | undefined): string[] {
-  return isEndpoint(account) ? ["low", "medium", "high"] : [...EFFORTS];
+/** What a model of this account is called: an Endpoint id as typed, a Google model by its own label, a Claude tier by its short name (the caller maps those). */
+export function ownModelLabel(account: Pick<Account, "kind" | "harness"> | undefined, id: string): string | undefined {
+  if (account?.kind !== "harness") return undefined;
+  return harnessModels(account).find((m) => m.id === id)?.label || id;
+}
+
+/** Efforts a rule on this account offers. An endpoint's server may not honour all five, so it gets the three common ones; a Google model lists its own (`model`, else the account's default, else its first). */
+export function effortChoices(account: Pick<Account, "kind" | "harness"> | { kind?: string } | undefined, model?: string): string[] {
+  if (isEndpoint(account)) return ["low", "medium", "high"];
+  if (account?.kind === "harness") {
+    const a = account as Pick<Account, "kind" | "harness">;
+    const models = harnessModels(a);
+    const pick = models.find((m) => m.id === model) ?? models.find((m) => m.id === a.harness?.default_model) ?? models[0];
+    if (pick?.efforts?.length) return [...pick.efforts];
+  }
+  return [...EFFORTS];
 }
 
 /** Bars to fill for `effort`, out of the bars this account's own ladder has: the top rung of a three-rung endpoint ladder is 3 of 3, never 3 of 5. An unset effort, or one off the ladder, fills nothing and `of` is 0 so the caller draws the label alone. */
-export function effortFill(effort: string | undefined, account: { kind?: string } | undefined): { filled: number; of: number } {
-  const ladder = effortChoices(account);
+export function effortFill(effort: string | undefined, account: Pick<Account, "kind" | "harness"> | { kind?: string } | undefined, model?: string): { filled: number; of: number } {
+  const ladder = effortChoices(account, model);
   const at = ladder.indexOf(effort ?? "");
   return at < 0 ? { filled: 0, of: 0 } : { filled: at + 1, of: ladder.length };
 }
 
 /** Whether `model` is a value the model select can show for this account (else it is a free-text id). */
-export function modelIsListed(account: Pick<Account, "kind" | "endpoint"> | undefined, model: string, claudeModels: readonly string[] = MODELS): boolean {
+export function modelIsListed(account: Pick<Account, "kind" | "endpoint" | "harness"> | undefined, model: string, claudeModels: readonly string[] = MODELS): boolean {
   return modelChoices(account, claudeModels).includes(model);
 }
 
@@ -160,29 +192,29 @@ export function isValidEndpointModelId(id: string): boolean {
 }
 
 /** The rule after its account changed: a model not listed on the new account, an effort it lacks, the range and a fallback naming the account itself are dropped. */
-export function withAccount(rule: RouteRule, accountId: string | undefined, account: Pick<Account, "kind" | "endpoint"> | undefined, claudeModels: readonly string[] = MODELS): RouteRule {
+export function withAccount(rule: RouteRule, accountId: string | undefined, account: Pick<Account, "kind" | "endpoint" | "harness"> | undefined, claudeModels: readonly string[] = MODELS): RouteRule {
   const next: RouteRule = { ...rule };
   if (accountId) next.account_id = accountId;
   else delete next.account_id;
   // A model id means something per account ("opus" is valid text on an Endpoint account but not a model there), so only a listed one carries over.
   if (next.model && !modelIsListed(account, next.model, claudeModels)) delete next.model;
-  if (next.effort && !effortChoices(account).includes(next.effort)) delete next.effort;
+  if (next.effort && !effortChoices(account, next.model).includes(next.effort)) delete next.effort;
   delete next.range;
   if (next.fallback?.kind === "account" && next.fallback.account_id === accountId) delete next.fallback;
   return next;
 }
 
 /** Range bounds listed lowest to highest: Claude families by tier, an Endpoint account's models by list position. */
-export function rangeModels(account: Pick<Account, "kind" | "endpoint"> | undefined, claudeModels: readonly string[] = MODELS): string[] {
+export function rangeModels(account: Pick<Account, "kind" | "endpoint" | "harness"> | undefined, claudeModels: readonly string[] = MODELS): string[] {
   return modelChoices(account, claudeModels);
 }
 
-export function rangeEfforts(account: { kind?: string } | undefined): string[] {
+export function rangeEfforts(account: Pick<Account, "kind" | "harness"> | { kind?: string } | undefined): string[] {
   return effortChoices(account);
 }
 
 /** A range spanning everything the account offers: the state the "may raise or lower" switch starts from. */
-export function fullRange(account: Pick<Account, "kind" | "endpoint"> | undefined, claudeModels: readonly string[] = MODELS): RouteRange {
+export function fullRange(account: Pick<Account, "kind" | "endpoint" | "harness"> | undefined, claudeModels: readonly string[] = MODELS): RouteRange {
   const models = rangeModels(account, claudeModels);
   const efforts = rangeEfforts(account);
   const range: RouteRange = {};

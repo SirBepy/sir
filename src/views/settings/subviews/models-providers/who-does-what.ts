@@ -22,7 +22,7 @@ export interface WhoTemplateOpts {
 export function whoTemplate(opts: WhoTemplateOpts) {
   return html`
     <div class="mp-toprow">
-      <p class="acc-explainer">What every chat and job runs on, one row each, changed in place. The caret opens the rarer parts: what happens at its limit, and how far the main chat may move it.</p>
+      <p class="acc-explainer">What every chat and job runs on, one row each, changed in place. The caret opens the rarer parts: what happens at its limit, and how far the main chat may move it. A job left on "Same as main chat" runs on the account of the chat that started it; pick a Google account on a job (Build is the one that writes code) to run those subs on Gemini. The push gate and the chats you talk to stay on Claude.</p>
       <label class="mp-for">For <cc-select id="mp-for" aria-label="Payment group">${PAYMENT_GROUPS.map((g) => html`<option value=${g.id} ?selected=${g.id === opts.group}>${g.label}</option>`)}</cc-select></label>
     </div>
     ${opts.readOnly ? html`<p class="hint mp-ro-hint"><i class="ph ph-desktop"></i> Change these on your PC: the phone shows them but cannot set them.</p>` : ""}

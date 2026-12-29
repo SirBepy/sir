@@ -7,7 +7,7 @@ import { modelDisplayLabel } from "../../../../shared/effort-presets";
 import { isJobKind } from "../../../../shared/routing-kinds";
 import {
   effortChoices, fallbackValue, fullRange, isEndpoint, isRoutableAccount, isValidEndpointModelId, modelChoices,
-  modelIsListed, normalizeRule, parseFallback, rangeEfforts, rangeModels, withAccount,
+  canRunKind, modelIsListed, normalizeRule, ownModelLabel, parseFallback, rangeEfforts, rangeModels, withAccount,
 } from "../../../../shared/routing-rules";
 import { selectHtml, type SelectOption } from "../../ui";
 import { MODEL_RANK_COUNT, modelRank } from "../../../sessions/sidebar-row-visuals";
@@ -35,6 +35,8 @@ const accountOf = (rule: RouteRule, ctx: SheetCtx): Account | undefined =>
 /** A Claude model's name with its place on the Haiku-Sonnet-Opus-Fable ladder, so a pick says how capable it is. */
 export const modelLabel = (account: Account | undefined, id: string): string => {
   if (isEndpoint(account)) return id;
+  const own = ownModelLabel(account, id);
+  if (own) return own;
   const rank = modelRank(id);
   return rank ? `${modelDisplayLabel(id)} (level ${rank} of ${MODEL_RANK_COUNT})` : modelDisplayLabel(id);
 };
@@ -48,8 +50,8 @@ function modelOptions(account: Account | undefined, ctx: SheetCtx): SelectOption
   return opts;
 }
 
-const effortOptions = (account: Account | undefined, withDefault: boolean): SelectOption[] =>
-  [...(withDefault ? [{ value: "", label: "Default effort" }] : []), ...effortChoices(account).map((e) => ({ value: e, label: cap(e) }))];
+const effortOptions = (account: Account | undefined, withDefault: boolean, model?: string): SelectOption[] =>
+  [...(withDefault ? [{ value: "", label: "Default effort" }] : []), ...effortChoices(account, model).map((e) => ({ value: e, label: cap(e) }))];
 
 function row(label: string, control: string): string {
   return `<div class="kit-row"><span class="kit-row-label">${escapeHtml(label)}</span>${control}</div>`;
@@ -72,7 +74,7 @@ export function summaryHtml(rule: RouteRule | undefined, ctx: SheetCtx, kindId =
 export function sheetBodyHtml(kindId: string, rule: RouteRule, ctx: SheetCtx, otherOpen: boolean): string {
   const account = accountOf(rule, ctx);
   const routable = ctx.accounts.filter(isRoutableAccount);
-  const accountOpts: SelectOption[] = [{ value: "", label: "Default account" }, ...routable.map((a) => ({ value: a.id, label: a.label }))];
+  const accountOpts: SelectOption[] = [{ value: "", label: "Default account" }, ...ctx.accounts.filter((a) => canRunKind(a, kindId)).map((a) => ({ value: a.id, label: a.label }))];
   const modelSelected = usesOtherModel(rule, ctx) || otherOpen ? OTHER_MODEL : rule.model ?? "";
   const thenOpts: SelectOption[] = [
     { value: "", label: "Not set" },
@@ -113,7 +115,7 @@ export function sheetBodyHtml(kindId: string, rule: RouteRule, ctx: SheetCtx, ot
         ${row("Model id", `<input type="text" id="sh-model-other" class="kit-select mp-kit-sel" autocomplete="off" spellcheck="false" placeholder="the provider's model id" value="${escapeHtml(otherValue)}">`)}
         <p class="hint mp-field-error" id="sh-model-error" hidden></p>
       </div></div>
-      ${row("Effort", selectHtml({ id: "sh-eff", className: "mp-kit-sel", options: effortOptions(account, true), selected: rule.effort ?? "" }))}`}
+      ${row("Effort", selectHtml({ id: "sh-eff", className: "mp-kit-sel", options: effortOptions(account, true, rule.model), selected: rule.effort ?? "" }))}`}
     </div>
     <div class="kit-section"><div class="kit-section-title">When the account hits its limit</div>
       ${row("Then", selectHtml({ id: "sh-then", className: "mp-kit-sel", options: thenOpts, selected: fallbackValue(rule.fallback) }))}
@@ -148,7 +150,10 @@ export function applySheetChange(rule: RouteRule, id: string, value: string, che
     case "sh-model":
       if (value === OTHER_MODEL) return { rule, otherOpen: true };
       if (value) next.model = value; else delete next.model;
-      return { rule: next, otherOpen: false };
+      // A Google model lists the efforts it offers, so one the new model lacks is dropped (the table redraws without it).
+      const lost = !!next.effort && !effortChoices(account, next.model).includes(next.effort);
+      if (lost) delete next.effort;
+      return { rule: next, otherOpen: false, redraw: lost };
     case "sh-model-other": {
       const id2 = value.trim();
       if (!id2) { delete next.model; return { rule: next, otherOpen: true }; }

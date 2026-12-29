@@ -11,7 +11,7 @@ import type { Account, RouteRule, RoutingConfig } from "../../../../types/ipc.ge
 import { escapeHtml } from "../../../../shared/escape-html";
 import { EFFORTS, modelDisplayLabel } from "../../../../shared/effort-presets";
 import { isJobKind, ROUTING_KIND_GROUPS, ROUTING_KINDS, type RoutingKindMeta } from "../../../../shared/routing-kinds";
-import { effortChoices, effortFill, isEndpoint, isRoutableAccount, modelChoices, readRule } from "../../../../shared/routing-rules";
+import { canRunKind, effortChoices, effortFill, isEndpoint, modelChoices, ownModelLabel, readRule } from "../../../../shared/routing-rules";
 import { selectHtml, type SelectOption } from "../../ui";
 import { badgeHtml, defaultFor, pipsHtml, ruleView, type DefaultSpec } from "./role-cards";
 
@@ -32,7 +32,8 @@ const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 const dflt = (label: string): string => `${label} (default)`;
 
 function modelName(account: Account | undefined, id: string): string {
-  return isEndpoint(account) ? id : modelDisplayLabel(id);
+  if (isEndpoint(account)) return id;
+  return ownModelLabel(account, id) ?? modelDisplayLabel(id);
 }
 
 interface Cell {
@@ -46,8 +47,8 @@ function accountCell(kind: RoutingKindMeta, rule: RouteRule | undefined, ctx: Ta
   const def = defaultFor(ctx.defaults, kind.id);
   const job = isJobKind(kind.id);
   // A job with no account runs on its main chat's; a chat on Settings' default account.
-  const first = job ? "Main chat's" : def?.account ? dflt(def.account.label) : "Default account";
-  const options: SelectOption[] = [{ value: "", label: first }, ...ctx.accounts.filter(isRoutableAccount).map((a) => ({ value: a.id, label: a.label }))];
+  const first = job ? "Same as main chat" : def?.account ? dflt(def.account.label) : "Default account";
+  const options: SelectOption[] = [{ value: "", label: first }, ...ctx.accounts.filter((a) => canRunKind(a, kind.id)).map((a) => ({ value: a.id, label: a.label }))];
   const id = rule?.account_id ?? "";
   if (id && !options.some((o) => o.value === id)) options.push({ value: id, label: "Removed account" });
   return { options, selected: id, isDefault: !id };
@@ -62,7 +63,8 @@ function modelCell(kind: RoutingKindMeta, rule: RouteRule | undefined, account: 
   }
   const def = defaultFor(ctx.defaults, kind.id);
   // A rule on an Endpoint account with no model runs that account's own default, which this page cannot name.
-  const first = def?.model && !isEndpoint(account) ? dflt(modelDisplayLabel(def.model)) : "Default model";
+  // A rule on a Google account with no model runs that account's own default model, which the default spec (a Claude tier) cannot name.
+  const first = def?.model && !isEndpoint(account) && account?.kind !== "harness" ? dflt(modelDisplayLabel(def.model)) : "Default model";
   const options: SelectOption[] = [{ value: "", label: first }, ...modelChoices(account, ctx.claudeModels).map((m) => ({ value: m, label: modelName(account, m) }))];
   const m = rule?.model ?? "";
   // A typed Endpoint id off the account's list (set in the sheet) still shows as itself.
@@ -76,7 +78,7 @@ function effortCell(kind: RoutingKindMeta, rule: RouteRule | undefined, account:
   }
   const def = defaultFor(ctx.defaults, kind.id);
   const first = def ? dflt(cap(def.effort)) : "Default effort";
-  const options: SelectOption[] = [{ value: "", label: first }, ...effortChoices(account).map((e) => ({ value: e, label: cap(e) }))];
+  const options: SelectOption[] = [{ value: "", label: first }, ...effortChoices(account, rule?.model).map((e) => ({ value: e, label: cap(e) }))];
   const e = rule?.effort ?? "";
   return { options, selected: e, isDefault: !e };
 }
@@ -99,7 +101,7 @@ export function tableRowHtml(kind: RoutingKindMeta, rule: RouteRule | undefined,
   // The badge and bars show what the row runs on, so a field left on its default reads the default's account and effort.
   const runsOn = rule?.account_id ? account ?? null : def?.account ?? null;
   const effort = kind.id === NEW_CHAT_KIND ? ctx.newChat.effort : rule?.effort ?? def?.effort;
-  const fill = effortFill(effort, runsOn ?? undefined);
+  const fill = effortFill(effort, runsOn ?? undefined, rule?.model);
   // A New chat rule stored with its own model or effort still decides a chat another chat starts without naming one.
   const legacy = kind.id === NEW_CHAT_KIND && (rule?.model || rule?.effort)
     ? `<span class="mp-then" title="A chat another chat starts without naming a model opens on this. Picking this row's model or effort clears it."><i class="ph ph-robot"></i>Started by a chat: ${escapeHtml([rule?.model ? modelName(account, rule.model) : "", rule?.effort ? cap(rule.effort) : ""].filter(Boolean).join(", "))}</span>`

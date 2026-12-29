@@ -385,12 +385,35 @@ fn a_gate_on_an_endpoint_main_keeps_that_account_and_only_a_google_mains_gate_mo
     assert_eq!(p.account_id, None, "an Endpoint main's gate runs where it ran before, on the main chat's own account");
 }
 
+/// Settings > Models & effort: a `build` rule naming the Google account runs the implementer on
+/// Gemini, with the rule's model and effort, whatever Claude tier the main chat passed.
 #[test]
-fn a_rule_never_moves_a_sub_onto_google() {
-    let st = state_with(&[("build", rule(Some("g-1"), Some("fake-neon"), None))]);
+fn a_build_rule_naming_google_runs_the_writing_sub_on_gemini() {
+    let st = state_with(&[("build", rule(Some("g-1"), Some("fake-hydrogen"), Some("deep")))]);
     let accounts = vec![subscription(), google()];
-    let p = plan_on(&st, "pg-10", "sub-1", &with_provider(None), None, None, &accounts).unwrap();
-    assert_ne!(p.account_id.as_deref(), Some("g-1"), "a rule naming a Harness account is skipped: only an explicit pick lands there");
+    let writer = SubchatArgs { provider: None, ..args(true) };
+    let p = plan_on(&st, "pg-10", "sub-1", &writer, Some("sonnet"), Some("medium"), &accounts).unwrap();
+    assert_eq!(p.account_id.as_deref(), Some("g-1"), "the rule moved the implementer to the Google account");
+    assert_eq!((p.model.as_str(), p.effort.as_str()), ("fake-hydrogen", "deep"));
+    // With the rule naming only the account, the main chat's Claude tier is not a Gemini model: the account's default runs.
+    let st = state_with(&[("build", rule(Some("g-1"), None, None))]);
+    let p = plan_on(&st, "pg-11", "sub-1", &writer, Some("sonnet"), Some("medium"), &accounts).unwrap();
+    assert_eq!((p.account_id.as_deref(), p.model.as_str(), p.effort.as_str()), (Some("g-1"), "fake-neon", "medium"));
+    // A read-only sub is another kind, so the build rule leaves it alone.
+    let reader = plan_on(&st, "pg-12", "sub-1", &with_provider(None), None, None, &accounts).unwrap();
+    assert_ne!(reader.account_id.as_deref(), Some("g-1"));
+}
+
+/// The push gate stays on Claude, even when its rule names the Google account.
+#[test]
+fn a_gate_rule_naming_google_is_not_used() {
+    let st = state_with(&[("gate", rule(Some("g-1"), None, None))]);
+    let accounts = vec![subscription(), google()];
+    let gate = SubchatArgs { gate: Some(true), ..Default::default() };
+    main_row(&st, "pg-13");
+    let cfg = ChatConfig { subchats_on: true, account_id: "sub-1".into(), ..Default::default() };
+    let p = plan(&st, "pg-13", &cfg, ROOT, Some("push it"), None, None, Some("push"), &gate, &accounts).unwrap().expect("a sub plan");
+    assert_ne!(p.account_id.as_deref(), Some("g-1"));
 }
 
 /// A peer-forwarded sub carries the provider kind and never an account id: the host maps it to its own account.

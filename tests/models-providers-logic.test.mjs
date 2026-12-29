@@ -325,7 +325,7 @@ describe("the models table says Default honestly", () => {
     const v = cards.ruleView(undefined, ACCOUNTS);
     expect(v.isDefault).toBe(true);
     const html = row("build", undefined);
-    expect(picked(html, "account")).toBe("Main chat&#39;s");
+    expect(picked(html, "account")).toBe("Same as main chat");
     expect(picked(html, "model")).toBe("Default model");
     expect(picked(html, "effort")).toBe("Default effort");
     expect((html.match(/is-dflt/g) ?? []).length).toBe(3);
@@ -398,7 +398,7 @@ describe("the models table says Default honestly", () => {
   it("a sub's job row on Default shows the tier default, never Settings' chat default", () => {
     const def = cards.defaultSpec({ default_account_id: "s", defaultModel: "claude-opus-4-8", defaultEffort: "max" }, ACCOUNTS);
     const build = row("build", undefined, { ...TCTX, defaults: def });
-    expect(picked(build, "account")).toBe("Main chat&#39;s");
+    expect(picked(build, "account")).toBe("Same as main chat");
     expect(picked(build, "model")).toBe("Sonnet (default)");
     expect(picked(build, "effort")).toBe("Medium (default)");
     expect(build).toContain("mp-ab is-none");

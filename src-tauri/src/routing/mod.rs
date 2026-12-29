@@ -236,6 +236,22 @@ fn apply_fallback<'a>(
     }
 }
 
+/// Whether a rule for `kind` may name `account`. An API-credit account never. A Google account
+/// (Harness) only for a job a sub does, except the push gate (judgement over code-check and pushes,
+/// refused on Google in `spawn_harness.rs`), and for the daemon-run reviewer; never for a chat Joe
+/// talks to, which must not land on Google through a rule (`drop_unroutable` backstops it). A
+/// ChatGPT (Codex) account has no sub runner here, so only the reviewer rule may name one.
+fn rule_may_name(account: &Account, kind: &str) -> bool {
+    match account.kind {
+        AccountKind::ApiCredit => false,
+        AccountKind::Harness => {
+            let codex = account.harness.as_ref().is_some_and(|h| h.provider == crate::accounts::HarnessProvider::Codex);
+            kind == SUB_REVIEWER_KIND || (!codex && kind != "gate" && crate::daemon::subchats::kind::KINDS.contains(&kind))
+        }
+        _ => true,
+    }
+}
+
 /// Picks account, model and effort for one spawn of `kind`.
 ///
 /// `base_account_id` is the account the spawn would take with no rule (the
@@ -265,15 +281,13 @@ pub fn resolve_with(
         for (src, rule) in rules {
             let Some(id) = rule.and_then(|r| blank(r.account_id.as_deref())) else { continue };
             match find(id) {
-                // Only the reviewer's rule may name a Google account: it runs read-only, once,
-                // and never becomes a chat's default or a fleet account.
-                Some(a) if a.kind != AccountKind::ApiCredit && (a.kind != AccountKind::Harness || kind == SUB_REVIEWER_KIND) => {
+                Some(a) if rule_may_name(a, kind) => {
                     account_id = Some(id.to_string());
                     account_src = src;
                     break;
                 }
                 Some(a) if a.kind == AccountKind::Harness => {
-                    log::warn!("[routing] the {kind} rule names account {id}, a Google account no rule may use yet; falling through")
+                    log::warn!("[routing] the {kind} rule names account {id}, a Google account that kind may not run on; falling through")
                 }
                 Some(_) => log::warn!("[routing] the {kind} rule names account {id}, an API-credit account no rule may use; falling through"),
                 None => log::warn!("[routing] the {kind} rule names account {id}, which no longer exists; falling through"),
@@ -348,7 +362,12 @@ pub fn resolve_with(
         let foreign_endpoint = moved_by_rule
             && effective.filter(|a| a.is_endpoint()).and_then(|a| a.endpoint.as_ref()).is_some_and(|e| !e.models.is_empty() && !e.models.iter().any(|x| x == m));
         let foreign_claude = moved_by_rule && effective.is_some_and(|a| !a.is_endpoint() && !crate::daemon::lifecycle::is_valid_model_for(m, a));
-        if foreign_endpoint {
+        // Same for a Google account a rule picked: a Claude tier the main chat passed is no Gemini model.
+        let foreign_harness = moved_by_rule
+            && effective.filter(|a| a.is_harness()).and_then(|a| a.harness.as_ref()).is_some_and(|h| !h.models.is_empty() && !h.models.iter().any(|x| x.id == m));
+        if foreign_harness {
+            notes.push(format!("model {m} is not one of the models of the Google account the {kind} rule picked, so the rule's model (else the account's default) is used"));
+        } else if foreign_endpoint {
             notes.push(format!("model {m} is not one of the models of the account the {kind} rule picked, so the rule's model is used"));
         } else if foreign_claude {
             notes.push(format!("model {m} is not a Claude model, and the {kind} rule picked a Claude account, so the rule's model is used"));
@@ -371,9 +390,19 @@ pub fn resolve_with(
     // Effort.
     let mut effort: Option<String> = None;
     let mut effort_src = Source::Default;
+    // A Google model's own effort names (its `thought_level` list) are not all Claude's ladder, so a
+    // rule on a Google account may name any effort the chosen model lists.
+    let google_lists = |e: &str| {
+        let cfg = effective.filter(|a| a.is_harness()).and_then(|a| a.harness.as_ref());
+        // No model decided yet: the account's default model is the one that runs.
+        cfg.is_some_and(|h| {
+            let m = model.as_deref().or(h.default_model.as_deref());
+            h.models.iter().any(|x| Some(x.id.as_str()) == m && x.efforts.iter().any(|y| y.eq_ignore_ascii_case(e)))
+        })
+    };
     let rule_effort_of = || rules.iter().find_map(|(src, rule)| {
         let e = rule.and_then(|r| blank(r.effort.as_deref()))?;
-        if effort_rank(e).is_some() {
+        if effort_rank(e).is_some() || google_lists(e) {
             return Some((*src, e));
         }
         log::warn!("[routing] the {kind} rule's effort {e} is not a known effort; falling through");
