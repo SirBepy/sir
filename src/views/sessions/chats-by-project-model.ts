@@ -31,6 +31,9 @@ export interface ListChat {
   state: ChatState;
   /** The state in words, for the tooltip and screen readers. */
   note: string;
+  /** What a sub is, when it is one: an `idle` sub of kind `queued` is the one idle chat that is really queued (the
+   *  daemon holds it behind another sub or the writer slot, so it starts by itself). */
+  subKind?: Exclude<SubKind, "finished">;
 }
 
 export interface ListProject {
@@ -67,8 +70,18 @@ function ownState(s: Instance, sessions: readonly Instance[]): ChatState | null 
   return s.awaiting === "waiting" ? "waiting" : null;
 }
 
-/** How a list state reads on Jarvis's Projects card: a chat that is open but not running is "queued". */
-export const SLOT_OF: Record<ChatState, JarvisSlot> = { asking: "asking", working: "working", waiting: "queued", idle: "queued" };
+/** How a list state reads on Jarvis's Projects card. "Queued" is a chat that waits for something that will start or
+ *  wake it: a sub held behind another, or a chat waiting on its own schedule. An `idle` chat (a sub that stopped
+ *  without finishing, a paused one, a usage-limited one) is not queued: nothing starts it, and the card called it
+ *  that for good (2026-12-29, Joe: "I keep seeing a whole lot of things queued up... They're queued up forever"),
+ *  so it has no slot (`slotOfChat`) and the daemon's stranded-sub pass is what chases it (`daemon/subchats/stranded.rs`). */
+export const SLOT_OF: Record<Exclude<ChatState, "idle">, JarvisSlot> = { asking: "asking", working: "working", waiting: "queued" };
+
+/** The slot a listed chat draws in, or null for one that waits for nothing: an idle chat that is no queued sub. */
+export function slotOfChat(c: Pick<ListChat, "state" | "subKind">): JarvisSlot | null {
+  if (c.state !== "idle") return SLOT_OF[c.state];
+  return c.subKind === "queued" ? "queued" : null;
+}
 
 /** The slot a chat's line draws in the project lists, or null for a chat those lists leave out (an idle plain
  *  chat). A sub reads its state off its main chat's sub list, which is where the lists get it too. */
@@ -77,10 +90,10 @@ export function chatSlotOf(s: Instance, sessions: readonly Instance[]): JarvisSl
     const parent = sessions.find((p) => p.session_id === s.subchat_of);
     const kind = parent ? mainChatInfo(parent, sessions).subs.find((x) => x.id === s.session_id)?.kind : undefined;
     if (!kind) return null;
-    return kind === "finished" ? "finished" : SLOT_OF[SUB_STATE[kind]];
+    return kind === "finished" ? "finished" : slotOfChat({ state: SUB_STATE[kind], subKind: kind });
   }
   const own = ownState(s, sessions);
-  return own ? SLOT_OF[own] : null;
+  return own ? slotOfChat({ state: own }) : null;
 }
 
 const byState = (a: ListChat, b: ListChat): number => CHAT_STATE_ORDER.indexOf(a.state) - CHAT_STATE_ORDER.indexOf(b.state);
@@ -159,7 +172,7 @@ export function chatsByProject(sessions: readonly Instance[], hidden: ReadonlySe
     if (own) p.chats.push({ id: main.session_id, name: "Main chat", isSub: false, state: own, note: NOTE[own] });
     for (const sub of mainChatInfo(main, open).subs) {
       if (sub.kind === "finished") continue;
-      p.chats.push({ id: sub.id, name: sub.name, isSub: true, state: SUB_STATE[sub.kind], note: sub.progress });
+      p.chats.push({ id: sub.id, name: sub.name, isSub: true, state: SUB_STATE[sub.kind], note: sub.progress, subKind: sub.kind });
     }
   }
 
@@ -177,7 +190,7 @@ export function chatsByProject(sessions: readonly Instance[], hidden: ReadonlySe
     const p = held ? out.get(held)! : entry(home.key, s, home, putAway);
     p.putAway &&= putAway;
     p.chats.push(viaJarvis
-      ? { id: s.session_id, name: viaJarvis.name, isSub: true, state, note: viaJarvis.progress }
+      ? { id: s.session_id, name: viaJarvis.name, isSub: true, state, note: viaJarvis.progress, subKind: viaJarvis.kind as Exclude<SubKind, "finished"> }
       : { id: s.session_id, name: sessionSubtitle(s), isSub: false, state, note: NOTE[state] });
   }
 

@@ -43,7 +43,7 @@ export function projectChatItems(mainId: string, sessions: readonly Instance[], 
     return {
       id: c.id,
       name: c.name,
-      kind: c.state === "idle" ? "queued" : c.state,
+      kind: c.state === "idle" ? (c.subKind ?? "stopped") : c.state,
       closing: false,
       model: inst?.model ?? "",
       effort: inst?.effort ?? "",

@@ -11,7 +11,7 @@ import { groupOfRow } from "../../../shared/chat/dashboard/jarvis-group";
 import {
   FINISHED_KEEP_MS, sameQueue, type JarvisAsk, type JarvisAskKind, type JarvisChat, type JarvisFace, type JarvisProject, type JarvisSide, type JarvisSlot,
 } from "../../../shared/chat/dashboard/jarvis-model";
-import { chatHome, chatsByProject, homedIn, openMains, SLOT_OF } from "../chats-by-project-model";
+import { chatHome, chatsByProject, homedIn, openMains, slotOfChat } from "../chats-by-project-model";
 import { mainChatInfo } from "../main-chat";
 import { mainChatTitle } from "../project-main-chats";
 import { loadHiddenSessions, projectName, sessionSubtitle } from "../sessions-helpers";
@@ -55,7 +55,13 @@ export function jarvisProjects(sessions: readonly Instance[], now: number = Date
   const byId = new Map(sessions.map((s) => [s.session_id, s]));
 
   for (const p of listed) {
-    const chats: JarvisChat[] = p.chats.map((c) => ({ id: c.id, name: c.name, isSub: c.isSub, state: SLOT_OF[c.state], note: NOTE_OF[SLOT_OF[c.state]] }));
+    // A chat that waits for nothing (stopped, paused, usage-limited) has no slot: calling it queued made Joe read
+    // dead work as a line that would start (2026-12-29).
+    const chats: JarvisChat[] = p.chats.flatMap((c) => {
+      const slot = slotOfChat(c);
+      return slot ? [{ id: c.id, name: c.name, isSub: c.isSub, state: slot, note: NOTE_OF[slot] }] : [];
+    });
+    if (chats.length === 0) continue;
     const project: JarvisProject = { key: p.key, projectId: p.projectId, name: p.name, cwd: p.cwd, machineId: p.machineId, openId: p.openId, chats };
     byKey.set(p.key, project);
     out.push(project);

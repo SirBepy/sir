@@ -1,0 +1,140 @@
+use super::*;
+use crate::daemon::session::new_session_map;
+use crate::daemon::settings_cache::SettingsCache;
+use crate::daemon::subchats::{store_sub_brief, TempDataDir};
+use crate::types::Settings;
+use std::path::Path;
+
+fn state() -> Arc<DaemonState> {
+    DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()))
+}
+
+fn row(st: &DaemonState, id: &str) {
+    if st.registry.get(id).is_none() {
+        st.registry.upsert_interactive(id, Path::new("."), "proj", "2026-11-12T00:00:00Z");
+    }
+}
+
+/// A started sub of `main` that stopped without finishing.
+fn idle_sub(st: &DaemonState, main: &str, id: &str, name: &str) {
+    row(st, main);
+    row(st, id);
+    st.registry.set_subchat_of(id, Some(main.to_string()));
+    st.registry.set_name(id, name.to_string());
+    store_sub_brief(id, main);
+}
+
+fn wakes(st: &DaemonState, main: &str) -> Vec<String> {
+    st.repo_channel_wakes.lock().unwrap().get(main).map(|q| q.iter().map(|l| l.text.clone()).collect()).unwrap_or_default()
+}
+
+async fn cards(st: &Arc<DaemonState>) -> usize {
+    st.list_prompts().await.into_iter().filter(|p| p["payload"]["card_kind"] == "subchat_unfinished").count()
+}
+
+fn t0() -> DateTime<Utc> {
+    DateTime::parse_from_rfc3339("2026-12-29T12:00:00Z").unwrap().with_timezone(&Utc)
+}
+
+/// A sub that last spoke `hours` before `t0()`.
+fn quiet_for(hours: i64) -> impl Fn(&Instance) -> Option<DateTime<Utc>> + Sync {
+    move |_| Some(t0() - chrono::Duration::hours(hours))
+}
+
+fn has_transcript(_: &str) -> bool {
+    true
+}
+
+fn stranded(st: &DaemonState, id: &str, hours: i64) -> bool {
+    let inst = st.registry.get(id).unwrap();
+    is_stranded(st, &inst, &[], t0(), &quiet_for(hours), &has_transcript)
+}
+
+#[test]
+fn an_idle_unfinished_sub_past_the_limit_is_stranded() {
+    let _d = TempDataDir::new();
+    let st = state();
+    idle_sub(&st, "m", "s", "header");
+    assert!(stranded(&st, "s", 7));
+    assert!(!stranded(&st, "s", 1), "a short silence is a sub between two messages");
+}
+
+#[test]
+fn a_sub_that_something_will_still_wake_is_not_stranded() {
+    let _d = TempDataDir::new();
+    let st = state();
+    idle_sub(&st, "m", "busy", "busy");
+    st.registry.set_busy("busy", true);
+    assert!(!stranded(&st, "busy", 9));
+
+    idle_sub(&st, "m", "done", "done");
+    st.registry.set_subchat_finished("done", true);
+    assert!(!stranded(&st, "done", 9), "a finished sub is finished");
+
+    idle_sub(&st, "m", "waits", "waits");
+    st.registry.set_declared_wait("waits", Some(("the header sub".into(), Some("s-id".into()))));
+    assert!(!stranded(&st, "waits", 9), "a wait the sub declared is its own");
+
+    idle_sub(&st, "m", "joe", "joe");
+    st.registry.set_frozen("joe", true);
+    assert!(!stranded(&st, "joe", 9), "Joe's own pause is his to lift");
+
+    idle_sub(&st, "m", "asks", "asks");
+    st.registry.set_awaiting("asks", Some("question".into()));
+    assert!(!stranded(&st, "asks", 9), "his answer will wake it");
+}
+
+#[test]
+fn a_sub_whose_main_chat_is_gone_is_not_this_modules() {
+    let _d = TempDataDir::new();
+    let st = state();
+    idle_sub(&st, "m", "s", "header");
+    st.registry.set_subchat_of("s", Some("nobody".into()));
+    assert!(!stranded(&st, "s", 9), "the orphan sweep owns a sub with no main chat");
+}
+
+#[tokio::test]
+async fn the_main_chat_is_woken_once_then_joe_gets_one_card() {
+    let _d = TempDataDir::new();
+    let st = state();
+    idle_sub(&st, "m", "s", "header");
+    let last = quiet_for(7);
+
+    let first = tick_with(&st, t0(), &last, &has_transcript).await;
+    assert_eq!(first.wake, ["s"]);
+    let lines = wakes(&st, "m");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("header") && lines[0].contains("action end"), "{}", lines[0]);
+    assert_eq!(cards(&st).await, 0, "the main chat decides first");
+
+    let again = tick_with(&st, t0() + chrono::Duration::minutes(5), &last, &has_transcript).await;
+    assert_eq!(again, Due::default(), "a second pass wakes nobody and asks nobody");
+    assert_eq!(wakes(&st, "m").len(), 1);
+
+    let later = tick_with(&st, t0() + chrono::Duration::seconds(FALLBACK_SECS + 1), &last, &has_transcript).await;
+    assert_eq!(later.card, ["s"]);
+    assert_eq!(cards(&st).await, 1, "still stranded after the main chat's time: Joe's card");
+
+    let next = tick_with(&st, t0() + chrono::Duration::seconds(FALLBACK_SECS + 120), &last, &has_transcript).await;
+    assert_eq!(next, Due::default(), "a card Joe skipped is not raised every minute");
+    assert_eq!(cards(&st).await, 1);
+}
+
+#[tokio::test]
+async fn a_sub_that_works_again_loses_its_marks_and_is_news_next_time() {
+    let _d = TempDataDir::new();
+    let st = state();
+    idle_sub(&st, "m", "s", "header");
+    let quiet = quiet_for(7);
+    assert_eq!(tick_with(&st, t0(), &quiet, &has_transcript).await.wake, ["s"]);
+
+    // It spoke an hour ago: no longer stranded, so its marks go.
+    let spoke = quiet_for(1);
+    assert_eq!(tick_with(&st, t0() + chrono::Duration::minutes(1), &spoke, &has_transcript).await, Due::default());
+    let marks = read_unlocked();
+    assert!(marks.is_empty(), "{marks:?}");
+
+    // Idle again for hours later: the main chat hears about it again.
+    let again = tick_with(&st, t0() + chrono::Duration::hours(8), &quiet_for(8), &has_transcript).await;
+    assert_eq!(again.wake, ["s"]);
+}
