@@ -3060,4 +3060,139 @@ test.describe("0.2.187 phone", () => {
   });
 });
 // 0.2.187 entry added to src/changelog/entries.ts: contract unchanged (reviewed).
+
+// 0.2.188: capture-only, gated like the first block (these write PNGs into src/changelog/img/0.2.188/).
+const V188 = "0.2.188";
+const hideBanner = (page: Page) => page.addStyleTag({ content: "#test-build-banner { display: none !important; }" });
+test.describe("0.2.188 @changelog-assets", () => {
+  test.skip(!process.env.CC_CHANGELOG_SHOTS, "capture-only, run it with CC_CHANGELOG_SHOTS=1");
+
+  test("0.2.188 The Projects card's All projects button", async ({ page }) => {
+    await openJarvis(page, "desktop", { inChats: true, icons: true });
+    const card = page.locator("#session-pane .jv-projects");
+    const all = card.getByRole("button", { name: /all projects/i }).first();
+    await all.hover();
+    await page.waitForTimeout(500);
+    await hideBanner(page);
+    await shoot(page, card, V188, "projects-card-all-projects", 24);
+  });
+
+  test("0.2.188 A project's page is Jarvis scoped to the project", async ({ page }) => {
+    await openJarvis(page, "desktop", { inChats: true, icons: true });
+    await page.evaluate(async () => { await (await import("/views/sessions/project-page.ts")).openProjectPage("C:/Projects/conductor", "p-cc"); });
+    await page.locator("#session-pane .cdash-scope:not([hidden])").waitFor();
+    await page.locator('#session-pane [data-zone="feed"] [data-fd-item="ask:cc3/q1"]').waitFor();
+    await page.setViewportSize({ width: 1120, height: 700 });
+    await page.waitForTimeout(900);
+    await hideBanner(page);
+    const parts = ["#session-pane .cds-name", '#session-pane [data-zone="feed"]', '#session-pane [data-zone="plan"]', "#session-pane .session-composer"];
+    const boxes = (await Promise.all(parts.map((p) => page.locator(p).first().boundingBox()))).filter((b): b is NonNullable<typeof b> => !!b);
+    await shootUnion(page, boxes, V188, "project-page-dashboard", 12);
+  });
+
+  test("0.2.188 The Jarvis chat draws no bar under its message box", async ({ page }) => {
+    await openJarvis(page, "desktop", { inChats: true });
+    const composer = page.locator("#session-pane .session-composer").first();
+    await composer.waitFor();
+    await expect(page.locator("#session-pane .statusbar, #session-pane .session-statusbar")).toHaveCount(0);
+    await page.setViewportSize({ width: 1000, height: 625 });
+    await page.waitForTimeout(700);
+    await hideBanner(page);
+    await page.screenshot({ path: path.join(IMG, V188, "jarvis-box-no-bar.png"), clip: { x: 0, y: 0, width: 1000, height: 625 } });
+  });
+
+  test("0.2.188 A project's draft on Jarvis's Feed opens and copies there", async ({ page }) => {
+    const draft = {
+      id: "q3", topic: "Reply to Airion", brief: "", receipts: [], state: "needs-you", origin_session_id: "cc", origin_label: "",
+      created_at: "", updated_at: "2026-12-29T09:00:00Z", seen_by_origin: true, turn: 4,
+      variants: [{
+        recipient: "Airion", handle_n: 1, current: 1, person: null, platform: "Slack", sent: false, target: null, person_name: "Airion",
+        versions: [{ n: 1, body: "Hi Airion, the release is out. The project pages and the Feed changes are in, and I will post the notes in the thread today.", author: "ai", note: "First wording", created_at: "" }],
+      }],
+    };
+    await openJarvis(page, "desktop", { inChats: true, invoke: { list_message_drafts: { drafts: [draft] }, ask_list_threads: [], list_previews: [] } });
+    const item = page.locator('#session-pane [data-zone="feed"] [data-fd-item="draft:q3"]');
+    await item.waitFor();
+    await item.locator(".fd-dr-text").first().click().catch(() => {});
+    await page.waitForTimeout(800);
+    await hideBanner(page);
+    await shoot(page, item, V188, "feed-draft-in-place", 40);
+  });
+
+  test("0.2.188 A project's new-chat box has no Plain chat switch", async ({ page }) => {
+    const CWD = "C:/Projects/alpha";
+    const jarvis = sessionInstance({ session_id: "jarvis-1", name: "Jarvis", pid: 101, cwd: "C:/Users/joe/jarvis", jarvis: true, busy: false, awaiting: "done" });
+    const rows = [jarvis];
+    await page.setViewportSize({ width: 900, height: 562 });
+    await mountView(page, {
+      view: "sessions",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        list_instances: rows, get_active_sessions: rows, list_subchats_on: ["jarvis-1"],
+        list_projects: [{ id: "p-alpha", path: CWD, name: "alpha", default_model: null, default_effort: null, main_chat_id: null }],
+        dashboard_list_targets: [{
+          target: { kind: "group", id: "g-alpha", name: "alpha", repos: [{ cwd: CWD, name: "alpha", project_id: null }] },
+          last_active_ms: 0, live_count: 0, question_count: 0, working_count: 0,
+        }],
+        start_session: "real-new", send_message: null, set_auto_accept: null,
+        set_composer_draft: { updated_at: "2026-11-06T00:00:00.000Z" }, clear_composer_draft: { updated_at: "2026-11-06T00:00:00.000Z" },
+        get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
+        load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
+        context_status: null, list_slash_commands: [], list_auto_accept: [],
+      },
+    });
+    await page.waitForFunction(() => typeof (window as unknown as { __launchDraftForTest?: unknown }).__launchDraftForTest === "function");
+    await page.evaluate(() => {
+      (window as unknown as { __launchDraftForTest: (p: { path: string; name: string }, c: Record<string, unknown>) => void })
+        .__launchDraftForTest({ path: "C:/Projects/alpha", name: "alpha" }, { model: "sonnet", effort: "low", accountId: "acc1", subchatsOn: true });
+    });
+    await page.locator("#session-pane .session-composer .composer-textarea").waitFor();
+    const route = page.locator("#session-pane .draft-main-route");
+    await expect(route).toContainText("Goes to Jarvis, for alpha");
+    await expect(route.locator(".dmr-switch-label")).toBeHidden();
+    await page.locator("#session-pane .session-composer .composer-textarea").fill("Add a dark mode toggle to the settings page");
+    await page.waitForTimeout(500);
+    await hideBanner(page);
+    const boxes = [await route.boundingBox(), await page.locator("#session-pane .session-composer").boundingBox()].filter((b): b is NonNullable<typeof b> => !!b);
+    await shootUnion(page, boxes, V188, "new-chat-no-plain-switch", 24);
+  });
+
+  test("0.2.188 A finished project's message offers next steps as replies", async ({ page }) => {
+    const sess = sessionInstance({ session_id: "cc-main", name: "Conductor", pid: 101, cwd: "C:/Projects/conductor", project_id: "p-cc" });
+    const text = "Everything queued for Conductor is done: the project page, the Feed icons and the phone fixes are in. Next steps are below.";
+    const history = [
+      { type: "user_message", content: [{ type: "text", text: "run the queue" }], timestamp: 0, remote_echo: false, is_meta: false },
+      { type: "tool_use", tool_name: "mcp__cc_conductor__send_message", input: { text, next_actions: ["Start the release", "Review the open drafts", "Plan the phone round"] }, id: "tu-fin", timestamp: 0, parent_tool_use_id: null },
+    ];
+    await page.setViewportSize({ width: 900, height: 563 });
+    await mountView(page, {
+      view: "sessions",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE, list_instances: [sess], get_active_sessions: [sess],
+        load_history_page: { events: history, oldest_seq: 0, newest_seq: history.length, has_more: false },
+        send_message: null, context_status: null, list_slash_commands: [], list_auto_accept: [],
+      },
+    });
+    await chatsLoaded(page);
+    await openChat(page, "cc-main");
+    await page.locator("#session-pane .session-composer").waitFor();
+    await page.waitForTimeout(900);
+    await hideBanner(page);
+    await page.screenshot({ path: path.join(IMG, V188, "finished-project-next-steps.png"), clip: { x: 0, y: 0, width: 900, height: 563 } });
+  });
+
+  test.describe("phone", () => {
+    test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+    test("0.2.188 The phone's Jarvis Feed shows every project's cards with their icons", async ({ page }) => {
+      const tiny = (id: string, sid: string, q: string) => ({ id, event: "question-requested", ts: 0, payload: { session_id: sid, tiny: true, kind: "yes_no", questions: [{ question: q }] } });
+      await openJarvis(page, "phone", { icons: true, invoke: { list_pending_prompts: [tiny("t-rg", "rg1", "Import the 14 mail ids?"), tiny("t-cc", "cc3", "Ship the Projects card?"), tiny("t-st", "st1", "Use the fallback font?")] } });
+      await page.locator('.cdp-tab[data-page="0"]').tap();
+      await page.locator("#session-pane .fd-row").filter({ hasText: "Import the 14 mail ids?" }).waitFor();
+      await page.waitForTimeout(800);
+      await hideBanner(page);
+      await page.screenshot({ path: path.join(IMG, V188, "phone-feed-project-icons.png") });
+    });
+  });
+});
+// 0.2.188 entry added to src/changelog/entries.ts: contract unchanged (reviewed).
 // Reviewed 2026-12-29 (a project's page is Jarvis's dashboard scoped to the project, project-page.ts): what this spec asserts is unchanged, run after the change; failures that remain here reproduce without it.

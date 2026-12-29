@@ -18,6 +18,13 @@
 // split reads only `image`, so a change nobody can see in the UI (a fix, a
 // "not there yet" list) is simply a card without one.
 
+import projectsCardAllProjects from "./img/0.2.188/projects-card-all-projects.png";
+import projectPageDashboard from "./img/0.2.188/project-page-dashboard.png";
+import phoneFeedProjectIcons from "./img/0.2.188/phone-feed-project-icons.png";
+import feedDraftInPlace from "./img/0.2.188/feed-draft-in-place.png";
+import finishedProjectNextSteps from "./img/0.2.188/finished-project-next-steps.png";
+import newChatNoPlainSwitch from "./img/0.2.188/new-chat-no-plain-switch.png";
+import jarvisBoxNoBar from "./img/0.2.188/jarvis-box-no-bar.png";
 import projectPage from "./img/0.2.187/project-page.png";
 import subsUnderProject from "./img/0.2.187/subs-under-project.png";
 import questionCardHead from "./img/0.2.187/question-card-head.png";
@@ -174,6 +181,118 @@ export interface ChangelogEntry {
 }
 
 export const ENTRIES: ChangelogEntry[] = [
+  {
+    version: "0.2.188",
+    date: "2026-12-29",
+    items: [
+      {
+        icon: "ph-folder-open",
+        title: "Reopen any project",
+        caption: "All projects on the Projects card opens a project's page, so a closed project is one click away.",
+        image: projectsCardAllProjects,
+        alt: "The Projects card with its All projects button at the top right and a row for each project",
+        details: [
+          "All projects opens the project's page instead of starting a new chat draft.",
+          "The page's Open main chat button reopens a closed or put-away project, on the PC and on the phone.",
+          "Ctrl+O opens the main chat of the project on screen, and starts one when it has none.",
+          "Ctrl+N no longer has a default key.",
+        ],
+      },
+      {
+        icon: "ph-rows",
+        title: "Project page is Jarvis's dashboard",
+        caption: "The page shows the project's Feed, its running and queued work, and a message box for it.",
+        image: projectPageDashboard,
+        alt: "A project's page with its name at the top, its Feed cards on the left, the running and queued work on the right and a message box that says Tell Jarvis what to do in the project",
+        details: [
+          "The page holds only that project's Feed cards, its running and queued work, the Plan card and the message box.",
+          "Project settings moved into the menu in the page's head.",
+          "The old stats page is still there, under Project stats.",
+        ],
+      },
+      {
+        icon: "ph-device-mobile",
+        title: "Phone Feed shows every project",
+        caption: "The phone's Jarvis Feed lists every project's cards, each with its project's icon.",
+        image: phoneFeedProjectIcons,
+        alt: "The phone's Jarvis Feed with three yes or no questions, each led by a small icon of the project that asks",
+        details: [
+          "The phone now shows every project's questions, permissions and secrets, like the PC does.",
+          "A Feed card wears its project's icon in its title line.",
+          "Going back to Jarvis from a project page is instant, and keeps your place.",
+        ],
+      },
+      {
+        icon: "ph-paper-plane-tilt",
+        title: "Copy drafts from the Feed",
+        caption: "A project's draft opens right in Jarvis's Feed, where you can read it and copy it.",
+        image: feedDraftInPlace,
+        alt: "A Reply to Airion draft open on Jarvis's Feed, with the wording in a box and a Copy button under it",
+        details: [
+          "You no longer need to open the project to get at its draft.",
+          "Edits, Send and Copy on the card work on the draft where the project's chat wrote it.",
+        ],
+      },
+      {
+        icon: "ph-check-circle",
+        title: "A finished project tells you",
+        caption: "When a project finishes everything queued, it posts one message with what got done and next steps to tap.",
+        image: finishedProjectNextSteps,
+        alt: "A project's chat with a message saying everything queued is done, and three reply buttons under it: Start the release, Review the open drafts and Plan the phone round",
+        details: [
+          "The message says what got done, and the next steps come as reply chips.",
+          "A project's chat is put away only after 6 quiet hours with its Feed cleared, where it used to be 10 minutes.",
+        ],
+      },
+      {
+        icon: "ph-tree-structure",
+        title: "Every project chat goes through Jarvis",
+        caption: "A project's new chat box has no Plain chat instead switch any more.",
+        image: newChatNoPlainSwitch,
+        alt: "A project's new chat box with the line Goes to Jarvis, for alpha above the message field and no switch beside it",
+        details: [
+          "A chat in a project is always one of Jarvis's helpers, so the line just says where it goes.",
+          "Jarvis can no longer start a plain chat for a project.",
+        ],
+      },
+      {
+        icon: "ph-chat-text",
+        title: "Jarvis's box has no bar",
+        caption: "The Jarvis chat draws nothing under its message box.",
+        image: jarvisBoxNoBar,
+        alt: "Jarvis's screen with the Feed, the Usage and Projects cards and a message box at the bottom with nothing under it",
+        details: [
+          "The account, model, context and session bar is gone from the Jarvis chat, on the PC and the phone.",
+        ],
+      },
+      {
+        icon: "ph-question",
+        title: "Answer any project's question on Jarvis",
+        caption: "A question, permission or secret card of any project chat shows on the Jarvis window and is answered there.",
+        details: [
+          "The answer still goes to the chat that asked.",
+          "Reply on a Feed card brings its card up.",
+        ],
+      },
+      {
+        icon: "ph-circle",
+        title: "Chat header icon without a ring",
+        caption: "The icon's own colour is the status: red when it waits on you, yellow while it works, green when done.",
+        details: [
+          "The ring around the chat header's icon is gone, and a soft glow takes its place.",
+        ],
+      },
+      {
+        icon: "ph-hourglass",
+        title: "Queued means waiting",
+        caption: "The Projects card only counts work that is really waiting to start.",
+        details: [
+          "A stopped, paused or usage-limited helper is no longer drawn or counted as queued.",
+          "A helper that sat unfinished and idle for 6 hours wakes its main chat once, then you get the usual Sub stopped card.",
+        ],
+      },
+    ],
+  },
   {
     version: "0.2.187",
     date: "2026-12-29",
