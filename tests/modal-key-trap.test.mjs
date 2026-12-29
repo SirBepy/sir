@@ -158,6 +158,8 @@ describe("lockInputToHost", () => {
 
 describe("shortcuts.ts dispatcher gate", () => {
   it("does not fire a global shortcut while a modal holds the lock", async () => {
+    // new-chat has no default keys since Ctrl+N was removed (2026-12-29), so the test binds the key it presses.
+    setBinding("new-chat", "ctrl+n");
     const fired = [];
     register("new-chat", () => fired.push("new-chat"));
     await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
@@ -174,6 +176,7 @@ describe("shortcuts.ts dispatcher gate", () => {
     expect(fired).toEqual(["new-chat"]);
 
     unregister("new-chat");
+    resetBinding("new-chat");
   });
 
   it("blocks an Escape-bound shortcut too, though the guard itself lets Escape pass", async () => {
