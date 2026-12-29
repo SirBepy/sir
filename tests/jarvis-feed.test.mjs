@@ -101,6 +101,25 @@ describe("which asks reach the Feed", () => {
     expect(out.filter((c) => c.key.startsWith("ask:"))).toEqual([]);
   });
 
+  it("gives a row one of Jarvis's helper chats wrote that chat's project, with no ask, and leaves Jarvis's own rows alone", () => {
+    const faces = {
+      "far-sub": { cwd: "C:/work/far", name: "far", machineId: null, openId: "far-main" },
+      jsub: { cwd: "C:/work/j", name: "jarvis", machineId: null, openId: JARVIS },
+    };
+    const row = (key, writer) => ({ key, kind: "report", tone: "success", verdict: "v", text: "t", at: NOW, order: 0, live: false, turn: null, cleared: null, contextKey: null, writer });
+    const out = withJarvisAsks([
+      row("a", { id: "far-sub", name: "a sub", own: false }),
+      row("b", { id: "jsub", name: "j sub", own: false }),
+      row("c", { id: null, name: "Jarvis", own: true }),
+      row("d", { id: "unknown", name: "x", own: false }),
+    ], side({ faces }), JARVIS);
+    const byKey = Object.fromEntries(out.map((c) => [c.key, c]));
+    expect(byKey.a.project).toEqual({ cwd: "C:/work/far", projectName: "far", machineId: null, openId: "far-main" });
+    expect(byKey.a.ask).toBeUndefined();
+    expect(byKey.a.writer.name).toBe("a sub");
+    for (const k of ["b", "c", "d"]) expect(byKey[k].project).toBeUndefined();
+  });
+
   it("reads every chat's tiny questions only when asked to", () => {
     const list = [{ id: "q", event: "question-requested", payload: { tiny: true, session_id: "far-chat", questions: [{ question: "Ship it?" }] } }];
     expect(tinyPromptsOf(list, JARVIS, new Map(), NOW)).toEqual([]);

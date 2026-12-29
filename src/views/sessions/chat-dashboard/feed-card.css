@@ -200,7 +200,7 @@
   --fd-face: 34px;
   --fd-face-gap: 10px;
   --fd-face-top: 8px;
-  --fd-face-sm: 22px;
+  --fd-face-sm: 20px;
   /* The shortest card, a title and one line of text (feed-faces view spec measures the two against each other). */
   --fd-card-h: 62px;
 }
@@ -286,35 +286,17 @@
 .fd-card.has-faces .fd-list > .fd-item:not(.has-face) {
   padding-left: calc(var(--fd-face) + var(--fd-face-gap));
 }
-/* A phone has no width for a column: the face leads the card's second line (its text or its Yes and No), and the
-   title keeps the card's whole width. */
-.fd-row.has-face {
-  display: grid;
-  grid-template-columns: var(--fd-face-sm) minmax(0, 1fr);
-  column-gap: 8px;
-}
-.fd-row.has-face > * {
-  grid-column: 2;
-}
-.fd-row.has-face > .fd-top {
-  grid-column: 1 / -1;
-}
-/* What an opened card unfolds below its second line keeps the card's whole width too. */
-.fd-row.has-face > :is(.fd-cnote, .fd-ctx, .fd-steps, .fd-pv, .fd-pic, .fd-offers, .fd-earlier, .fd-more) {
-  grid-column: 1 / -1;
-}
-.fd-row.has-face > .fd-face {
-  grid-column: 1;
-  grid-row: 2;
-  /* Level with the middle of the line it leads (its text, or its Yes and No). */
+/* A phone has no width for a column: the face stands in the title line where the kind mark would, small enough that
+   the line keeps its height and the title its width. The coloured edge still says the kind. */
+.fd-top > .fd-face {
   align-self: center;
   width: var(--fd-face-sm);
   height: var(--fd-face-sm);
   margin-top: 0;
   border-radius: 6px;
 }
-.fd-row.has-face > .fd-face .proj-face.is-monogram {
-  font-size: 0.72rem;
+.fd-top > .fd-face .proj-face.is-monogram {
+  font-size: 0.64rem;
 }
 /* Opening or closing (feed-motion.ts animates the height): the content is clipped to it. */
 .fd-item.is-entering,

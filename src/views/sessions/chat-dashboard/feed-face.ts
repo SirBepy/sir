@@ -6,18 +6,18 @@
 
 import { escapeHtml } from "../../../shared/escape-html";
 import { hydrateProjectTechIcons } from "../../../shared/projects";
-import type { FeedAskRef } from "../../../shared/chat/dashboard/feed-model";
+import type { FeedProjectRef } from "../../../shared/chat/dashboard/feed-model";
 import { openProject } from "./open-project";
 
 /** Where a card's face goes: a column beside it (desktop), its second line (phone), or nowhere (not the Jarvis chat). */
 export type FaceMode = "side" | "inline" | null;
 
 /** What a drawn face stands for: the same value keeps the same node (and its loaded icon) across a patch. */
-const sigOf = (a: FeedAskRef): string => `${a.machineId ?? ""}|${a.cwd}|${a.openId}|${a.projectName}`;
+const sigOf = (a: FeedProjectRef): string => `${a.machineId ?? ""}|${a.cwd}|${a.openId}|${a.projectName}`;
 
 /** The face button. The icon is the Projects card's (jarvis-zones.ts `face`): a monogram until a logo is found, so
  *  two projects of one stack still tell apart. */
-export function faceHtml(a: FeedAskRef, mode: Exclude<FaceMode, null>): string {
+export function faceHtml(a: FeedProjectRef, mode: Exclude<FaceMode, null>): string {
   const machine = a.machineId ? ` data-proj-face-machine="${escapeHtml(a.machineId)}"` : "";
   const name = escapeHtml(a.projectName);
   return `<button type="button" class="jv-face fd-face${mode === "inline" ? " is-inline" : ""}" data-act="fd-face" data-open="${escapeHtml(a.openId)}" data-cwd="${escapeHtml(a.cwd)}"${a.machineId ? ` data-machine="${escapeHtml(a.machineId)}"` : ""} data-face="${escapeHtml(sigOf(a))}"`

@@ -69,15 +69,22 @@ export function parkedDraftCandidate(d: JarvisParkedDraft, order: number): Topic
   };
 }
 
-/** A tiny yes/no another project's chat asked: its card names that project, and its face opens it. Jarvis's own (and its
- *  subs') stay as they are. */
+/** A tiny yes/no another project's chat asked: its card names that project, and its face opens it. Jarvis's own stay as they are. */
 function withProject<C extends FeedCandidate>(c: C, side: JarvisSide, jarvisId: string | null | undefined): C {
   const asker = c.tiny?.asker;
-  if (!asker || asker === jarvisId) return c;
-  const face = side.faces?.[asker];
+  if (asker) {
+    if (asker === jarvisId) return c;
+    const face = side.faces?.[asker];
+    if (!face || face.openId === jarvisId) return c;
+    const ask: FeedAskRef = { chatId: asker, kind: "yes_no", cwd: face.cwd, projectName: face.name, machineId: face.machineId, openId: face.openId };
+    return { ...c, writer: { ...c.writer, name: face.name }, ask };
+  }
+  // A row one of Jarvis's helper chats wrote wears the project that chat ran in. It gets only the face, never an `ask`: Reply
+  // and the writer's name stay as they are. Jarvis's own words name no project, and a helper in Jarvis's own folder has none.
+  const writer = c.writer.own ? null : c.writer.id;
+  const face = writer && writer !== jarvisId ? side.faces?.[writer] : undefined;
   if (!face || face.openId === jarvisId) return c;
-  const ask: FeedAskRef = { chatId: asker, kind: "yes_no", cwd: face.cwd, projectName: face.name, machineId: face.machineId, openId: face.openId };
-  return { ...c, writer: { ...c.writer, name: face.name }, ask };
+  return { ...c, project: { cwd: face.cwd, projectName: face.name, machineId: face.machineId, openId: face.openId } };
 }
 
 /** One project's own Feed rows as its main chat derived them (dashboard-feed.ts `feedCandidates` over that chat's transcript),

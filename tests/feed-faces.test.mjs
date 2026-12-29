@@ -46,17 +46,33 @@ describe("a Feed card's project face", () => {
     expect(slot.getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("leads a phone card's second line, after its title, so the title keeps the card's width", () => {
+  it("stands in a phone card's title line in place of the kind mark, so the title keeps the card's width", () => {
     const item = el(rowHtml(row("ask:q1", { ask: ask() }), ctx("inline")));
     expect(item.classList.contains("has-face")).toBe(false);
     expect(item.querySelector(":scope > .fd-face")).toBeNull();
     const r = item.querySelector(":scope > .fd-row");
-    expect(r.classList.contains("has-face")).toBe(true);
-    const face = r.querySelector(":scope > .fd-face");
-    expect(face?.classList.contains("is-inline")).toBe(true);
-    expect(face.previousElementSibling?.classList.contains("fd-top")).toBe(true);
-    // A phone card of Jarvis's own has no face and no empty place for one.
-    expect(el(rowHtml(row("own"), ctx("inline"))).querySelector(".fd-face")).toBeNull();
+    expect(r.classList.contains("has-face")).toBe(false);
+    const top = r.querySelector(":scope > .fd-top");
+    const face = top.firstElementChild;
+    expect(face.classList.contains("fd-face")).toBe(true);
+    expect(face.classList.contains("is-inline")).toBe(true);
+    expect(face.getAttribute("aria-label")).toBe("rodge");
+    expect(top.querySelector(".fd-kind")).toBeNull();
+    expect(r.querySelectorAll(".fd-face")).toHaveLength(1);
+    // A phone card of Jarvis's own has no face and no empty place for one: it keeps its kind mark.
+    const own = el(rowHtml(row("own"), ctx("inline")));
+    expect(own.querySelector(".fd-face")).toBeNull();
+    expect(own.querySelector(".fd-top > .fd-kind")).not.toBeNull();
+  });
+
+  it("draws the face of a helper chat's card, which carries a project and no ask", () => {
+    const project = { cwd: "C:/p/knj", projectName: "knjigovodstvo", machineId: null, openId: "kn-main" };
+    for (const [mode, parent] of [["inline", ".fd-top"], ["side", ":scope"]]) {
+      const item = el(rowHtml(row("pf", { project }), ctx(mode)));
+      const face = item.querySelector(`${parent} > .fd-face`);
+      expect(face?.getAttribute("aria-label")).toBe("knjigovodstvo");
+      expect(face.dataset.open).toBe("kn-main");
+    }
   });
 
   it("is drawn in no other chat, even for a card that names a project", () => {

@@ -372,13 +372,14 @@ export function rowHtml(row: FeedRow, h: FeedHtmlCtx): string {
   const tone = row.tone;
   const topicKind = row.topicKind ?? topicKindOf(row);
   // On the Jarvis chat a card another project holds is led by that project's face: in a column beside the card (every
-  // card keeps the column, so they all start at one edge), or on a phone at the start of the card's second line.
-  const face = h.faces && row.ask ? faceHtml(row.ask, h.faces) : "";
+  // card keeps the column, so they all start at one edge), or on a phone in the title line in place of the kind mark.
+  const proj = row.ask ?? row.project;
+  const face = h.faces && proj ? faceHtml(proj, h.faces) : "";
   const side = h.faces === "side";
-  const inline = h.faces === "inline" ? face : "";
+  const lead = h.faces === "inline" && face ? face : kindMarkHtml(topicKind, tone);
   // The item (the node's identity) is named by the row's key, a topic card's key; the row inside carries its newest message's key, the one Joe's marks and a test know it by.
-  return `<div class="fd-item${side ? " has-face" : ""}" data-fd-item="${escapeHtml(row.key)}">${side ? face || FACE_SLOT_HTML : ""}<div class="${cls}${inline ? " has-face" : ""}" role="listitem" tabindex="0" data-fd-key="${escapeHtml(row.headKey ?? row.key)}" data-tone="${tone}" data-kind="${row.kind}" data-topic-kind="${topicKind}"${noteOn ? ` data-ctab="note"` : ""}${chatMenuAttr(chat)} aria-label="${escapeHtml(verdict || "Message")}">`
-    + `<div class="fd-top">${kindMarkHtml(topicKind, tone)}<span class="fd-verdict">${escapeHtml(verdict)}</span>${reason}<span class="fd-meta">${spin}${pinMarksHtml(row)}${draftSentMetaHtml(dcard)}<time class="fd-at"${row.at ? ` title="${escapeHtml(new Date(row.at).toLocaleString())}"` : ""}>${escapeHtml(time)}</time><span class="fd-acts">${act}</span></span></div>${inline}`
+  return `<div class="fd-item${side ? " has-face" : ""}" data-fd-item="${escapeHtml(row.key)}">${side ? face || FACE_SLOT_HTML : ""}<div class="${cls}" role="listitem" tabindex="0" data-fd-key="${escapeHtml(row.headKey ?? row.key)}" data-tone="${tone}" data-kind="${row.kind}" data-topic-kind="${topicKind}"${noteOn ? ` data-ctab="note"` : ""}${chatMenuAttr(chat)} aria-label="${escapeHtml(verdict || "Message")}">`
+    + `<div class="fd-top">${lead}<span class="fd-verdict">${escapeHtml(verdict)}</span>${reason}<span class="fd-meta">${spin}${pinMarksHtml(row)}${draftSentMetaHtml(dcard)}<time class="fd-at"${row.at ? ` title="${escapeHtml(new Date(row.at).toLocaleString())}"` : ""}>${escapeHtml(time)}</time><span class="fd-acts">${act}</span></span></div>`
     + (notes.length ? cardTabsHtml(notes.length, noteOn, !h.noteRead?.has(row.key)) : "")
     + `${isDraft ? draftBodyHtml(row, dcard, open, plainOf) : midHtml(textHtml, visualSlotHtml(row.visuals, !!h.visOpen?.has(row.key)))}${isDraft ? "" : visualFoldHtml(row.visuals, !!h.visOpen?.has(row.key))}${isDraft ? "" : checklistHtml(row.checklist)}${notes.length ? notePaneHtml(notes, h) : ""}${updatesHtml(rest, !!h.updOpen?.has(row.key), h.updOpen?.has(row.key) ? updateEntriesHtml(rest, h) : "")}${replyPictureHtml(row, chat)}${open ? inlineCards(row, h) : ""}${earlier}${openPreviewRowBtnHtml(row, h)}${row.kind === "preview" ? previewHtml(row, h) : ""}${offersHtml(row, h)}${yesNoHtml(row)}${reminderHtml(row)}`
     + (noContext(row, h.ctx.get(row.key)) ? "" : `<div class="fd-ctx${row.sources ? " fd-orig" : ""}${ctxOpen ? " is-open" : ""}"><button type="button" class="fd-ctx-t" data-act="fd-ctx" aria-expanded="${ctxOpen}"><span>${fold}</span><i class="ph ph-caret-down"></i></button>`

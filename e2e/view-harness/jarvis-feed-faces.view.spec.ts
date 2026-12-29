@@ -152,21 +152,23 @@ test.describe("phone", () => {
     await page.locator('.cdp-tab[data-page="0"]').tap();
   };
 
-  test("another project's yes/no is led on its second line by the project's face, and the title keeps its width", async ({ page }) => {
+  test("another project's yes/no wears the project's face in its title line, and the title keeps its width", async ({ page }) => {
     await openFeed(page);
-    const row = page.locator("#session-pane .fd-row.has-face").filter({ hasText: "Import the 14 mail ids?" });
+    const row = page.locator("#session-pane .fd-row").filter({ hasText: "Import the 14 mail ids?" });
     await row.waitFor();
-    const face = row.locator(":scope > button.fd-face.is-inline");
+    const face = row.locator(":scope > .fd-top > button.fd-face.is-inline");
     await expect(face).toHaveAccessibleName("rodge");
     await expect(face.locator(".proj-face")).toHaveCount(1);
+    // It stands where the kind mark would, so there is no second mark and the line is no taller than a plain card's.
+    await expect(row.locator(".fd-top > .fd-kind")).toHaveCount(0);
     const [r, f, top] = [await box(row), await box(face), await box(row.locator(".fd-top"))];
-    // Under the title line, at the card's text edge, and the title line spans the card.
-    expect(f.y).toBeGreaterThanOrEqual(top.y + top.height - 0.5);
-    expect(f.width).toBeCloseTo(22, 0);
+    expect(f.width).toBeCloseTo(20, 0);
+    expect(f.y).toBeGreaterThanOrEqual(top.y - 0.5);
+    expect(f.y + f.height).toBeLessThanOrEqual(top.y + top.height + 0.5);
     expect(top.width).toBeGreaterThan(r.width - 30);
     // Jarvis's own cards draw none and keep no column.
     await expect(page.locator("#session-pane .fd-item.has-face, #session-pane .fd-face.is-slot")).toHaveCount(0);
-    // Opened, what it unfolds below that line keeps the card's whole width too.
+    // Opened, what it unfolds keeps the card's whole width.
     await row.locator(".fd-verdict").tap();
     const fold = row.locator(":scope > .fd-ctx");
     await fold.waitFor();
@@ -175,7 +177,7 @@ test.describe("phone", () => {
 
   test("a tap on the face opens that project's dashboard page", async ({ page }) => {
     await openFeed(page);
-    const face = page.locator("#session-pane .fd-row.has-face > .fd-face").first();
+    const face = page.locator("#session-pane .fd-top > .fd-face").first();
     await face.waitFor();
     await face.tap();
     await expect(page.locator("#session-pane .pd-page-body")).toBeVisible();

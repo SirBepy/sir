@@ -86,10 +86,16 @@ export interface FeedCandidate {
   releaseVersion?: string;
   /** Only a card on the Jarvis Feed that waits in another project's chat (jarvis-feed.ts): where it waits and whose it is. */
   ask?: FeedAskRef;
+  /** Only a card on the Jarvis Feed written by one of Jarvis's helper chats: the project that chat ran in, for the card's face. It is no ask: Reply
+   *  keeps its own route (a card with an `ask` is replied to through the ask). */
+  project?: FeedProjectRef;
   /** Only a put-aside new-chat draft's card on the Jarvis Feed (jarvis-feed.ts): its placeholder id. Opening the card reopens the
    *  draft, its x deletes it. */
   parkedDraft?: string;
 }
+
+/** A project as a Jarvis Feed card's face draws it: its folder, name and machine, and the chat the face opens. */
+export type FeedProjectRef = Pick<FeedAskRef, "cwd" | "projectName" | "machineId" | "openId">;
 
 /** An ask another project's chat holds, as its Jarvis Feed card knows it. */
 export interface FeedAskRef {

@@ -44,7 +44,7 @@ export class FeedNodes {
     const next = fresh.querySelector<HTMLElement>(":scope > .fd-row");
     if (!row || !next) return;
     // A project's face keeps its node (and its loaded icon) while it stands for the same project.
-    const faces = Array.from(row.querySelectorAll<HTMLElement>(":scope > .fd-face[data-face]"));
+    const faces = Array.from(row.querySelectorAll<HTMLElement>(":scope > .fd-top > .fd-face[data-face]"));
     syncSideFace(el, fresh);
     // The swipe tray behind the row follows the card (a card still being checked has no Dismiss).
     const tray = el.querySelector<HTMLElement>(":scope > .fd-tray");
