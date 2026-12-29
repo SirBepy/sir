@@ -1,3 +1,4 @@
+// Reviewed 2026-12-29 (the phone reads the attention queue, so its Jarvis Feed draws every project's asks: jarvis-source.ts, jarvis-model.ts): contract unchanged, run and passing.
 // asserts: src/shared/chat/dashboard/jarvis-group.ts, src/views/sessions/chat-dashboard/jarvis-source.ts, src/views/sessions/chat-dashboard/projects-card-pops.ts, src/views/sessions/chat-dashboard/jarvis-card.css
 // Reviewed 2026-12-28 (git chip as grey arrow icons, faces one tile size): the group row's todo sum and panel are unchanged, run and passing.
 import { test, expect, type Page } from "@playwright/test";

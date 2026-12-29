@@ -1,6 +1,6 @@
 // What the Jarvis screen draws from: the attention queue (every ask across projects, in the daemon's order, which
-// become Feed cards: jarvis-feed.ts) and the instance list (every project's chats). The queue is a desktop-pipe read,
-// so a phone window reads none; the projects come from the same instance list on both. The desktop rows' git and todo
+// become Feed cards: jarvis-feed.ts) and the instance list (every project's chats). The desktop and the phone read
+// both the same way. The desktop rows' git and todo
 // figures are each project's dashboard snapshot (jarvis-facts.ts). The pure shaping is in jarvis-model.ts.
 
 import { invoke } from "../../../shared/ipc";
@@ -173,7 +173,7 @@ export class JarvisSource {
 
   /** Starts the reads: the first now, then one after a change at most every few seconds and one on a slow timer. */
   ensure(): void {
-    if (this.disposed || isRemote()) return;
+    if (this.disposed) return;
     if (!this.timer) this.timer = setInterval(() => void this.read(), POLL_MS);
     if (Date.now() - this.readAt >= READ_GAP_MS) void this.read();
   }
@@ -239,17 +239,15 @@ export class JarvisSource {
     );
     const faces = jarvisFaces(sessions, projects);
     const now = Date.now();
-    // A phone window cannot read the queue (null); a desktop one that has not heard back yet draws none.
-    const asks: JarvisAsk[] | null = isRemote()
-      ? null
-      : (this.items ?? []).map((i) => ({
-        id: i.id, chatId: i.chat_id, projectId: i.project_id, kind: i.kind, title: i.title, text: i.text, ageMs: i.age_ms, rank: i.rank,
-        // An older daemon sent no raise time: the age it computed at the read says the same.
-        at: typeof i.at_ms === "number" ? i.at_ms : now - (i.age_ms ?? 0),
-        sourceId: typeof i.source?.id === "string" ? i.source.id : "",
-        ...askFace(i, sessions, projects, faces),
-      }));
-    return { asks, loading: asks !== null && this.items === null, projects, faces, phone, facts };
+    // A window that has not heard back yet draws none (`loading`).
+    const asks: JarvisAsk[] = (this.items ?? []).map((i) => ({
+      id: i.id, chatId: i.chat_id, projectId: i.project_id, kind: i.kind, title: i.title, text: i.text, ageMs: i.age_ms, rank: i.rank,
+      // An older daemon sent no raise time: the age it computed at the read says the same.
+      at: typeof i.at_ms === "number" ? i.at_ms : now - (i.age_ms ?? 0),
+      sourceId: typeof i.source?.id === "string" ? i.source.id : "",
+      ...askFace(i, sessions, projects, faces),
+    }));
+    return { asks, loading: this.items === null, projects, faces, phone, facts };
   }
 
   dispose(): void {

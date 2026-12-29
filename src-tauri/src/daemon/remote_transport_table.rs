@@ -964,14 +964,17 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     // the intended per-machine difference, not a stale mirror.
     // render_preview_doc likewise has no row: it renders html the page already holds (the page fetched it
     // from the host with `get_preview`, PM above), so the Feed's preview tiles match on both machines.
-    // attention_queue likewise has no row: the Jarvis screen's Needs you reads this machine's own queue of
-    // asks on the desktop pipe, and a phone window draws a note that it cannot read the queue yet.
     // open_group_in_vscode likewise has no row: it is a Tauri command that launches VS Code on this PC's own
     // folders from the Jarvis Projects card's menu, so a phone or a peer machine has nothing to open it on.
     // Read-only: the events the dashboard's durable cards are built from, for the transcript
     // lines before the loaded page: nothing `load_history_page` would not give by paging
     // back. PM so a mirrored chat's digest comes from its host. Also in peer_scope SEE_ONLY.
     ("load_dashboard_digest", PM),
+    // Read-only: this machine's queue of what waits on Joe, across every project (question, permission
+    // and secret cards, finished subs, reminders). The phone's home is the Jarvis chat, whose Feed draws
+    // these asks, and every item is a chat the phone already lists. P, never M: a peer machine must not
+    // read another machine's whole list.
+    ("attention_queue", P),
     // Read-only: the autopilot picks of a chat's main chat (question, options, pick,
     // reason), text that chat itself wrote. P, never M: the card shows no picks for a
     // mirrored chat, and the list is this machine's own.

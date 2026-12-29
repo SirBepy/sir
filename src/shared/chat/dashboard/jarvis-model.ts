@@ -89,7 +89,7 @@ export interface JarvisFacts {
 }
 
 export interface JarvisSide {
-  /** The queue's items in its own order; null when this window cannot read it (the phone: the queue is a desktop-pipe read). */
+  /** The queue's items in its own order; null when no queue was read (a caller with no source). */
   asks: readonly JarvisAsk[] | null;
   /** The queue has not answered its first read yet, so no asks is not known to mean nothing needs Joe. */
   loading?: boolean;

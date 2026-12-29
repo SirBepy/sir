@@ -1,6 +1,6 @@
-//! `attention_queue`: the one read of what waits on Joe. Desktop pipe only: it is absent from
-//! `TRANSPORT_TABLE` on purpose, because it spans every project and a phone or a paired machine must
-//! not read another machine's whole list (`remote_transport_table/tests.rs` pins it).
+//! `attention_queue`: the one read of what waits on Joe. The desktop and Joe's phone read it (a P row
+//! in `TRANSPORT_TABLE`); a paired machine never does, since it spans every project of this machine
+//! (`remote_transport_table/tests.rs` pins it).
 
 use super::queue_now;
 use crate::daemon::rpc::{Router, RpcError};

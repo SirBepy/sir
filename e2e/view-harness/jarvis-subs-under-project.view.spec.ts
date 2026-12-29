@@ -1,3 +1,4 @@
+// Reviewed 2026-12-29 (the phone reads the attention queue, so its Jarvis Feed draws every project's asks: jarvis-source.ts, jarvis-model.ts): contract unchanged, run and passing.
 // asserts: src/views/sessions/chats-by-project-model.ts, src/views/sessions/chat-dashboard/jarvis-source.ts, src/views/sessions/chat-dashboard/projects-card-pops.ts
 import { test, expect } from "@playwright/test";
 import { sessionInstance } from "./harness";

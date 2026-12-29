@@ -303,14 +303,14 @@
         }
     }
 
-    /// The attention queue is one desktop read for now: it spans every project, so a phone or a
-    /// peer must not get it until a slice scopes it. Absent from `TRANSPORT_TABLE` on purpose.
+    /// The attention queue spans every project on this machine: Joe's phone reads it for the
+    /// Jarvis Feed, which is the phone's home, but a peer machine must never read another
+    /// machine's whole list, so the row is P, never M.
     #[test]
-    fn attention_queue_is_desktop_pipe_only() {
-        assert!(!allowed("attention_queue", &Transport::Phone));
+    fn attention_queue_reaches_the_phone_but_no_peer() {
+        assert!(allowed("attention_queue", &Transport::Phone));
         assert!(!allowed("attention_queue", &Transport::PeerMachine("x".into())));
         assert!(allowed("attention_queue", &Transport::Local));
-        assert!(TRANSPORT_TABLE.iter().all(|(m, _)| *m != "attention_queue"));
     }
 
     /// The mode popup's switch (`get_mode`, `mode_preview`, `set_mode`) is open to a phone, Joe's own device, and
