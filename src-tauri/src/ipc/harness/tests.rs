@@ -488,4 +488,25 @@ mod live {
         }
         assert!(add_google_in(&paths).await.is_err(), "a second add is refused");
     }
+
+    /// The real sign-in and add into the folder the Codex live rig reads (`CC_CODEX_LIVE_DATA_DIR`,
+    /// its data folder): `codex login` opens the browser, the person approves, the add reads the plan
+    /// and models. Never part of a normal run.
+    #[tokio::test]
+    #[ignore = "starts the real codex login in the browser, on the person's ChatGPT plan"]
+    async fn the_real_chatgpt_sign_in_and_add() {
+        let dir = std::path::PathBuf::from(std::env::var("CC_CODEX_LIVE_DATA_DIR").expect("CC_CODEX_LIVE_DATA_DIR names the rig's data folder"));
+        let paths = HarnessPaths {
+            home_claude_dir: dirs::home_dir().unwrap().join(".claude"),
+            accounts_file: dir.join("accounts-live-add.json"),
+            data_dir: dir.clone(),
+            chrome_profile_dir: dir.join("chrome-profile"),
+        };
+        let account = add_codex_in(&paths).await.expect("the add");
+        let h = account.harness.as_ref().expect("a Harness account");
+        println!("CODEX-LIVE added account {} plan={:?} default={:?}", account.id, h.tier, h.default_model);
+        for m in &h.models {
+            println!("CODEX-LIVE model {} ({}) efforts={:?}", m.id, m.label, m.efforts);
+        }
+    }
 }
