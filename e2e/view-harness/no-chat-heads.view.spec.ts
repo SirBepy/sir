@@ -24,7 +24,8 @@ async function openFirstProjectDesktop(page: Page): Promise<void> {
   await expect(title).toHaveAttribute("data-chat-menu-id", "jarvis");
   await pane.locator(".jpc-row").first().click({ position: { x: 200, y: 10 } });
   await page.locator('.jpc-pop.jpc-pop-plan [data-jpc="open"]').click();
-  await expect(pane.locator(".pd-page-body")).toBeVisible();
+  // The project's page is Jarvis's dashboard scoped to it (project-page.ts), with its own head.
+  await expect(pane.locator(".cdash-scope:not([hidden])")).toBeVisible();
 }
 
 /** Phone: the first project on the Projects card, then its dashboard page through the "open project" line. */
@@ -87,8 +88,8 @@ test("desktop: a project with no main chat opens on its dashboard page, not one 
   const row = pane.locator(".jpc-row", { has: page.locator(`[data-proj-face="${ZNG}"]`) });
   await row.click({ position: { x: 200, y: 10 } });
   await page.locator('.jpc-pop.jpc-pop-plan [data-jpc="open"]').click();
-  await expect(pane.locator(".pd-page-body")).toBeVisible();
-  await expect(pane.locator(".pd-root.is-page")).toContainText("Zirtue");
+  await expect(pane.locator(".cdash-scope:not([hidden])")).toBeVisible();
+  await expect(pane.locator(".cds-name")).toBeVisible();
   expect(await page.evaluate(async () => (await import("/views/sessions/state.ts")).state.selectedId) ?? "").not.toMatch(/^zng/);
   await page.waitForTimeout(600);
   await page.screenshot({ path: test.info().outputPath("desktop-zirtue-dashboard.png") });

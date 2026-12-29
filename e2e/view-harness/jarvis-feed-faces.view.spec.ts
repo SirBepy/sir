@@ -82,8 +82,9 @@ test.describe("desktop", () => {
     expect(await selectedId(page)).toBe("jarvis");
     await face.click();
     // Joe, 2026-12-28: going into a project shows its dashboard page, never one of its chats (open-project.ts).
-    await expect(page.locator("#session-pane .pd-page-body")).toBeVisible();
-    expect(await page.evaluate(async () => (await import("/views/sessions/state.ts")).state.dashboardOpen)).toBe(true);
+    // The page is Jarvis's dashboard scoped to the project (project-page.ts), so Jarvis stays the open chat.
+    await expect(page.locator("#session-pane .cdash-scope:not([hidden])")).toBeVisible();
+    expect(await page.evaluate(async () => (await import("/views/sessions/state.ts")).state.projectPage?.jarvisId)).toBe("jarvis");
   });
 
   test("a face takes focus from the keyboard, with a ring", async ({ page }) => {

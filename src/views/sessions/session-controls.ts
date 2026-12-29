@@ -17,7 +17,8 @@ import { closeChatWithConfirm } from "./close-chat";
 import { askConfirm } from "../../shared/confirm";
 import type { SessionConfig } from "../../shared/effort-presets";
 import { projectDashboardOpener } from "./session-header";
-import { dashboardPageRepo, leaveDashboardPage, openDashboardPage } from "./project-dashboard/dashboard-page";
+import { dashboardPageRepo, leaveDashboardPage } from "./project-dashboard/dashboard-page";
+import { openProjectPage } from "./project-page";
 import { newMainChatTarget, startNewMainChat } from "./new-main-chat";
 import { backToMain } from "./subchat-view";
 import { isSubchat } from "./sessions-helpers";
@@ -166,11 +167,11 @@ export function openProjectDashboard(cwd: string, projectId: string | null = nul
   // find no chat to return to (as selectInChats).
   if (_pane && _paneReady && getActiveView() === "sessions") {
     closeSettingsPopup();
-    void openDashboardPage(cwd, projectId);
+    void openProjectPage(cwd, projectId);
     return;
   }
   showView("sessions");
-  if (_pane) void openDashboardPage(cwd, projectId);
+  if (_pane) void openProjectPage(cwd, projectId);
   else _pendingDashboard = { cwd, projectId };
 }
 

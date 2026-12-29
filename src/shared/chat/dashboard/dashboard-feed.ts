@@ -19,6 +19,7 @@ import { rodgeCandidates } from "./rodge-drafts-model";
 import { tinyCandidates } from "./tiny-model";
 import { reminderCandidates } from "./reminder-model";
 import { withJarvisAsks } from "./jarvis-feed";
+import { scopeFeed } from "./project-scope";
 import { buildDraftsState, type DraftsState } from "./drafts-model";
 import type { SubCardEntry } from "../subchat-cards";
 import { cardContextKey, joeStampOf } from "./sub-joe-stamp";
@@ -360,7 +361,8 @@ function blockerContext(card: SubCardEntry): Pick<FeedCandidate, "contextKey" | 
 export function deriveFeed(ctx: DeriveCtx): FeedState | null {
   const cands = feedCandidates(ctx);
   // Nothing to draw yet is not "nothing for Joe": while the reads are out the card stands with its skeleton.
-  const none = ctx.input.feedLoading ? { live: [], hidden: [], loading: true } : null;
+  // A project's page always draws its Feed: an empty one says so ("Nothing waiting for you.") rather than leaving a blank column.
+  const none = ctx.input.feedLoading ? { live: [], hidden: [], loading: true } : ctx.input.projectScope ? { live: [], hidden: [] } : null;
   if (cands.length === 0 && !ctx.input.feed) return none;
   // The day's start rides the marks so a seen quiet card leaves for History at the day change (topic-model.ts `seenDayAgo`),
   // and the age line so a quiet card older than two days leaves too (`olderThanCutoff`). Only the view filters: nothing stored goes.
@@ -516,7 +518,7 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
   cands.push(...tinyCandidates(input.tiny, input.sessionId ?? null));
   cands.push(...reminderCandidates(input.reminders, input.sessionId ?? null));
   const joined = (input.joinDraftNotes ?? JOIN_DRAFT_NOTES) ? joinSameTurnNotes(cands, input) : cands;
-  const all = input.jarvis ? withJarvisAsks(joined, input.jarvis, input.sessionId, input.projectFeeds) : joined;
+  const all = input.jarvis ? scopeFeed(withJarvisAsks(joined, input.jarvis, input.sessionId, input.projectFeeds), input.projectScope) : joined;
   return applyPlacement(all, input.feedKinds, input.projectFeedKinds);
 }
 

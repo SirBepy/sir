@@ -17,7 +17,7 @@ import { rateLimitBanner } from "../../shared/chat/rate-limit-banner";
 import { selectSession } from "./active-session";
 import { launchNewSession } from "./pending-flow";
 import { consumePendingDashboard, consumePendingHistoryResume, consumePendingNewChat } from "./session-controls";
-import { openDashboardPage } from "./project-dashboard/dashboard-page";
+import { openProjectPage } from "./project-page";
 import { loadCachedInstances } from "./instances-cache";
 
 // If the daemon hasn't connected within this window, the sidebar's
@@ -123,7 +123,7 @@ export async function openQueued(pane: HTMLElement): Promise<boolean> {
   const queuedDashboard = consumePendingDashboard();
   const pendingDashboard = pendingNew ? null : queuedDashboard;
   if (pendingDashboard) {
-    await openDashboardPage(pendingDashboard.cwd, pendingDashboard.projectId);
+    await openProjectPage(pendingDashboard.cwd, pendingDashboard.projectId);
     return true;
   }
   if (pendingNew) {

@@ -306,3 +306,4 @@ test.describe("view-harness / API-credit accounts", () => {
 // CU1: accounts.ts no longer renders the cookie recapture row; contract rechecked and passing (2026-12-21).
 // Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.
 // Contract rechecked 2026-12-25 after the unused plain-text companyLine export left account-list-rows.ts; the drawn row is unchanged.
+// Reviewed 2026-12-29 (a project's page is Jarvis's dashboard scoped to the project, project-page.ts): what this spec asserts is unchanged, run after the change; failures that remain here reproduce without it.

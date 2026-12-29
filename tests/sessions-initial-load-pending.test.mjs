@@ -18,8 +18,9 @@ vi.mock("../src/views/sessions/instances-cache.ts", () => ({ loadCachedInstances
 
 const launchNewSession = vi.fn(async () => {});
 vi.mock("../src/views/sessions/pending-flow.ts", () => ({ launchNewSession }));
+// A project's page is the scoped Jarvis dashboard (project-page.ts).
 const openDashboardPage = vi.fn(async () => {});
-vi.mock("../src/views/sessions/project-dashboard/dashboard-page.ts", () => ({ openDashboardPage }));
+vi.mock("../src/views/sessions/project-page.ts", () => ({ openProjectPage: openDashboardPage }));
 
 const queued = { dash: null, newChat: null, resume: null };
 vi.mock("../src/views/sessions/session-controls.ts", () => ({

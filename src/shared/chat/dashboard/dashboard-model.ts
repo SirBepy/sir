@@ -518,21 +518,28 @@ function zone<T>(def: ZoneDef<T>): ZoneDef<T> {
   return def;
 }
 
+/** A project's page (project-scope.ts) no longer reads the Jarvis chat's own transcript: the zones that do (tests, picks,
+ *  links, changes) and the two Jarvis cards stay off it. */
+const unscoped = <T>(derive: (ctx: DeriveCtx) => T | null) => (ctx: DeriveCtx): T | null => (ctx.input.projectScope ? null : derive(ctx));
+
+/** The project's Plan card: Jarvis's transcript holds no plan of the project's, so only the subs and chats it runs there draw. */
+const scopedPlan = (ctx: DeriveCtx): ReturnType<typeof derivePlan> => derivePlan({ input: { ...ctx.input, messages: [], plans: [] }, lastJoe: -1 });
+
 /** Every dashboard zone. The Feed and Plan sit on top of their column; the Jarvis chat's Projects card takes the Plan's place. */
 export const ZONES = {
   // The Jarvis chat's screen (jarvis-model.ts): its projects lead the right column, and every project's asks are cards
   // of its Feed (jarvis-feed.ts). Any other chat draws no Projects card.
   // Usage stands above Projects on the Jarvis chat's desktop screen.
-  usage: zone({ column: "right", order: 4, derive: deriveUsage }),
-  jarvisProjects: zone({ column: "right", order: 6, derive: ({ input }) => deriveJarvisProjects(input.jarvis) }),
+  usage: zone({ column: "right", order: 4, derive: unscoped(deriveUsage) }),
+  jarvisProjects: zone({ column: "right", order: 6, derive: unscoped(({ input }) => deriveJarvisProjects(input.jarvis)) }),
   // The Feed leads the left column: it replaced the Answers, Waiting on you, Result, Waiting-elsewhere, Notes and Drafts cards.
   feed: zone({ column: "left", order: 5, derive: deriveFeed }),
-  picks: zone({ column: "left", order: 22, derive: derivePicksZone }),
-  // The Jarvis chat draws no Plan card: its Projects card shows what every project runs.
-  plan: zone({ column: "right", order: 10, derive: (ctx) => (ctx.input.jarvis ? null : derivePlan(ctx)) }),
-  tests: zone({ column: "right", order: 12, derive: deriveTests }),
-  links: zone({ column: "right", order: 40, derive: deriveLinks }),
-  changes: zone({ column: "right", order: 50, derive: deriveChanges }),
+  picks: zone({ column: "left", order: 22, derive: unscoped(derivePicksZone) }),
+  // The Jarvis chat draws no Plan card: its Projects card shows what every project runs. A project's page draws its own.
+  plan: zone({ column: "right", order: 10, derive: (ctx) => (ctx.input.projectScope ? scopedPlan(ctx) : ctx.input.jarvis ? null : derivePlan(ctx)) }),
+  tests: zone({ column: "right", order: 12, derive: unscoped(deriveTests) }),
+  links: zone({ column: "right", order: 40, derive: unscoped(deriveLinks) }),
+  changes: zone({ column: "right", order: 50, derive: unscoped(deriveChanges) }),
 };
 
 export type ZoneId = keyof typeof ZONES;

@@ -8,6 +8,7 @@ import { getActiveView } from "../../shared/navigation";
 import { showToast } from "../../shared/toast";
 import { landOnJarvis } from "../../boot/pending-nav";
 import { hasQueuedOpen, selectInChats } from "./session-controls";
+import { leaveProjectPage } from "./project-page";
 import { state } from "./state";
 
 async function fetchJarvisId(): Promise<string> {
@@ -28,7 +29,10 @@ async function jarvisId(): Promise<string> {
 }
 
 export async function openJarvis(): Promise<void> {
-  selectInChats(await jarvisId());
+  const id = await jarvisId();
+  // Jarvis is the home: opening it from the menu or the tray leaves a project's page.
+  leaveProjectPage();
+  selectInChats(id);
 }
 
 /** Something already owns the Chats pane, or another screen is up: boot must not take it. */

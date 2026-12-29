@@ -1,0 +1,66 @@
+// asserts: src/views/sessions/project-page.ts, src/views/sessions/chat-dashboard/project-scope-head.ts, src/views/sessions/chat-dashboard/project-scope-source.ts
+// asserts: src/views/sessions/chat-dashboard/chat-dashboard.ts, src/shared/chat/dashboard/project-scope.ts, src/shared/chat/dashboard/dashboard-model.ts
+// asserts: src/views/sessions/active-session-composer.ts, src/views/sessions/state.ts
+import { test, expect, type Page } from "@playwright/test";
+import { openJarvis } from "./visual-review-scenes";
+import { openChat } from "./harness";
+
+// Joe, 2026-12-29: one project dashboard, merging the main-chat dashboard (Feed, running and queued work, Plan card) with the old
+// project page. The page is Jarvis's own pane scoped to the project: its head has a back arrow and a menu that holds the
+// project settings, the Feed keeps only the project's cards, and the Plan card lists the project's work.
+
+const CC = "C:/Projects/conductor";
+
+async function openCc(page: Page): Promise<void> {
+  await openJarvis(page, "desktop", { inChats: true });
+  await page.evaluate(async (cwd) => {
+    await (await import("/views/sessions/project-page.ts")).openProjectPage(cwd, "p-cc");
+  }, CC);
+  await page.locator("#session-pane .cdash-scope:not([hidden])").waitFor();
+}
+
+test("desktop: Conductor's page keeps only Conductor's cards and draws its Plan card, with no Projects or Usage card", async ({ page }) => {
+  await openCc(page);
+  const pane = page.locator("#session-pane");
+  await expect(pane.locator(".cds-name")).toHaveText(/conductor/i);
+  const feed = pane.locator('[data-zone="feed"]');
+  await expect(feed.locator('[data-fd-item="ask:cc3/q1"]')).toContainText("Which look for the Projects card?");
+  // Another project's asks and Jarvis's own report stay on Jarvis's home.
+  await expect(feed.locator('[data-fd-item="ask:rg1/q2"], [data-fd-item="ask:st1/q4"], [data-fd-item="own:report"]')).toHaveCount(0);
+  await expect(pane.locator('[data-zone="plan"]')).toHaveCount(1);
+  // The project's running and queued work, whichever main chat started it: Conductor's own main chat holds these subs.
+  await expect(pane.locator('[data-zone="plan"]')).toContainText(/Feed contract|Plan card|Release gate/i);
+  await expect(pane.locator('[data-zone="plan"]')).not.toContainText("No chats yet");
+  await expect(pane.locator('[data-zone="jarvisProjects"], [data-zone="usage"], .jv-projects')).toHaveCount(0);
+  await page.screenshot({ path: ".for_bepy/screenshots/project-page/conductor.png" });
+});
+
+test("desktop: Ctrl+Shift+D on one of the project's chats opens the project's page on Jarvis", async ({ page }) => {
+  await openJarvis(page, "desktop", { inChats: true });
+  await openChat(page, "cc");
+  await page.keyboard.press("Control+Shift+D");
+  await page.locator("#session-pane .cdash-scope:not([hidden])").waitFor();
+  await expect(page.locator("#session-pane .cds-name")).toHaveText(/conductor/i);
+  expect(await page.evaluate(async () => (await import("/views/sessions/state.ts")).state.selectedId)).toBe("jarvis");
+});
+
+test("desktop: the menu holds the project settings, and the back arrow returns to Jarvis's own screen", async ({ page }) => {
+  await openCc(page);
+  const pane = page.locator("#session-pane");
+  await pane.locator('[data-scope-btn="menu"]').click();
+  const items = page.locator(".session-more-menu .smore-item");
+  await expect(items.first()).toContainText("Project settings");
+  await page.keyboard.press("Escape");
+  await pane.locator('[data-scope-btn="back"]').click();
+  await expect(pane.locator(".cdash-scope")).toBeHidden();
+  await expect(pane.locator(".jv-projects")).toHaveCount(1);
+  await expect(pane.locator('[data-fd-item="ask:rg1/q2"]')).toHaveCount(1);
+});
+
+test("desktop: the message box names the project and tags what is sent to Jarvis", async ({ page }) => {
+  await openCc(page);
+  await expect(page.locator("#session-pane .composer-textarea").first()).toHaveAttribute("placeholder", /in conductor/i);
+  await page.locator("#session-pane .cdash-scope [data-scope-btn='back']").click();
+  await expect(page.locator("#session-pane .composer-textarea").first()).toHaveAttribute("placeholder", "Tell Jarvis what to do, any project");
+});
+// Reviewed 2026-12-29 (a project's page is Jarvis's dashboard scoped to the project, project-page.ts): what this spec asserts is unchanged, run after the change; failures that remain here reproduce without it.

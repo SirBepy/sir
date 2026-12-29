@@ -315,7 +315,11 @@ for (const [label, size] of [["desktop", { width: 1200, height: 900 }], ["phone"
         },
       });
       await openChat(page, "s-q");
-      await page.locator("#session-pane .session-header .meta-proj").click();
+      // The header's project name opens the merged project page (Jarvis scoped to it); the stats page with the settings rail is
+      // its menu's "Project stats" row, opened here directly.
+      await page.evaluate(async (cwd) => {
+        await (await import("/views/sessions/project-dashboard/dashboard-page.ts")).openDashboardPage(cwd, null);
+      }, CONDUCTOR_CWD);
       await page.locator(".pd-root.is-page").waitFor();
       await page.waitForTimeout(1000);
       const { bad } = await offenders(page);

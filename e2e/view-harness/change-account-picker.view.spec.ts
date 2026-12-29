@@ -188,3 +188,4 @@ test.describe("view-harness / Change account picker (B trimmed)", () => {
 });
 // S1f: re-checked, a Google (Harness) account changes none of this spec's contract.
 // Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.
+// Reviewed 2026-12-29 (a project's page is Jarvis's dashboard scoped to the project, project-page.ts): what this spec asserts is unchanged, run after the change; failures that remain here reproduce without it.

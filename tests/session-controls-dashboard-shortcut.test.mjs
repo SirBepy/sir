@@ -6,8 +6,9 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
+// A project's page is the scoped Jarvis dashboard (project-page.ts); the old stats page is only its menu's row.
 const openDashboardPage = vi.fn(async () => {});
-vi.mock("../src/views/sessions/project-dashboard/dashboard-page.ts", () => ({ openDashboardPage }));
+vi.mock("../src/views/sessions/project-page.ts", () => ({ openProjectPage: openDashboardPage }));
 vi.mock("../src/views/sessions/active-session.ts", () => ({ selectSession: vi.fn(async () => {}) }));
 vi.mock("../src/views/sessions/pending-flow.ts", () => ({
   startNewSession: vi.fn(async () => {}),

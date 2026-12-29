@@ -8,12 +8,23 @@ import type { SubCardItem } from "../../../shared/chat/dashboard/subs-model";
 import { chatsByProject } from "../chats-by-project-model";
 import { mainChatInfo } from "../main-chat";
 
+/** The subs of every main chat that lists under a project's page (Jarvis's, and the project's own main chat when it has one),
+ *  whatever their parent: a project's page shows all its work. A sub is listed once. */
+export function scopedSubItems(sessions: readonly Instance[], chatIds: ReadonlySet<string>, jarvisId: string, finishedAt: ReadonlyMap<string, number>): SubCardItem[] {
+  const parents = [jarvisId, ...sessions.filter((s) => chatIds.has(s.session_id) && !s.subchat_of).map((s) => s.session_id)];
+  const out = new Map<string, SubCardItem>();
+  for (const p of parents) {
+    for (const it of collectSubItems(p, sessions, finishedAt)) if (chatIds.has(it.id) && !out.has(it.id)) out.set(it.id, it);
+  }
+  return [...out.values()];
+}
+
 /** The open chats of a main chat's project that are not its subs, exactly as Jarvis's Projects card lists them under
  *  it (`chatsByProject`: only the ones asking, working or waiting), as Plan card items. Without them the project screen
  *  showed none of the chats Jarvis counted as running there (2026-12-28, "i dont see the chats opened up in the
  *  project... but on jarvis i see them"). `hidden` is the put-away set the card reads (`loadHiddenSessions`). */
-export function projectChatItems(mainId: string, sessions: readonly Instance[], hidden: ReadonlySet<string>): SubCardItem[] {
-  const project = chatsByProject(sessions, hidden).find((p) => p.key === mainId);
+export function projectChatItems(mainId: string, sessions: readonly Instance[], hidden: ReadonlySet<string>, key: string = mainId): SubCardItem[] {
+  const project = chatsByProject(sessions, hidden).find((p) => p.key === key);
   if (!project) return [];
   const byId = new Map(sessions.map((s) => [s.session_id, s]));
   // Another main chat's sub listed here is Jarvis's, which ran in this project: drawn the way its own Plan card draws it.

@@ -117,3 +117,4 @@ test.describe("phone", () => {
     await onChat(page, "jarvis");
   });
 });
+// Reviewed 2026-12-29 (a project's page is Jarvis's dashboard scoped to the project, project-page.ts): what this spec asserts is unchanged, run after the change; failures that remain here reproduce without it.

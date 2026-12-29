@@ -80,6 +80,12 @@ export function projectPathOf(projectId: string): string | null {
   return rows.find((r) => r.id === projectId)?.path ?? null;
 }
 
+/** The configured project whose folder is `cwd`: its id and name, or null for a folder that is none. */
+export function projectAt(cwd: string): { id: string; name: string } | null {
+  const row = rows.find((r) => samePath(r.path, cwd));
+  return row ? { id: row.id, name: row.name } : null;
+}
+
 /** Where a new main chat of its own for the project with id `projectId`, or else at `cwd`, starts: the
  *  project's folder, or for a repo in a group the group's home repo, named by the group (a group's main
  *  chat is its home repo's). The id is tried first because a sub's `cwd` is its worktree. Null for a

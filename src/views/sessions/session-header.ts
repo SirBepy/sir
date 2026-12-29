@@ -49,7 +49,7 @@ export function projectDashboardOpener(sess: { cwd: unknown, project_id?: string
   const cwd = moving?.folder ?? (sess.cwd ? String(sess.cwd) : "");
   if (!cwd || sess.machine) return null;
   return () => {
-    void import("./project-dashboard/dashboard-page").then((m) => m.openDashboardPage(cwd, moving?.project_id ?? sess.project_id ?? null));
+    void import("./project-page").then((m) => m.openProjectPage(cwd, moving?.project_id ?? sess.project_id ?? null));
   };
 }
 

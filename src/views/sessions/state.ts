@@ -119,6 +119,9 @@ export interface SessionsState {
    *  stays null then, so the chat restore paths (loadLastSelectedSession) must stand
    *  down or the next instances-changed would drag the user back into a chat. */
   dashboardOpen: boolean;
+  /** The project Jarvis's dashboard is scoped to while Joe is on that project's page (project-page.ts); null on Jarvis's home.
+   *  Cleared when any other chat takes the pane. In memory only: a restart lands on Jarvis's home. */
+  projectPage: { cwd: string; projectId: string | null; jarvisId: string } | null;
   /** Registered by the dashboard page. setActiveSession calls it when a chat is
    *  activated while the page is open, so every entry point (row click,
    *  Ctrl+1..9, notification, new chat) leaves the page without each caller
@@ -154,6 +157,7 @@ export function createInitialState(mountId: number): SessionsState {
     fabDial: null,
     takeoverInFlightIds: new Set(),
     dashboardOpen: false,
+    projectPage: null,
     onChatActivated: null,
   };
 }
@@ -223,6 +227,8 @@ export function windowIdOf(id: string | null): string | null {
 
 export function setActiveSession(id: string | null): void {
   state.selectedId = id;
+  // Any chat but the Jarvis the page is scoped on takes the pane: the page is left. An emptied pane (the stats page over it) keeps it.
+  if (state.projectPage && id && id !== state.projectPage.jarvisId) state.projectPage = null;
   noteSelectedChat(id);
   // Armed from the start of a dashboard open, not only once it is mounted.
   if (id) state.onChatActivated?.();

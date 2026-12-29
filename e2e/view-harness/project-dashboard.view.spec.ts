@@ -118,10 +118,14 @@ async function mountWithDashboard(page: Page, invoke: Record<string, unknown> = 
 
 const card = (page: Page, id: string) => page.locator(`.pd-root [data-pd-card="${id}"]`);
 
-/** Opens a chat, then its project's dashboard page from the header's project name. */
+/** Opens a chat, then its project's stats page. The header's project name and Ctrl+Shift+D open the merged project page now
+ *  (project-page.view.spec.ts); this page is that page's "Project stats" row and the phone's, so it opens directly. */
 async function openPageFrom(page: Page, sessionId: string): Promise<void> {
   await openChat(page, sessionId);
-  await page.locator("#session-pane .session-header .meta-proj").click();
+  const cwd = SESSIONS.find((s) => s.session_id === sessionId)!.cwd as string;
+  await page.evaluate(async (c) => {
+    await (await import("/views/sessions/project-dashboard/dashboard-page.ts")).openDashboardPage(c, null);
+  }, cwd);
   await expect(page.locator(".pd-root.is-page")).toBeVisible();
 }
 
@@ -192,12 +196,10 @@ test.describe("view-harness / project dashboard", () => {
     await page.keyboard.up("Alt");
   });
 
-  test("Ctrl+Shift+D opens the chat's project page: back, header, past results first, chips last", async ({ page }) => {
+  test("the stats page: back, header, past results first, chips last", async ({ page }) => {
     await mountWithDashboard(page);
-    // The shortcut opens the page in place: a remount of Chats would leave Back no chat to return to.
-    await openChat(page, "s-q");
-    await page.keyboard.press("Control+Shift+D");
-    await expect(page.locator(".pd-root.is-page")).toBeVisible();
+    // The page opens in place: a remount of Chats would leave Back no chat to return to.
+    await openPageFrom(page, "s-q");
 
     const root = page.locator('.pd-root[data-pd-target="project:p-conductor"]');
     await expect(root.locator(".pd-head h3")).toHaveText("claude_usage_in_taskbar");
@@ -211,8 +213,8 @@ test.describe("view-harness / project dashboard", () => {
     await expect(card(page, "ship").locator("[data-pd-commits]")).toHaveText(["Unpushed (2)", "Pushed"]);
     await expect(card(page, "ship")).not.toContainText("dd1af90");
     await expect(page.locator(".pd-qa-host.is-page .pd-chip").first()).toHaveText("+ New chat");
-    // Jarvis is the one main chat, so the page's own way into the project is the second chip.
-    await expect(page.locator(".pd-qa-host.is-page .pd-chip").nth(1)).toHaveText("+ New main chat");
+    // Jarvis is the one main chat, so the page's own way into the project (Ctrl+O) is the second chip.
+    await expect(page.locator(".pd-qa-host.is-page .pd-chip").nth(1)).toHaveText("Open main chat");
     await expect(page.locator(".pd-qa-host.is-page .pd-chip").nth(2)).toContainText("/pickup");
     await expect(page.locator(".pd-root .pd-out")).toHaveCount(0);
     // The chip row closes off the pane: nothing of the page sits under it.
@@ -291,14 +293,14 @@ test.describe("view-harness / project dashboard", () => {
     await capture(page, "dashboard-page-zirtue");
   });
 
-  test("Ctrl+N on a group's page and its + New main chat chip open a main chat draft in the group's home repo", async ({ page }) => {
+  test("Ctrl+O on a group's page and its Open main chat chip open a main chat draft in the group's home repo", async ({ page }) => {
     // The page names its repos; the project list and the group's home repo come from their own reads.
     await mountWithDashboard(page, {
       list_projects: ZIRTUE_CWDS.map((cwd, i) => ({ id: `p-z${i}`, path: cwd, name: cwd.split("/").pop(), main_chat_id: null })),
       list_repo_groups: [{ id: "g-zirtue", name: "Zirtue", repos: ["p-z0", "p-z1", "p-z2", "p-z3"], home_repo_id: "p-z0", defaults: {} }],
     });
     await openPageFrom(page, "z-w");
-    await expect(page.locator(".pd-qa-host.is-page [data-pd-new-main-chat]")).toHaveText("+ New main chat");
+    await expect(page.locator(".pd-qa-host.is-page [data-pd-open-main]")).toHaveText("Open main chat");
     await page.waitForTimeout(250);
     await capture(page, "dashboard-page-new-main-chat");
     const pending = () => page.evaluate(async () => {
@@ -306,7 +308,7 @@ test.describe("view-harness / project dashboard", () => {
       return p ? { path: p.projectPath, name: p.projectName, newMainChat: p.config.newMainChat === true } : null;
     });
 
-    await page.keyboard.press("Control+n");
+    await page.keyboard.press("Control+o");
     await expect.poll(pending).toEqual({ path: "C:/Projects/zng-app", name: "Zirtue", newMainChat: true });
     await expect(page.locator(".pd-root.is-page")).toHaveCount(0);
     await expect(page.locator(".pd-root.is-draft .pd-reports")).toBeVisible();
@@ -316,16 +318,8 @@ test.describe("view-harness / project dashboard", () => {
 
     await openPageFrom(page, "z-w");
     await page.evaluate(async () => { (await import("/views/sessions/state.ts")).state.pendingNewSession = null; });
-    await page.locator(".pd-qa-host.is-page [data-pd-new-main-chat]").click();
+    await page.locator(".pd-qa-host.is-page [data-pd-open-main]").click();
     await expect.poll(pending).toEqual({ path: "C:/Projects/zng-app", name: "Zirtue", newMainChat: true });
-  });
-
-  test("Ctrl+Shift+D opens the open chat's project page", async ({ page }) => {
-    await mountWithDashboard(page);
-    await openChat(page, "s-w");
-    await expect(page.locator("#session-pane .session-header")).toBeVisible();
-    await page.keyboard.press("Control+Shift+D");
-    await expect(page.locator('.pd-root.is-page[data-pd-target="project:p-conductor"]')).toBeVisible();
   });
 
   test("a new-chat draft shows the dashboard with no header and its chips right above the message box", async ({ page }) => {
@@ -666,7 +660,7 @@ test.describe("view-harness / project dashboard", () => {
     await openPageFrom(page, "z-w");
     const track = page.locator(".pd-qa-track");
     await expect(track.locator(".pd-chip").first()).toHaveText("+ New chat");
-    await expect(track.locator(".pd-chip").nth(1)).toHaveText("+ New main chat");
+    await expect(track.locator(".pd-chip").nth(1)).toHaveText("Open main chat");
     await expect(track.locator(".pd-chip").nth(2)).toHaveText("/shortcut-priorities");
     const tops = await track.locator(".pd-chip").evaluateAll((els) => els.map((e) => (e as HTMLElement).offsetTop));
     expect(new Set(tops).size).toBe(1);

@@ -139,8 +139,8 @@ export function buildOpenProjectItems(ctx: ChatMenuCtx): ItemDesc[] {
       label: "Dashboard",
       // A mirrored chat's folder is on the peer, which this daemon's dashboard cannot read.
       run: cwd && !mirrored ? async () => {
-        const { openDashboardPage } = await import("./project-dashboard/dashboard-page");
-        await openDashboardPage(cwd);
+        const { openProjectPage } = await import("./project-page");
+        await openProjectPage(cwd);
       } : undefined,
       disabledReason: !cwd ? "No project directory" : (mirrored ? NOT_ON_THIS_MACHINE : undefined),
     },

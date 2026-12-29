@@ -103,3 +103,4 @@ test("desktop: a project page and back keeps the Jarvis dashboard too", async ({
   await expect.poll(() => dashIsKept(page)).toBe(true);
   expect(await page.evaluate(() => (window as unknown as Probe).__calls.attention_queue ?? 0)).toBe(0);
 });
+// Reviewed 2026-12-29 (a project's page is Jarvis's dashboard scoped to the project, project-page.ts): what this spec asserts is unchanged, run after the change; failures that remain here reproduce without it.

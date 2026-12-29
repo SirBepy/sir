@@ -62,7 +62,7 @@ import { fillShortAgo } from "./features-html";
 import { DoneHistory } from "./done-history";
 import { SubKinds } from "./sub-kinds";
 import { showsSubs } from "../main-chat";
-import { collectSubItems, projectChatItems } from "./subs-source";
+import { collectSubItems, projectChatItems, scopedSubItems } from "./subs-source";
 import { loadHiddenSessions } from "../sessions-helpers";
 import { fetchSubCards } from "../../../shared/chat/subchat-cards";
 import type { SubCardItem } from "../../../shared/chat/dashboard/subs-model";
@@ -93,8 +93,13 @@ import { openProject } from "./open-project";
 import { onRetainedChatDropped } from "../chat-pane-cache";
 import type { JarvisParkedDraft, ProjectsState } from "../../../shared/chat/dashboard/jarvis-model";
 import { hydrateProjectTechIcons } from "../../../shared/projects";
+import { scopeOf } from "./project-scope-source";
+import { renderScopeHead } from "./project-scope-head";
+import { leaveProjectPage, PROJECT_PAGE_EVENT } from "../project-page";
+import type { ProjectScope } from "../../../shared/chat/dashboard/project-scope";
 import "./chat-dashboard.css";
 import "./dashboard-extras.css";
+import "./project-scope-head.css";
 
 /** How often the Plan card's age text is re-read; a label changes once a minute, so a quarter
  *  minute keeps "now" from lingering past its minute. */
@@ -139,6 +144,8 @@ export class ChatDashboard {
    *  so a test can shorten it. */
   static draftRetryMs = 5000;
   readonly el: HTMLElement;
+  /** The project page's head (project-scope-head.ts); hidden while the dashboard shows Jarvis's own screen. */
+  private readonly scopeEl: HTMLElement;
   private readonly stripEl: HTMLElement;
   private readonly bodyEl: HTMLElement;
   /** The overlay Plan card windows open in: over the body, inside the dashboard's own box. */
@@ -278,7 +285,8 @@ export class ChatDashboard {
   constructor(readonly pane: HTMLElement, readonly renderer: ChatRenderer, readonly layout: DashLayout = "desktop") {
     this.el = document.createElement("div");
     this.el.className = "cdash";
-    this.el.innerHTML = `<div class="cdash-strip" hidden></div><div class="cdash-body"><div class="cdash-grid"><div class="cdash-col cdash-left"></div><div class="cdash-col cdash-right"></div></div></div>`;
+    this.el.innerHTML = `<div class="cdash-scope" hidden></div><div class="cdash-strip" hidden></div><div class="cdash-body"><div class="cdash-grid"><div class="cdash-col cdash-left"></div><div class="cdash-col cdash-right"></div></div></div>`;
+    this.scopeEl = this.el.querySelector(".cdash-scope")!;
     this.stripEl = this.el.querySelector(".cdash-strip")!;
     this.bodyEl = this.el.querySelector(".cdash-body")!;
     // The overlay a Plan card line's window opens in (open-sub-windows.ts); it follows the lines as the body scrolls.
@@ -471,6 +479,7 @@ export class ChatDashboard {
     window.addEventListener(ACTIVE_QUESTION_EVENT, this.onFlushed);
     window.addEventListener(QUESTION_SETTLED_EVENT, this.onSettled);
     window.addEventListener(ATTACHMENT_SETTLED_EVENT, this.onFlushed);
+    window.addEventListener(PROJECT_PAGE_EVENT, this.onFlushed);
 
     const msgs = pane.querySelector<HTMLElement>(".session-messages");
     if (msgs) msgs.before(this.el);
@@ -653,10 +662,15 @@ export class ChatDashboard {
     // draws only once its read says it is held (question-liveness.ts): check first, so apply knows the cards.
     this.liveness.check(this.unreachableOpenCards(rows.messages, now), now);
     const messages = this.liveness.apply(rows.messages, AUQ_SKIPPED_TEXT, now);
-    const subItems = collectSubItems(this.renderer.sessionId ?? "", state.sessions, this.finishedAt);
+    // A project's page: Jarvis's dashboard showing only that project's cards (project-scope.ts). The phone keeps Jarvis's own screen.
+    const scope = this.projectScope();
+    renderScopeHead(this.scopeEl, scope, { back: leaveProjectPage, stats: () => this.openStats() });
+    const subItems = scope
+      ? scopedSubItems(state.sessions, scope.chatIds, this.renderer.sessionId ?? "", this.finishedAt)
+      : collectSubItems(this.renderer.sessionId ?? "", state.sessions, this.finishedAt);
     // A project's main chat always draws the merged Plan card, its Doing and its Done lines, whether or
-    // not a sub is still going.
-    const mainChat = isDashboardMainChat(this.renderer.sessionId);
+    // not a sub is still going. So does a project's page.
+    const mainChat = isDashboardMainChat(this.renderer.sessionId) || !!scope;
     if (mainChat) {
       this.subKinds.ensure(subItems.map((i) => i.id), new Set(subItems.filter((i) => i.planLine?.key).map((i) => i.id)));
       this.doneHistory.ensure(subItems.filter((i) => i.kind === "finished").map((i) => `${i.id}:${i.finishedAt ?? ""}`).sort().join(","));
@@ -695,7 +709,7 @@ export class ChatDashboard {
       answers: this.answers.sideData(),
       // Not loaded yet is not "no subs": the Feed would call every handed-off sub gone.
       subs: state.sessions.some((s) => s.session_id === this.renderer.sessionId) ? subItems : undefined,
-      projectChats: mainChat ? projectChatItems(this.renderer.sessionId ?? "", state.sessions, loadHiddenSessions()) : undefined,
+      projectChats: mainChat ? (scope ? projectChatItems("", state.sessions, loadHiddenSessions(), scope.key) : projectChatItems(this.renderer.sessionId ?? "", state.sessions, loadHiddenSessions())) : undefined,
       now,
       previews: this.previews.list,
       // Reading the gallery's collection walks every message, so a chat that switched the tab off skips it.
@@ -718,6 +732,7 @@ export class ChatDashboard {
       mainChat,
       jarvis,
       projectFeeds,
+      projectScope: scope ?? undefined,
       doneHistory: mainChat ? this.doneHistory.data() : null,
       doneHistoryMore: mainChat && this.doneHistory.more(),
       subKinds: this.subKinds.kinds,
@@ -751,6 +766,20 @@ export class ChatDashboard {
     this.previews.mount(this.el);
     this.images.mount(this.el);
     this.quickViews.ensure(derived);
+  }
+
+  /** The project this Jarvis dashboard is scoped to, or null on Jarvis's own screen and for any other chat. */
+  private projectScope(): ProjectScope | null {
+    const page = state.projectPage;
+    if (!page || this.phone !== null || isRemote() || !isJarvisChat(this.renderer.sessionId)) return null;
+    return scopeOf(page, state.sessions, loadHiddenSessions());
+  }
+
+  /** The old project page, kept for the todos, ship state, usage and charts that have no place on the new one yet. */
+  private openStats(): void {
+    const page = state.projectPage;
+    if (!page) return;
+    void import("../project-dashboard/dashboard-page").then((m) => m.openDashboardPage(page.cwd, page.projectId));
   }
 
   /** The open question cards a click cannot bring back: reopening rebuilds a card from the
@@ -1460,6 +1489,7 @@ export class ChatDashboard {
     window.removeEventListener(ACTIVE_QUESTION_EVENT, this.onFlushed);
     window.removeEventListener(QUESTION_SETTLED_EVENT, this.onSettled);
     window.removeEventListener(ATTACHMENT_SETTLED_EVENT, this.onFlushed);
+    window.removeEventListener(PROJECT_PAGE_EVENT, this.onFlushed);
     if (this.renderer.onFlushed === this.onFlushed) this.renderer.onFlushed = null;
     this.el.remove();
     if (!this.pane.querySelector(".cdash")) this.pane.removeAttribute(DASH_ATTR);

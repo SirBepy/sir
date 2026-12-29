@@ -1,0 +1,48 @@
+/* A project's page head (project-scope-head.ts): the same bar the old project page had, above the dashboard's two columns. */
+.cdash-scope {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px max(20px, calc((100% - 1100px) / 2));
+  border-bottom: 1px solid var(--color-border);
+}
+.cdash-scope[hidden] {
+  display: none;
+}
+.cds-ib {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-h, 32px);
+  height: var(--control-h, 32px);
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 18px;
+  cursor: pointer;
+}
+.cds-ib:hover {
+  background: var(--color-surface-alt);
+  color: var(--color-text);
+}
+.cds-face {
+  flex: none;
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+}
+.cds-name {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 600;
+}
+.cds-grow {
+  flex: 1;
+}
