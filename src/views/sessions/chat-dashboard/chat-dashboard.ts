@@ -89,7 +89,7 @@ import { attachSubHover } from "./sub-hover";
 import { JarvisSource } from "./jarvis-source";
 import { ProjectFeeds } from "./project-feeds";
 import { ProjectsCardPops } from "./projects-card-pops";
-import { openProject } from "./open-project";
+import { openProject, pickAndOpenProject } from "./open-project";
 import { onRetainedChatDropped } from "../chat-pane-cache";
 import type { JarvisParkedDraft, ProjectsState } from "../../../shared/chat/dashboard/jarvis-model";
 import { hydrateProjectTechIcons } from "../../../shared/projects";
@@ -1382,8 +1382,8 @@ export class ChatDashboard {
       return;
     }
     if (name === "jv-all") {
-      // The card shows only projects with a chat open; this is the way to any other one.
-      void import("../session-controls").then((m) => m.triggerNewSessionGlobal());
+      // The card shows only projects with a chat open; this is the way to any other one, a put-away one included.
+      void pickAndOpenProject();
       return;
     }
     if (name === "jv-open") {

@@ -35,3 +35,19 @@ export function openProject(p: ProjectDoor): void {
     else m.openChatById(door.id);
   });
 }
+
+/** The Projects card's "All projects": the card lists only projects with a chat doing something, so this is the way to
+ *  every other one, a put-away or quiet project included. It lands on the project's dashboard page, whose "Open main
+ *  chat" reopens a put-away main chat (a new chat's draft would only reopen it on the first send; Joe, 2026-12-29: "I
+ *  need to be able to reopen projects that are closed"). */
+export async function pickAndOpenProject(): Promise<void> {
+  const { pickProject } = await import("../project-picker");
+  const picked = await pickProject();
+  if (!picked) return;
+  if (picked.machineId) {
+    const { showToast } = await import("../../../shared/toast");
+    showToast("That project lives on another machine: open it from there.");
+    return;
+  }
+  openProject({ cwd: picked.path, projectId: null, machineId: null, openId: "" });
+}

@@ -22,8 +22,9 @@ describe("the Projects card's All projects", () => {
     });
   }
 
-  it("has an act branch that opens the project picker", () => {
+  it("has an act branch that picks a project and opens its page", () => {
     const src = readFileSync("src/views/sessions/chat-dashboard/chat-dashboard.ts", "utf8");
-    expect(src).toMatch(/name === "jv-all"[\s\S]{0,200}triggerNewSessionGlobal/);
+    expect(src).toMatch(/name === "jv-all"[\s\S]{0,300}pickAndOpenProject/);
+    expect(src).not.toMatch(/name === "jv-all"[\s\S]{0,300}triggerNewSessionGlobal/);
   });
 });
