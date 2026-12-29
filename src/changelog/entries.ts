@@ -266,6 +266,15 @@ export const ENTRIES: ChangelogEntry[] = [
         ],
       },
       {
+        icon: "ph-at",
+        title: "Name a project with @",
+        caption: "Type @ in Jarvis's message box to pick a project, and the message goes out tagged with it.",
+        details: [
+          "The list shows each project with its face and narrows as you type, on the PC and the phone.",
+          "A pick writes @name in the box, and Jarvis starts the work in that project.",
+        ],
+      },
+      {
         icon: "ph-question",
         title: "Answer any project's question on Jarvis",
         caption: "A question, permission or secret card of any project chat shows on the Jarvis window and is answered there.",
