@@ -366,6 +366,103 @@ async fn a_refusal_from_the_guard_stops_the_add_before_any_process() {
     assert!(store::load(&paths(dir.path()).accounts_file).is_empty());
 }
 
+/// A command that ends with the code the test names, standing in for `codex login`.
+fn exits_with(code: i32) -> tokio::process::Command {
+    #[cfg(windows)]
+    let mut cmd = {
+        let mut c = tokio::process::Command::new("cmd");
+        c.args(["/d", "/c", &format!("exit {code}")]);
+        c
+    };
+    #[cfg(not(windows))]
+    let mut cmd = {
+        let mut c = tokio::process::Command::new("sh");
+        c.args(["-c", &format!("exit {code}")]);
+        c
+    };
+    cmd.kill_on_drop(true);
+    cmd
+}
+
+fn signed_out_scenario(dir: &Path) -> std::path::PathBuf {
+    let mut steps = init_steps();
+    steps.push(json!({"expect": "account/read", "reply": {"account": null, "requiresOpenaiAuth": true}}));
+    write_codex_scenario(dir, json!({"steps": steps}))
+}
+
+/// The one-time sign-in: the first look says nobody is signed in, `codex login` runs once in the
+/// account's own folder, and the second look finds ChatGPT and adds the account.
+#[tokio::test]
+async fn a_missing_sign_in_runs_the_login_once_then_adds_the_account() {
+    let dir = tempfile::tempdir().unwrap();
+    let signed_out = signed_out_scenario(dir.path());
+    let signed_in = dir.path().join("signed-in.json");
+    std::fs::write(&signed_in, with_account(init_steps(), json!({"type": "chatgpt", "planType": "plus"})).to_string()).unwrap();
+    let (mut probes, mut logins) = (0, 0);
+    let mut login = |config_dir: &Path, _: &Path| {
+        logins += 1;
+        assert!(config_dir.join("codex-home").is_dir(), "the login runs in the account's own folder");
+        Ok(exits_with(0))
+    };
+    let a = add_codex_signing_in_with(
+        &paths(dir.path()),
+        codex_timeouts(),
+        |config_dir, _| {
+            probes += 1;
+            crate::accounts::codex_home::ensure_codex_home(config_dir).map_err(|e| e.to_string())?;
+            Ok(fake_codex_cmd(if probes == 1 { &signed_out } else { &signed_in }))
+        },
+        Some(&mut login),
+        Duration::from_secs(20),
+    )
+    .await
+    .unwrap();
+    assert_eq!((probes, logins), (2, 1));
+    assert_eq!(a.harness.unwrap().tier.as_deref(), Some("plus"));
+}
+
+/// A sign-in the browser flow did not finish is the add's error, and nothing is saved.
+#[tokio::test]
+async fn a_login_that_fails_stops_the_add_and_saves_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let signed_out = signed_out_scenario(dir.path());
+    let mut login = |_: &Path, _: &Path| Ok(exits_with(3));
+    let err = add_codex_signing_in_with(
+        &paths(dir.path()),
+        codex_timeouts(),
+        |config_dir, _| {
+            crate::accounts::codex_home::ensure_codex_home(config_dir).map_err(|e| e.to_string())?;
+            Ok(fake_codex_cmd(&signed_out))
+        },
+        Some(&mut login),
+        Duration::from_secs(20),
+    )
+    .await
+    .unwrap_err();
+    assert!(err.contains("sign-in did not finish"), "{err}");
+    assert!(store::load(&paths(dir.path()).accounts_file).is_empty());
+}
+
+/// A sign-in that is already there never starts the login (a retry after a finished sign-in).
+#[tokio::test]
+async fn a_signed_in_account_never_runs_the_login() {
+    let dir = tempfile::tempdir().unwrap();
+    let scenario = write_codex_scenario(dir.path(), with_account(init_steps(), json!({"type": "chatgpt"})));
+    let mut login = |_: &Path, _: &Path| -> Result<tokio::process::Command, String> { panic!("the login must not start") };
+    add_codex_signing_in_with(
+        &paths(dir.path()),
+        codex_timeouts(),
+        |config_dir, _| {
+            crate::accounts::codex_home::ensure_codex_home(config_dir).map_err(|e| e.to_string())?;
+            Ok(fake_codex_cmd(&scenario))
+        },
+        Some(&mut login),
+        Duration::from_secs(20),
+    )
+    .await
+    .unwrap();
+}
+
 /// The billed live check of Slice 1 (round S1g), never part of a normal run:
 /// `CC_S1G_DATA_DIR=<folder> cargo test --lib ipc::harness::tests::live -- --ignored --nocapture`.
 /// It runs the real add on Joe's own `agy` login into the named folder.

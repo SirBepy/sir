@@ -73,7 +73,7 @@ test.describe("view-harness / Settings > Accounts: ChatGPT account", () => {
     const modal = page.locator(".aam-modal");
     await pickCc(modal.locator("#aam-kind"), "codex");
     await expect(modal.locator("#aam-label")).toHaveValue("ChatGPT");
-    await expect(modal.locator(".aam-form")).toContainText("run codex login in a terminal first");
+    await expect(modal.locator(".aam-form")).toContainText("your browser opens to sign in when you add the account");
     await expect(modal.locator(".aam-form")).toContainText("OpenAI's terms apply");
     await expect(modal.locator(".aam-form")).toContainText("sends the client's code to your personal ChatGPT plan");
     await expect(modal.locator(".aam-avatar .ph-open-ai-logo")).toHaveCount(1);

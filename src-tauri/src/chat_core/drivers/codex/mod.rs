@@ -38,7 +38,7 @@ pub use env::CodexEnv;
 pub use error::{CodexError, CodexErrorKind};
 pub use inputs::{developer_instructions, mcp_config};
 pub use open::{open, OpenError, OpenParams, Opened};
-pub use launch::{app_server_args, guarded_command, launch_command};
+pub use launch::{app_server_args, guarded_command, guarded_login_command, launch_command, login_args};
 pub use wire::{ApprovalDecision, ApprovalKind, ApprovalPolicy, ApprovalRequest, ChatGptAccount, ThreadParams, TurnParams};
 
 #[cfg(test)]

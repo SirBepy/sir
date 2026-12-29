@@ -243,12 +243,54 @@ pub fn save_codex_account(p: &HarnessPaths, plan: Option<String>, models: &[Code
     create_harness_account_in(p, CODEX_ACCOUNT_ID, "ChatGPT", config).map_err(|e| format!("{e:#}"))
 }
 
-/// The add with the command left to the caller (`make_cmd` gets the account's config dir and a
-/// scratch working folder): the production add and the tests run exactly this.
-pub async fn add_codex_with(
+/// How long the browser sign-in may take before the add gives up and ends `codex login`.
+const CODEX_LOGIN_WAIT: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// Runs `codex login` (the command is ready-built and guarded by the caller) until it exits: the
+/// program opens the browser itself and writes the login into the account's own folder, which
+/// Conductor never opens. Ends the process tree if the wait runs out. An exit with a failure is
+/// the program's own last words.
+pub async fn run_codex_login(mut cmd: tokio::process::Command, wait: std::time::Duration) -> Result<(), String> {
+    use std::process::Stdio;
+    use tokio::io::AsyncReadExt;
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).kill_on_drop(true);
+    let mut child = cmd.spawn().map_err(|e| format!("Could not start Codex: {e}. Is it installed?"))?;
+    let mut stderr = child.stderr.take();
+    let reader = async move {
+        let mut text = String::new();
+        if let Some(s) = stderr.as_mut() {
+            let mut bytes = Vec::new();
+            let _ = s.read_to_end(&mut bytes).await;
+            text = String::from_utf8_lossy(&bytes).into_owned();
+        }
+        text
+    };
+    let reader = tokio::spawn(reader);
+    match tokio::time::timeout(wait, child.wait()).await {
+        Ok(Ok(status)) if status.success() => Ok(()),
+        Ok(Ok(status)) => {
+            let said = reader.await.unwrap_or_default();
+            let last = said.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
+            Err(format!("ChatGPT sign-in did not finish ({status}){}", if last.is_empty() { String::new() } else { format!(": {last}") }))
+        }
+        Ok(Err(e)) => Err(format!("ChatGPT sign-in failed: {e}")),
+        Err(_) => {
+            crate::util::kill::kill_child_tree(&mut child).await;
+            Err("ChatGPT sign-in was not finished in time. Press Add again and approve it in the browser window that opens.".to_string())
+        }
+    }
+}
+
+/// The add with the commands left to the caller (`make_cmd` and `make_login` get the account's
+/// config dir and a scratch working folder): the production add and the tests run exactly this.
+/// A sign-in that is missing starts `make_login`'s command once (the browser flow) and asks again;
+/// with no `make_login` the refusal is the add's error, naming how to sign in by hand.
+pub async fn add_codex_signing_in_with(
     paths: &HarnessPaths,
     timeouts: CodexTimeouts,
-    make_cmd: impl FnOnce(&Path, &Path) -> Result<tokio::process::Command, String>,
+    mut make_cmd: impl FnMut(&Path, &Path) -> Result<tokio::process::Command, String> + Send,
+    mut make_login: Option<&mut (dyn FnMut(&Path, &Path) -> Result<tokio::process::Command, String> + Send)>,
+    login_wait: std::time::Duration,
 ) -> Result<Account, String> {
     if store::load(&paths.accounts_file).iter().any(is_codex) {
         return Err(CODEX_ALREADY_ADDED.to_string());
@@ -257,23 +299,49 @@ pub async fn add_codex_with(
     let scratch = paths.data_dir.join("harness").join("probe-codex");
     std::fs::create_dir_all(&scratch).map_err(|e| format!("could not make the scratch folder: {e}"))?;
     let cmd = make_cmd(&config_dir, &scratch)?;
-    let (account, models) = probe_codex_account(cmd, timeouts).await.map_err(|e| codex_add_error_text(&e, &codex_home_dir(&config_dir)))?;
+    let first = probe_codex_account(cmd, timeouts).await;
+    let outcome = match (first, make_login.as_mut()) {
+        (Err(e), Some(login)) if e.kind == CodexErrorKind::Auth => {
+            run_codex_login(login(&config_dir, &scratch)?, login_wait).await?;
+            let again = make_cmd(&config_dir, &scratch)?;
+            probe_codex_account(again, timeouts).await
+        }
+        (other, _) => other,
+    };
+    let (account, models) = outcome.map_err(|e| codex_add_error_text(&e, &codex_home_dir(&config_dir)))?;
     save_codex_account(paths, account.plan, &models)
 }
 
+/// The add without a sign-in step: a missing sign-in is the error, with the manual way.
+pub async fn add_codex_with(
+    paths: &HarnessPaths,
+    timeouts: CodexTimeouts,
+    make_cmd: impl FnOnce(&Path, &Path) -> Result<tokio::process::Command, String> + Send,
+) -> Result<Account, String> {
+    let mut once = Some(make_cmd);
+    add_codex_signing_in_with(paths, timeouts, move |c, s| (once.take().expect("one probe only"))(c, s), None, CODEX_LOGIN_WAIT).await
+}
+
 /// The whole add on this machine: the locator, then the billing guard on exactly the env and
-/// files the child gets, before `codex` starts.
+/// files each child gets, before `codex` starts. When nobody is signed in to ChatGPT in the
+/// account's folder it runs `codex login` there (the browser opens) and probes again.
 pub async fn add_codex_in(paths: &HarnessPaths) -> Result<Account, String> {
     let bin = crate::util::codex_bin::resolve().map_err(|_| "Codex is not installed.".to_string())?;
-    add_codex_with(paths, CodexTimeouts::default(), |config_dir, scratch| {
-        let ambient = std::env::vars_os().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned()));
-        crate::chat_core::drivers::codex::guarded_command(&bin, config_dir, scratch, ambient)
-    })
+    let ambient = || std::env::vars_os().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned()));
+    let mut login = |config_dir: &Path, scratch: &Path| crate::chat_core::drivers::codex::guarded_login_command(&bin, config_dir, scratch, ambient());
+    add_codex_signing_in_with(
+        paths,
+        CodexTimeouts::default(),
+        |config_dir, scratch| crate::chat_core::drivers::codex::guarded_command(&bin, config_dir, scratch, ambient()),
+        Some(&mut login),
+        CODEX_LOGIN_WAIT,
+    )
     .await
 }
 
 /// Adds the ChatGPT account: one `codex app-server` run that only reads who is signed in, under
-/// the account's own `CODEX_HOME`, refused unless that sign-in is ChatGPT's.
+/// the account's own `CODEX_HOME`, refused unless that sign-in is ChatGPT's. Not signed in yet:
+/// `codex login` opens the browser for it first.
 #[tauri::command]
 pub async fn harness_add_codex(state: State<'_, AppState>, app: AppHandle) -> Result<Account, String> {
     let account = add_codex_in(&google_paths(CODEX_ACCOUNT_ID)?).await?;

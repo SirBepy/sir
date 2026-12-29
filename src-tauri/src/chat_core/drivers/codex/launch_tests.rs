@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use super::launch::{app_server_args, guarded_command, is_cmd_script, launch_command, windows_shell_line};
+use super::launch::{app_server_args, guarded_command, guarded_login_command, is_cmd_script, launch_command, login_args, windows_shell_line};
 use crate::chat::billing_harness::NEVER_IN_CHILD;
 
 #[test]
@@ -70,6 +70,24 @@ fn the_guarded_command_carries_only_the_allowlisted_env_and_the_accounts_own_cod
     assert_eq!(envs["CODEX_HOME"], acct.path().join("codex-home").to_string_lossy());
     assert!(acct.path().join("codex-home").join("config.toml").is_file());
     assert!(crate::chat::billing::check_metered_billing_codex(&envs).is_ok());
+}
+
+/// The sign-in is the plain `codex login` under the account's own `CODEX_HOME` and the same
+/// allowlisted env, so the login lands in the account's folder and never in the user's `~/.codex`.
+#[test]
+fn the_login_command_is_codex_login_under_the_accounts_own_codex_home() {
+    assert_eq!(login_args(), ["login"]);
+    let acct = tempfile::tempdir().unwrap();
+    let cwd = tempfile::tempdir().unwrap();
+    let cmd = guarded_login_command(Path::new("/opt/codex/codex"), acct.path(), cwd.path(), ambient_with_every_secret()).unwrap();
+    let std = cmd.as_std();
+    assert_eq!(std.get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>(), ["login"]);
+    let envs: BTreeMap<String, String> =
+        std.get_envs().filter_map(|(k, v)| v.map(|v| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned()))).collect();
+    assert_eq!(envs["CODEX_HOME"], acct.path().join("codex-home").to_string_lossy());
+    for k in NEVER_IN_CHILD {
+        assert!(!envs.keys().any(|have| have.eq_ignore_ascii_case(k)), "{k} reached the login");
+    }
 }
 
 /// A refusal builds no command at all.

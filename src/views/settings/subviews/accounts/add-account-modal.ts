@@ -120,7 +120,7 @@ export function lookUpdates(kind: AddKind, created: Pick<Account, "label" | "ico
 
 const TERMS: Partial<Record<AddKind, string[]>> = {
   codex: [
-    "If you have not signed in to Codex yet, run codex login in a terminal first.",
+    "If you have not signed in to ChatGPT here yet, your browser opens to sign in when you add the account.",
     "OpenAI's terms apply to this use of your plan. Only the unmodified Codex program runs, and Conductor never reads its login.",
     "In a client's project this sends the client's code to your personal ChatGPT plan.",
   ],
@@ -158,7 +158,7 @@ function billedHtml(kind: AddKind): string {
 
 const primaryHtml = (kind: AddKind, busy: boolean): string =>
   busy
-    ? `<i class="ph ph-spinner aem-spin"></i> Adding&hellip;`
+    ? `<i class="ph ph-spinner aem-spin"></i> ${kind === "codex" ? "Waiting for ChatGPT" : "Adding"}&hellip;`
     : kind === "subscription" ? `<i class="ph ph-sign-in"></i> Sign in` : `<i class="ph ph-plus"></i> Add account`;
 
 /** Opens the modal. Resolves with the new account, or null when it closes without one. */

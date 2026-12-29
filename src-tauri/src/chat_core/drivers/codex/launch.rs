@@ -105,9 +105,37 @@ pub fn guarded_command(
     cwd: &Path,
     ambient: impl IntoIterator<Item = (String, String)>,
 ) -> Result<tokio::process::Command, String> {
+    guarded_with_args(bin, &app_server_args(), account_config_dir, cwd, ambient)
+}
+
+/// The words of the sign-in: the plain `codex login` (browser flow). The account's `config.toml`
+/// already pins the file credential store and the ChatGPT-only method, so the login lands in the
+/// account's own folder and nowhere else.
+pub fn login_args() -> Vec<String> {
+    vec!["login".to_string()]
+}
+
+/// The same guarded path for `codex login`, so the sign-in runs under the account's own
+/// `CODEX_HOME` and the same allowlisted env as a chat.
+pub fn guarded_login_command(
+    bin: &Path,
+    account_config_dir: &Path,
+    cwd: &Path,
+    ambient: impl IntoIterator<Item = (String, String)>,
+) -> Result<tokio::process::Command, String> {
+    guarded_with_args(bin, &login_args(), account_config_dir, cwd, ambient)
+}
+
+fn guarded_with_args(
+    bin: &Path,
+    args: &[String],
+    account_config_dir: &Path,
+    cwd: &Path,
+    ambient: impl IntoIterator<Item = (String, String)>,
+) -> Result<tokio::process::Command, String> {
     let home = ensure_codex_home(account_config_dir).map_err(|e| format!("could not prepare the account's Codex folder: {e}"))?;
     let env = crate::chat::billing::codex_child_env(ambient, &home, &[]);
     let user_home = dirs::home_dir().unwrap_or_default();
     crate::chat::billing::guard_codex_before_spawn(&user_home, &home, cwd, &env)?;
-    launch_command(bin, &app_server_args(), &env, cwd)
+    launch_command(bin, args, &env, cwd)
 }
