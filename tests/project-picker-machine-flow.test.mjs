@@ -100,6 +100,7 @@ describe("openProjectPickerModal / peer machine project pick (G8)", () => {
       path: PEER_PROJECT.path,
       name: PEER_PROJECT.name,
       machineId: "peer-1",
+      rootPath: PEER_PROJECT.path,
     });
   });
 });
