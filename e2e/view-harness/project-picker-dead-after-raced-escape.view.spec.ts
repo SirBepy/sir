@@ -60,7 +60,7 @@ async function raceEscapePastTheLocationStep(page: Page): Promise<void> {
   // below isn't pinned to a single-digit-ms CSS-animation window.
   await delayInvokes(page, ["list_claude_md_scopes"], DELAY_MS);
   await page.locator(".view-sessions .sessions-layout").waitFor();
-  await page.keyboard.press("Control+n");
+  await page.evaluate(async () => (await import("/views/sessions/session-controls.ts")).triggerNewSessionGlobal()); // New chat has no default keys
   await page.locator(".project-picker-row").click();
   // Lands while list_claude_md_scopes is still in flight - the project
   // card's own data-picker-step="project" is still the one in the slot.
@@ -75,7 +75,7 @@ test.describe("view-harness / project picker survives a raced Location-step canc
   test("a late Location cancel does not close a newer picker opened in the meantime", async ({ page }) => {
     await raceEscapePastTheLocationStep(page);
     await expect(page.locator("#modal-host")).not.toHaveClass(/\bopen\b/);
-    await page.keyboard.press("Control+n");
+    await page.evaluate(async () => (await import("/views/sessions/session-controls.ts")).triggerNewSessionGlobal()); // New chat has no default keys
     await expect(page.locator(".project-picker-modal")).toBeVisible();
 
     // The first picker's delayed scan lands now, while the second picker is up.

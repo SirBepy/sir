@@ -41,7 +41,7 @@ const baseInvoke = (extra: Record<string, unknown> = {}) => ({
 async function openDraft(page: Page): Promise<void> {
   await mountView(page, { view: "sessions", invoke: baseInvoke({ list_instances: [], get_active_sessions: [] }) });
   await page.locator(".view-sessions .sessions-layout").waitFor();
-  await page.keyboard.press("Control+n");
+  await page.evaluate(async () => (await import("/views/sessions/session-controls.ts")).triggerNewSessionGlobal()); // New chat has no default keys
   await page.locator(".project-picker-row").click();
   await page.locator("#session-pane .session-composer .composer-textarea").waitFor();
 }

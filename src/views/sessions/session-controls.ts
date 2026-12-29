@@ -6,6 +6,8 @@
 
 import { state } from "./state";
 import { selectSession } from "./active-session";
+import { openProjectMainChat } from "./new-main-chat";
+import { showToast } from "../../shared/toast";
 import { startNewSession, startNewSessionWithFavorite } from "./pending-flow";
 import { updateThinkingBar } from "./session-thinking-bar";
 import { getActiveView, showView } from "../../shared/navigation";
@@ -184,7 +186,7 @@ export function openFocusedChatDashboard(): void {
 
 // ── Global triggers ───────────────────────────────────────────────────────────
 
-/** Ctrl+N: a new main chat in the project on screen (its page, or the open chat's project), since
+/** The palette's New chat (no default keys): a new main chat in the project on screen (its page, or the open chat's project), since
  *  Jarvis is the one main chat and a plain new chat there goes to Jarvis. Elsewhere (Jarvis, the
  *  "No project" folder, an empty pane) the project picker, as before. */
 export function triggerNewSessionGlobal(): void {
@@ -199,6 +201,23 @@ export function triggerNewSessionGlobal(): void {
     _pendingOpenPicker = true;
     showView("sessions");
   }
+}
+
+/** Ctrl+O: the main chat of the project on screen (its page, or the open chat's project), a new
+ *  one when it has none. Jarvis, the "No project" folder and an empty pane have no project. */
+export function triggerOpenMainChatGlobal(): void {
+  const pane = _pane;
+  const home = pane ? newMainChatTarget(dashboardPageRepo()) : null;
+  if (!pane || !home) {
+    showToast("Open a project first: Ctrl+O opens its main chat");
+    return;
+  }
+  const leave = (): void => { if (state.dashboardOpen) leaveDashboardPage(false); };
+  void openProjectMainChat(home, async (id) => {
+    leave();
+    await selectSession(id, pane);
+    updateThinkingBar();
+  }, leave);
 }
 
 /** Ctrl+Shift+1..9 global shortcut: same pane-not-mounted fallback as

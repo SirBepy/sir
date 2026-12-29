@@ -343,26 +343,26 @@ test("Tab inside an Add account wizard opened from the popup is left to the wiza
 });
 
 // The popup leaves the active view as "sessions", so without the input lock a sessions-context
-// shortcut (ctrl+n, ctrl+w) would act on the chat dimmed behind it.
+// shortcut (ctrl+o, ctrl+w) would act on the chat dimmed behind it.
 test("a sessions-context shortcut does nothing while the popup is open, and works again once it closes", async ({ page }) => {
   await mountChats(page);
   await page.evaluate(async () => {
     (window as any).__fired = 0;
-    (await import("/shared/shortcuts.ts")).register("new-chat", () => { (window as any).__fired++; });
+    (await import("/shared/shortcuts.ts")).register("open-main-chat", () => { (window as any).__fired++; });
   });
   const fired = () => page.evaluate(() => (window as any).__fired as number);
 
-  await page.keyboard.press("Control+n");
+  await page.keyboard.press("Control+o");
   expect(await fired()).toBe(1);
 
   await openFromRail(page);
-  await page.keyboard.press("Control+n");
+  await page.keyboard.press("Control+o");
   await page.waitForTimeout(100);
   expect(await fired()).toBe(1);
 
   await page.keyboard.press("Escape");
   await expect(popup(page)).toHaveCount(0);
-  await page.keyboard.press("Control+n");
+  await page.keyboard.press("Control+o");
   expect(await fired()).toBe(2);
 });
 

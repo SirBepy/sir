@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 //
-// Ctrl+N with Jarvis as the one main chat: on a project's page or in a project's chat it opens a
-// new main chat of that project's own (a group's home repo), which never routes its first message
-// to Jarvis; on Jarvis it still opens the project picker.
+// Ctrl+O with Jarvis as the one main chat: on a project's page or in a project's chat it opens that
+// project's own main chat (a group's home repo), or the draft of a new one, which never routes its
+// first message to Jarvis. Ctrl+N has no default keys (Joe, 2026-12-29: "remove ctrl + n completely").
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
@@ -28,7 +28,9 @@ const { setCachedRepoGroups } = await import("../src/shared/repo-groups.ts");
 const { adoptSubchatsOn } = await import("../src/views/sessions/permission-modal/gating.ts");
 const { draftRouteTarget } = await import("../src/views/sessions/draft-subchats.ts");
 const { newMainChatTarget } = await import("../src/views/sessions/new-main-chat.ts");
-const { triggerNewSessionGlobal, setPaneRef } = await import("../src/views/sessions/session-controls.ts");
+const { triggerNewSessionGlobal, triggerOpenMainChatGlobal, setPaneRef } = await import("../src/views/sessions/session-controls.ts");
+const { getAll } = await import("../src/shared/shortcuts.ts");
+const { selectSession } = await import("../src/views/sessions/active-session.ts");
 
 const inst = (over = {}) => ({
   session_id: "s", pid: 1, cwd: "C:/Projects/cv", project_id: "p-cv", kind: "interactive", is_remote: false,
@@ -94,11 +96,17 @@ describe("newMainChatTarget", () => {
   });
 });
 
-describe("Ctrl+N", () => {
-  it("in a project's chat opens a new main chat draft there, which does not go to Jarvis", async () => {
+describe("Ctrl+O", () => {
+  it("binds Ctrl+O to the project's main chat and leaves Ctrl+N unbound", () => {
+    const defs = Object.fromEntries(getAll().map((d) => [d.id, d.defaultKeys]));
+    expect(defs["open-main-chat"]).toBe("ctrl+o");
+    expect(defs["new-chat"]).toBe("");
+  });
+
+  it("in a project's chat with no main chat opens a new main chat draft there, which does not go to Jarvis", async () => {
     state.sessions = [JARVIS, inst({ session_id: "c1" })];
     state.selectedId = "c1";
-    triggerNewSessionGlobal();
+    triggerOpenMainChatGlobal();
     await vi.waitFor(() => expect(state.launchNewChatCallback).toHaveBeenCalled());
     const [project, config] = state.launchNewChatCallback.mock.calls[0];
     expect(project).toEqual({ path: "C:/Projects/cv", name: "cv-site" });
@@ -111,18 +119,28 @@ describe("Ctrl+N", () => {
     expect(draftRouteTarget({ model: "opus", effort: "high" })?.viaJarvis).toBe(true);
   });
 
+  it("opens the project's main chat when it has one, instead of a second", async () => {
+    setProjectMainChatsForTest([{ id: "p-cv", path: "C:/Projects/cv", name: "cv-site", mainChatId: "own" }]);
+    adoptSubchatsOn("own");
+    state.sessions = [JARVIS, inst({ session_id: "own" }), inst({ session_id: "sub", subchat_of: "jv" })];
+    state.selectedId = "sub";
+    triggerOpenMainChatGlobal();
+    await vi.waitFor(() => expect(selectSession).toHaveBeenCalledWith("own", expect.anything()));
+    expect(state.launchNewChatCallback).not.toHaveBeenCalled();
+  });
+
   it("opens one draft for a double press, and none when another chat is picked while it loads", async () => {
     state.sessions = [JARVIS, inst({ session_id: "c1" })];
     state.selectedId = "c1";
-    triggerNewSessionGlobal();
-    triggerNewSessionGlobal();
+    triggerOpenMainChatGlobal();
+    triggerOpenMainChatGlobal();
     await vi.waitFor(() => expect(state.launchNewChatCallback).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 0));
     expect(state.launchNewChatCallback).toHaveBeenCalledTimes(1);
 
     let release;
     resolveNewChatConfig.mockImplementationOnce(() => new Promise((r) => { release = r; }));
-    triggerNewSessionGlobal();
+    triggerOpenMainChatGlobal();
     state.selectedId = "jv";
     release({ model: "opus", effort: "high", subchatsOn: true });
     await new Promise((r) => setTimeout(r, 0));
@@ -141,10 +159,17 @@ describe("Ctrl+N", () => {
     expect(state.launchNewChatCallback).not.toHaveBeenCalled();
   });
 
-  it("on Jarvis opens the project picker as before", () => {
+  it("on Jarvis opens nothing, since Jarvis is no project", () => {
+    state.selectedId = "jv";
+    triggerOpenMainChatGlobal();
+    expect(startNewSession).not.toHaveBeenCalled();
+    expect(selectSession).not.toHaveBeenCalled();
+    expect(state.launchNewChatCallback).not.toHaveBeenCalled();
+  });
+
+  it("the palette's New chat on Jarvis still opens the project picker", () => {
     state.selectedId = "jv";
     triggerNewSessionGlobal();
     expect(startNewSession).toHaveBeenCalled();
-    expect(state.launchNewChatCallback).not.toHaveBeenCalled();
   });
 });

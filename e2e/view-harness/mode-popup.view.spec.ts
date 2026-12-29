@@ -1,3 +1,4 @@
+// Reviewed 2026-12-29 (Ctrl+N has no default keys, Ctrl+O opens the project's main chat): this spec presses neither key nor reads either binding, so what it asserts is unchanged (fixtures reviewed, not run: another chat held the Playwright lock).
 // asserts: src/shared/mode-popup/mode-popup.ts, src/shared/mode-popup/mode-popup.css, src/shared/mode-popup/mode-popup-model.ts, src/shared/shortcuts.ts, src/shared/boot.ts
 // Reviewed 2026-12-28 (Ctrl+N and the project page's "+ New main chat" open a main chat of the project's own, a draft flagged newMainChat that never routes to Jarvis): nothing this spec asserts changed; run after the change and it passes.
 import { test, expect, type Page } from "@playwright/test";

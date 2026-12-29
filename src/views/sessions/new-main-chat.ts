@@ -1,10 +1,12 @@
-// Ctrl+N and the project page's "+ New main chat": a new main chat of its own in the project on
-// screen. Jarvis is the one main chat, so an ordinary new chat in a project goes to Jarvis; this is
-// the way to talk to a project directly, in its own folder with its own account and API services.
-// The draft carries `newMainChat`, which keeps it from routing (draft-subchats.ts).
+// Ctrl+O and the project page's "Open main chat": the main chat of the project on screen, a new one
+// when it has none. Jarvis is the one main chat, so an ordinary new chat in a project goes to Jarvis;
+// this is the way to talk to a project directly, in its own folder with its own account and API
+// services. A new one's draft carries `newMainChat`, which keeps it from routing (draft-subchats.ts).
 import { showToast } from "../../shared/toast";
 import { resolveNewChatConfig } from "./new-chat-config";
-import { newMainChatHome } from "./project-main-chats";
+import { newMainChatHome, openableMainFor } from "./project-main-chats";
+import { withPutAway } from "./put-away";
+import { reopenIfPutAway } from "./reopen-main";
 import { state } from "./state";
 
 export interface MainChatHome {
@@ -12,9 +14,9 @@ export interface MainChatHome {
   name: string;
 }
 
-/** The project Ctrl+N starts a main chat in: the project page on screen (`page`), else the open
+/** The project Ctrl+O opens the main chat of: the project page on screen (`page`), else the open
  *  chat's or draft's project. Null on Jarvis, a paired machine's chat, the "No project" folder and
- *  an empty pane, where Ctrl+N opens the project picker as it always did. */
+ *  an empty pane, which have no project. */
 export function newMainChatTarget(page: { cwd: string; projectId: string | null } | null): MainChatHome | null {
   if (page) return newMainChatHome(page.cwd, page.projectId);
   const id = state.selectedId;
@@ -24,6 +26,15 @@ export function newMainChatTarget(page: { cwd: string; projectId: string | null 
   const s = state.sessions.find((x) => x.session_id === id);
   if (!s || s.jarvis === true || s.machine) return null;
   return newMainChatHome(String(s.cwd ?? ""), s.project_id || null);
+}
+
+/** Ctrl+O: the project's main chat if it has one (a put-away one is reopened first), else the
+ *  draft of a new one. `open` selects a live chat, `beforeLaunch` is as in [startNewMainChat]. */
+export async function openProjectMainChat(home: MainChatHome, open: (sessionId: string) => Promise<void>, beforeLaunch?: () => void): Promise<void> {
+  const main = openableMainFor(home.path, withPutAway(state.sessions, state.putAway));
+  if (!main) return startNewMainChat(home, beforeLaunch);
+  if (!(await reopenIfPutAway(main.chat.session_id))) return;
+  await open(main.chat.session_id);
 }
 
 // A second press while the config loads would open a second draft and park the first, empty.

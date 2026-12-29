@@ -43,7 +43,7 @@ async function openPicker(page: Page): Promise<Locator> {
     },
   });
   await page.locator(".view-sessions .sessions-layout").waitFor();
-  await page.keyboard.press("Control+n");
+  await page.evaluate(async () => (await import("/views/sessions/session-controls.ts")).triggerNewSessionGlobal()); // New chat has no default keys
   await page.locator(".project-picker-row").click();
   await page.locator("#session-pane .session-composer .composer-textarea").waitFor();
   await page.locator("#session-pane .sb-account-btn").click();

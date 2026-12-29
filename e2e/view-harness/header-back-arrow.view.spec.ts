@@ -1,3 +1,4 @@
+// Reviewed 2026-12-29 (Ctrl+N has no default keys, Ctrl+O opens the project's main chat): this spec presses neither key nor reads either binding, so what it asserts is unchanged (fixtures reviewed, not run: another chat held the Playwright lock).
 // asserts: src/views/sessions/subchat-view.ts, src/views/sessions/session-header.ts, src/views/sessions/session-header.css, src/views/sessions/session-statusbar.css, src/views/sessions/chat-dashboard/phone-pages.css, src/views/sessions/sessions-dom-wiring.ts, src/views/sessions/sessions.ts
 import { test, expect, type Page } from "@playwright/test";
 import { openChat } from "./harness";

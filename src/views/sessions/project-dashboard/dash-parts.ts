@@ -33,7 +33,7 @@ export interface DashActions {
   /** The Due card's "Do all due": like runCardAction, but the chat starts in one repo
    *  (asking which when several own due todos) and is handed only that repo's ids. */
   runDueAll(anchor: HTMLElement): void;
-  /** "+ New main chat": a main chat of its own in the project (a group's home repo), not sent to Jarvis. */
+  /** "Open main chat" when the project has none: a main chat of its own (a group's home repo), not sent to Jarvis. */
   newMainChat(): void;
   /** The project's main chat for the page's "Open main chat" door, live or put away; null for a
    *  group and while the project has no open main chat. */

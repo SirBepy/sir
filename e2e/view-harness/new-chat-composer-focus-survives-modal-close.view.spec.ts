@@ -102,7 +102,7 @@ test.describe("view-harness / new-chat composer focus after the picker closes", 
   test("desktop: composer holds focus once the picker resolves", async ({ page }) => {
     await mountSessionsEntry(page);
     await page.locator(".view-sessions .sessions-layout").waitFor();
-    await page.keyboard.press("Control+n");
+    await page.evaluate(async () => (await import("/views/sessions/session-controls.ts")).triggerNewSessionGlobal()); // New chat has no default keys
     await pickProjectIntoDraft(page);
     await assertComposerHoldsFocus(page);
   });

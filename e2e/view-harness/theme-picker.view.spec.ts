@@ -1,3 +1,4 @@
+// Reviewed 2026-12-29 (Ctrl+N has no default keys, Ctrl+O opens the project's main chat): this spec presses neither key nor reads either binding, so what it asserts is unchanged (fixtures reviewed, not run: another chat held the Playwright lock).
 // Reviewed 2026-12-08: boot.ts only added the when-done cards wiring; nothing asserted here changes.
 // Reviewed 2026-11-08: boot.ts registers the command-palette shortcut; theme following is unchanged and this spec passed.
 // Reviewed 2026-10-25 (project dashboard moved into new-chat drafts and a page opened from the chat header's project name; the Projects tab, Projects page and project page are gone): this spec drives none of those surfaces and passed after the change, so its contract is unaffected.

@@ -29,7 +29,7 @@ import type { HookRegistrationState } from "./api";
 import { curateLatestPerFamily, setApiModels } from "./effort-presets";
 import { refreshDashboardView } from "../views/dashboard/dashboard";
 import * as shortcuts from "./shortcuts";
-import { triggerNewSessionGlobal, triggerNewSessionFavoriteGlobal } from "../views/sessions/sessions";
+import { triggerNewSessionGlobal, triggerNewSessionFavoriteGlobal, triggerOpenMainChatGlobal } from "../views/sessions/sessions";
 import { toggleCommandPalette } from "../views/command-palette";
 import { toggleModePopup } from "./mode-popup/mode-popup";
 import { showFavoritesStrip, hideFavoritesStrip } from "../views/sessions/favorites-strip";
@@ -363,6 +363,7 @@ export function initBoot(): void {
   if (ownsToasts) void maybeShowSettingsLoadNotice();
 
   shortcuts.register("new-chat", triggerNewSessionGlobal);
+  shortcuts.register("open-main-chat", triggerOpenMainChatGlobal);
   for (let slot = 1; slot <= 9; slot++) {
     shortcuts.register(`new-chat-favorite-${slot}`, () => triggerNewSessionFavoriteGlobal(slot));
   }

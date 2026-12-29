@@ -1,3 +1,4 @@
+// Reviewed 2026-12-29 (Ctrl+N has no default keys, Ctrl+O opens the project's main chat): this spec presses neither key nor reads either binding, so what it asserts is unchanged (fixtures reviewed, not run: another chat held the Playwright lock).
 // asserts: src/views/sessions/chat-dashboard/usage-card.ts, src/views/sessions/chat-dashboard/usage-card.css, src/views/sessions/chat-dashboard/dashboard-zones.ts, src/shared/chat/dashboard/dashboard-model.ts
 // asserts: src/views/sessions/usage-dials.ts, src/views/sessions/usage-source.ts, src/views/sessions/sessions-wiring.ts, src/views/sessions/sessions-mobile.css, src/views/sessions/chat-dashboard/chat-dashboard.ts
 // Reviewed 2026-12-28 (Ctrl+N and the project page's "+ New main chat" open a main chat of the project's own, a draft flagged newMainChat that never routes to Jarvis): nothing this spec asserts changed; run after the change and it passes.

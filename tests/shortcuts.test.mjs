@@ -41,9 +41,9 @@ describe("normalizeEvent", () => {
 
 describe("findConflict", () => {
   it("finds the definition with the default binding", () => {
-    const conflict = findConflict("ctrl+n");
+    const conflict = findConflict("ctrl+o");
     expect(conflict).not.toBeNull();
-    expect(conflict?.id).toBe("new-chat");
+    expect(conflict?.id).toBe("open-main-chat");
   });
 
   it("returns null for unknown combo", () => {
@@ -51,7 +51,7 @@ describe("findConflict", () => {
   });
 
   it("excludeId skips that definition", () => {
-    const conflict = findConflict("ctrl+n", "new-chat");
+    const conflict = findConflict("ctrl+o", "open-main-chat");
     expect(conflict).toBeNull();
   });
 

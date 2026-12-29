@@ -79,6 +79,7 @@ export {
   openProjectDashboard,
   openFocusedChatDashboard,
   triggerNewSessionGlobal,
+  triggerOpenMainChatGlobal,
   triggerNewSessionFavoriteGlobal,
   closeFocusedChat,
 } from "./session-controls";

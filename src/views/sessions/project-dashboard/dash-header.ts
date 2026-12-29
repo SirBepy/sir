@@ -55,16 +55,16 @@ export function quickActions(c: DashCtx, withNewChat: boolean): TemplateResult |
   if (!withNewChat && !cmds.length) return nothing;
   const lead = withNewChat ? html`<button type="button" class="pd-chip" data-pd-new-chat
       @click=${(e: Event) => c.act.runCommand(e.currentTarget as HTMLElement)}>+ New chat</button>` : nothing;
-  // Jarvis is the one main chat, so "+ New chat" goes to it; this is the project's own chat, the phone's Ctrl+N.
-  const ownMain = withNewChat ? html`<button type="button" class="pd-chip" data-pd-new-main-chat
-      title="A main chat of its own in this project, not sent to Jarvis"
-      @click=${() => c.act.newMainChat()}>+ New main chat</button>` : nothing;
-  // The deliberate door to the project's main chat (live or put away); a draft is already starting a chat.
+  // The door to the project's own main chat (live or put away), or a new one when it has none: the
+  // phone's Ctrl+O. Jarvis is the one main chat, so "+ New chat" goes to it; a draft is already
+  // starting a chat, so it has no door.
   const main = withNewChat ? c.act.mainChat() : null;
-  const door = main ? html`<button type="button" class="pd-chip" data-pd-open-main data-put-away=${main.putAway ? "1" : "0"}
-      title=${main.putAway ? `Reopens ${main.title}${main.paused ? `: paused, ${main.paused} ${main.paused === 1 ? "sub" : "subs"}` : ""}` : `Open ${main.title}`}
-      @click=${(e: Event) => c.act.openMainChat(e.currentTarget as HTMLElement)}>Open main chat</button>` : nothing;
-  return html`<div class="pd-qa"><div class="pd-qa-track" @scroll=${onTrackScroll} @wheel=${onTrackWheel}>${lead}${ownMain}${door}${cmds.map((cmd) => html`
+  const doorTitle = !main ? "Starts this project's own main chat, not sent to Jarvis (Ctrl+O)"
+    : main.putAway ? `Reopens ${main.title}${main.paused ? `: paused, ${main.paused} ${main.paused === 1 ? "sub" : "subs"}` : ""}` : `Open ${main.title}`;
+  const door = withNewChat ? html`<button type="button" class="pd-chip" data-pd-open-main data-put-away=${main?.putAway ? "1" : "0"}
+      title=${doorTitle}
+      @click=${(e: Event) => (main ? c.act.openMainChat(e.currentTarget as HTMLElement) : c.act.newMainChat())}>Open main chat</button>` : nothing;
+  return html`<div class="pd-qa"><div class="pd-qa-track" @scroll=${onTrackScroll} @wheel=${onTrackWheel}>${lead}${door}${cmds.map((cmd) => html`
     <button type="button" class="pd-chip" data-pd-chip=${cmd} @click=${(e: Event) => c.act.runCommand(e.currentTarget as HTMLElement, cmd)}>${cmd}</button>`)}
   </div></div>`;
 }
