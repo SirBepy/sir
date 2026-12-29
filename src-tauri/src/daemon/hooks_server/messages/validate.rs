@@ -44,6 +44,8 @@ const MAX_ROWS: usize = 8;
 const MAX_ROW: usize = 120;
 const MAX_WAS: usize = 100;
 const MAX_COPY: usize = 4000;
+/// `project`: a project's name or folder (mirrored in the frontend's `MAX_PROJECT_TAG`).
+const MAX_PROJECT: usize = 120;
 /// `unsure_how_to_show`: one short reason, like a point.
 const MAX_UNSURE: usize = 200;
 use crate::daemon::subchats::QUESTION_MAX as MAX_QUESTION;
@@ -307,6 +309,15 @@ pub(super) fn validate_send(body: &SendMessageBody) -> Result<(), String> {
             if n > MAX_VERDICT {
                 return Err(format!("read_answers item is {n} chars, over {MAX_VERDICT}: copy the answer's verdict exactly, not its text"));
             }
+        }
+    }
+    if let Some(project) = body.project.as_deref() {
+        let n = project.trim().chars().count();
+        if n == 0 {
+            return Err("project is empty: name the project's folder or name, or leave the field out".to_string());
+        }
+        if n > MAX_PROJECT {
+            return Err(format!("project is {n} chars, over {MAX_PROJECT}: name the project (or its folder) shorter"));
         }
     }
     if let Some(reason) = body.unsure_how_to_show.as_deref() {

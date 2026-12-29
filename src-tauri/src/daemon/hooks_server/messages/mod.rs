@@ -73,6 +73,11 @@ pub(super) struct SendMessageBody {
     // only the chat reading his reply can tell (docs/chat-dashboard-design.md).
     #[serde(default)]
     read_answers: Option<Vec<String>>,
+    // Any kind: the project the message is about, by name or folder. The chat reads it off
+    // the transcript (the Jarvis Feed draws that project's icon on the card); the route only
+    // bounds it.
+    #[serde(default)]
+    project: Option<String>,
     // Tables and charts. Loose Values so one malformed visual is an `ok:false`
     // naming the fix, never a body-decode error (see `visuals.rs`).
     #[serde(default)]
@@ -924,6 +929,16 @@ mod tests {
         assert!(error_of(&send_json(with("ack", json!(["  "]))).await).contains("read_answers has an empty item"));
         let nine: Vec<String> = (0..9).map(|i| format!("v{i}")).collect();
         assert!(error_of(&send_json(with("ack", json!(nine))).await).contains("read_answers has 9 items, over 8"));
+    }
+
+    #[tokio::test]
+    async fn project_names_the_project_a_message_is_about_up_to_120_chars() {
+        let with = |project: serde_json::Value| json!({"session_id": "s", "kind": "answer", "verdict": "Yes", "text": "t", "project": project});
+        assert_eq!(send_json(with(json!("hubbub"))).await["ok"], json!(true));
+        assert_eq!(send_json(with(json!("x".repeat(120)))).await["ok"], json!(true));
+        let long = error_of(&send_json(with(json!("x".repeat(121)))).await);
+        assert!(long.contains("project is 121 chars, over 120"), "{long}");
+        assert!(error_of(&send_json(with(json!("  "))).await).contains("project is empty"));
     }
 
     #[tokio::test]
