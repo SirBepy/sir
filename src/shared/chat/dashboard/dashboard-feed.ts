@@ -347,6 +347,11 @@ function visualsOf(m: RenderedMessage): { visuals?: Visual[] } {
   return m.card?.visuals?.length ? { visuals: m.card.visuals } : {};
 }
 
+/** The project a message of this chat says it is about, as the one field a Feed candidate carries it in (nothing when it names none). */
+function projectTagOf(m: RenderedMessage): { projectTag?: string } {
+  return m.card?.project ? { projectTag: m.card.project } : {};
+}
+
 /** The fold fields of a sub's blocker row: the stamped message, else the sub's task line, else nothing to read. */
 function blockerContext(card: SubCardEntry): Pick<FeedCandidate, "contextKey" | "joeText" | "startedFor"> {
   const st = joeStampOf(card);
@@ -385,7 +390,7 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
   msgs.forEach((m, i) => rowAt.set(m, i));
   const cands: FeedCandidate[] = [];
   const base = (m: RenderedMessage, i: number, key: string) => ({
-    key, at: rowMs(m), order: i, turn: turns[i] ?? null, writer: own, live: false, contextKey: m.id ?? null, ...detailsOf(m), ...visualsOf(m),
+    key, at: rowMs(m), order: i, turn: turns[i] ?? null, writer: own, live: false, contextKey: m.id ?? null, ...detailsOf(m), ...visualsOf(m), ...projectTagOf(m),
   });
 
   for (const item of answerItems(ctx)) {
@@ -411,7 +416,7 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
       joeText: item.author ? item.stamp?.joe?.text ?? (item.typed || null) : null,
       // No message of Joe's anywhere: the fold says what the sub was started for instead of staying empty.
       startedFor: item.author && !item.stamp?.joe && !item.askId && !item.typed ? item.stamp?.startedFor ?? null : null,
-      ...detailsOf(item.message), ...visualsOf(item.message),
+      ...detailsOf(item.message), ...visualsOf(item.message), ...(item.author ? {} : projectTagOf(item.message)),
     });
   }
 

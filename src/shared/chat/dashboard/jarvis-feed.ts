@@ -4,7 +4,7 @@
 // The Feed's own rules then place them (feed-contract.ts) and its topic model sorts them above the news. Pure: no DOM,
 // no daemon.
 
-import type { FeedAskRef, FeedCandidate, FeedKind, FeedTone } from "./feed-model";
+import type { FeedAskRef, FeedCandidate, FeedKind, FeedProjectRef, FeedTone } from "./feed-model";
 import type { TopicCandidate } from "./topic-keys";
 import type { TopicKind } from "./topic-kind";
 import type { JarvisAsk, JarvisAskKind, JarvisParkedDraft, JarvisSide } from "./jarvis-model";
@@ -74,8 +74,25 @@ export function parkedDraftCandidate(d: JarvisParkedDraft, order: number): Topic
   };
 }
 
-/** A tiny yes/no another project's chat asked: its card names that project, and its face opens it. Jarvis's own stay as they are. */
+const folderKey = (p: string): string => p.trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+
+/** The listed project a message's `project` names: its name (any case) or its folder, whole or just the folder's own name.
+ *  Null when it names none or more than one project, so a wrong tag never draws a wrong face. */
+export function projectOfTag(tag: string, side: JarvisSide): FeedProjectRef | null {
+  const t = tag.trim().toLowerCase();
+  const tf = folderKey(tag);
+  if (!t) return null;
+  const hits = side.projects.filter((p) => p.name.trim().toLowerCase() === t || folderKey(p.cwd) === tf || folderKey(p.cwd).split("/").pop() === tf);
+  const only = new Set(hits.map((p) => p.openId));
+  const hit = hits[0];
+  return hit && only.size === 1 ? { cwd: hit.cwd, projectName: hit.name, machineId: hit.machineId, openId: hit.openId } : null;
+}
+
+/** A tiny yes/no another project's chat asked: its card names that project, and its face opens it. Jarvis's own stay as they are,
+ *  unless the message says which project it is about (`projectTag`: Jarvis's answer to a question about one). */
 function withProject<C extends FeedCandidate>(c: C, side: JarvisSide, jarvisId: string | null | undefined): C {
+  const tagged = c.projectTag ? projectOfTag(c.projectTag, side) : null;
+  if (tagged && tagged.openId !== jarvisId) return { ...c, project: tagged };
   const asker = c.tiny?.asker;
   if (asker) {
     if (asker === jarvisId) return c;

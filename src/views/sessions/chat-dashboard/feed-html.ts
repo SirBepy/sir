@@ -27,7 +27,7 @@ import { checklistHtml } from "./feed-checklist";
 import type { DraftCard } from "../../../shared/chat/dashboard/draft-card-model";
 import { draftBodyHtml, draftSentMetaHtml } from "./feed-draft-html";
 import { clearableByDay } from "./feed-clear-all";
-import { dayHeaderHtml, pinMarksHtml, pinnedHeaderHtml, PINNED_KEY } from "./feed-pins";
+import { asksHeaderHtml, ASKS_KEY, dayHeaderHtml, pinMarksHtml, pinnedHeaderHtml, PINNED_KEY } from "./feed-pins";
 import { trayHtml } from "./feed-swipe";
 import { tabsHtml, type FeedTab } from "./feed-tabs";
 import { yesNoHtml } from "./feed-yesno";
@@ -397,8 +397,11 @@ export interface FeedListItem {
 export function listItems(rows: readonly FeedRow[], h: FeedHtmlCtx, spans: boolean): FeedListItem[] {
   const out: FeedListItem[] = [];
   const clearable = clearableByDay(rows, h.now);
-  let day = "";
   let pinned = false;
+  let asks = false;
+  // A label is drawn once: a second divider of the same name would share its list key, and the draw would keep one node of
+  // the two and leave the other standing with nothing under it.
+  const days = new Set<string>();
   for (const row of rows) {
     // The pinned cards come first (the model sorts them so) under their own header, not a day's.
     if (row.pinned) {
@@ -406,10 +409,16 @@ export function listItems(rows: readonly FeedRow[], h: FeedHtmlCtx, spans: boole
         pinned = true;
         out.push({ key: PINNED_KEY, html: pinnedHeaderHtml() });
       }
+    } else if (row.inAsks) {
+      // The cards waiting on Joe come next, by need and not by time, so they have one header of their own, not a day's.
+      if (spans && !asks) {
+        asks = true;
+        out.push({ key: ASKS_KEY, html: asksHeaderHtml() });
+      }
     } else if (spans && row.at > 0) {
       const label = dayLabel(row.at, h.now);
-      if (label !== day) {
-        day = label;
+      if (!days.has(label)) {
+        days.add(label);
         out.push({ key: `day:${label}`, html: dayHeaderHtml(label, clearable.has(label)) });
       }
     }

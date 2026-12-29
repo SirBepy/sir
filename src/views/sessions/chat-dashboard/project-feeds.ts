@@ -11,6 +11,9 @@ import { sessionEvents } from "../../../shared/chat/event-store";
 import { feedKindsOf, projectFeedKindsOf } from "../../../shared/chat/dashboard/feed-contract";
 import { feedCandidates } from "../../../shared/chat/dashboard/dashboard-feed";
 import { isJoeMessage, lastIndexWhere } from "../../../shared/chat/dashboard/dashboard-rows";
+import { startOfDay } from "../../../shared/chat/dashboard/feed-release";
+import { topicFeedState } from "../../../shared/chat/dashboard/topic-feed";
+import { asksJoe, FEED_MAX_AGE_MS, type TopicMarks } from "../../../shared/chat/dashboard/topic-model";
 import type { DashboardInput } from "../../../shared/chat/dashboard/dashboard-input";
 import type { FeedCandidate } from "../../../shared/chat/dashboard/feed-model";
 import type { ProjectFeed } from "../../../shared/chat/dashboard/jarvis-feed";
@@ -36,6 +39,22 @@ export function putAwayInProject(rows: readonly FeedCandidate[], marks: Pick<Fee
   });
 }
 
+/** The rows that stand in a project's own Feed: its candidates run through the same topic model that draws that Feed, with the
+ *  project's own marks (a card Joe opened and that then aged out at the day change, a muted topic, a card he cleared and nothing
+ *  later reopened) and the same day and age rules. Nothing older than the age line comes to Jarvis unless it still needs Joe: a
+ *  project's unread answer never ages out of its own Feed, but a message from days ago is no news on Jarvis's. */
+export function standingInProject(rows: readonly FeedCandidate[], marks: FeedMarkMaps, now: number): FeedCandidate[] {
+  const topicMarks: TopicMarks = {
+    dismissed: new Set(Object.keys(marks.dismissed)), restored: new Set(Object.keys(marks.restored)),
+    seen: marks.seen, pinned: marks.pinned, muted: marks.muted, gone: marks.gone, ticked: marks.ticked,
+    dayStart: startOfDay(now), oldBefore: now - FEED_MAX_AGE_MS,
+  };
+  const oldBefore = now - FEED_MAX_AGE_MS;
+  return topicFeedState(putAwayInProject(rows, marks), topicMarks).live
+    .flatMap((card) => card.members ?? [])
+    .filter((c) => !(c.at > 0 && c.at < oldBefore) || asksJoe(c));
+}
+
 interface Shadow {
   ref: JarvisProject;
   renderer: ChatRenderer;
@@ -44,6 +63,8 @@ interface Shadow {
   rows: FeedCandidate[] | null;
   marks: FeedMarkMaps | null;
   marksAt: number;
+  /** The first read of the project's marks failed: it stays unread (no rows) until a later window reads again, but is no longer awaited. */
+  marksFailed: boolean;
 }
 
 export class ProjectFeeds {
@@ -85,7 +106,7 @@ export class ProjectFeeds {
 
   /** Whether a listed project's first read is still going: the Feed is not known to be complete before then. */
   loading(): boolean {
-    return this.queue.length > 0 || this.building.size > 0;
+    return this.queue.length > 0 || this.building.size > 0 || [...this.shadows.values()].some((s) => s.marks === null && !s.marksFailed);
   }
 
   dispose(): void {
@@ -96,6 +117,9 @@ export class ProjectFeeds {
   }
 
   private derive(s: Shadow, now: number): FeedCandidate[] {
+    // What stands in a project's Feed is told by its own marks: before they are read every old, already-seen message of the
+    // chat would look new, so none is drawn until they are (the Jarvis Feed shows its skeleton meanwhile, `loading`).
+    if (!s.marks) return [];
     const messages = s.renderer.messages;
     const settings = getSettings();
     const inst = state.sessions.find((x) => x.session_id === s.ref.openId);
@@ -106,7 +130,7 @@ export class ProjectFeeds {
       feedKinds: feedKindsOf(settings),
       projectFeedKinds: projectFeedKindsOf(settings, inst?.project_id),
     };
-    return putAwayInProject(feedCandidates({ input, lastJoe: lastIndexWhere(messages, isJoeMessage) }), s.marks);
+    return standingInProject(feedCandidates({ input, lastJoe: lastIndexWhere(messages, isJoeMessage) }), s.marks, now);
   }
 
   private async readMarks(s: Shadow): Promise<void> {
@@ -116,10 +140,13 @@ export class ProjectFeeds {
       const marks = await feedApi().load(s.ref.openId, { background: true });
       if (this.disposed || this.shadows.get(s.ref.openId) !== s) return;
       s.marks = marks;
+      s.marksFailed = false;
       s.rows = null;
       this.onChange();
     } catch {
-      // The rows stay as they were; the next window reads again.
+      // The rows stay as they were (none, when the marks were never read); the next window reads again.
+      s.marksFailed = true;
+      this.onChange();
     }
   }
 
@@ -151,7 +178,7 @@ export class ProjectFeeds {
     // Never drawn: the flag keeps the replay from painting what nobody sees.
     renderer.hydrating = true;
     for (const ev of sessionEvents.events(p.openId)) handleChatEvent(renderer, ev, SILENT);
-    const shadow: Shadow = { ref: p, renderer, stopLive: () => {}, rows: null, marks: null, marksAt: 0 };
+    const shadow: Shadow = { ref: p, renderer, stopLive: () => {}, rows: null, marks: null, marksAt: 0, marksFailed: false };
     shadow.stopLive = sessionEvents.subscribe(p.openId, (ev: ChatEvent) => {
       handleChatEvent(renderer, ev, SILENT);
       shadow.rows = null;

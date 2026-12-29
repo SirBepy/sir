@@ -20,7 +20,7 @@ export function clearableByDay(rows: readonly FeedRow[], now: number): Map<strin
   const days = new Map<string, FeedRow[]>();
   let day = "";
   for (const r of rows) {
-    if (r.pinned) continue;
+    if (r.pinned || r.inAsks) continue;
     if (r.at > 0) day = dayLabel(r.at, now);
     if (!day || !clearableCards([r]).length) continue;
     days.set(day, [...(days.get(day) ?? []), r]);

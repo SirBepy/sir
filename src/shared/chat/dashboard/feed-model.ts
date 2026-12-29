@@ -89,6 +89,9 @@ export interface FeedCandidate {
   /** Only a card on the Jarvis Feed written by one of Jarvis's helper chats: the project that chat ran in, for the card's face. It is no ask: Reply
    *  keeps its own route (a card with an `ask` is replied to through the ask). */
   project?: FeedProjectRef;
+  /** Only a row of the chat's own `send_message` that named the project it is about (the message's `project`): the Jarvis Feed turns
+   *  it into `project` when it names one of the listed projects (jarvis-feed.ts `projectOfTag`). Jarvis's own answers carry it. */
+  projectTag?: string;
   /** Only a put-aside new-chat draft's card on the Jarvis Feed (jarvis-feed.ts): its placeholder id. Opening the card reopens the
    *  draft, its x deletes it. */
   parkedDraft?: string;
@@ -151,6 +154,9 @@ export interface FeedRow extends FeedCandidate {
   members?: FeedRow[];
   /** Only a topic card: Joe pinned it. A pinned line in History draws its icon pink. */
   pinned?: boolean;
+  /** Only a topic card on the Jarvis Feed that waits on Joe and so sorts above the news (`TopicMarks.asksFirst`): the list draws
+   *  those under one "Needs you" header, not under day headers, because their days are not in time order. */
+  inAsks?: boolean;
   /** Only a topic card: Joe muted the topic (the History filter's "Muted"). */
   muted?: boolean;
   /** Only a topic card: Joe opened or tapped it since its latest change, and nothing on it needs him. It draws faded. */

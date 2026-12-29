@@ -21,7 +21,7 @@ const { deriveDashboard } = await import("../src/shared/chat/dashboard/dashboard
 const { drawnState } = await import("../src/shared/chat/dashboard/topic-feed.ts");
 const { feedCandidates } = await import("../src/shared/chat/dashboard/dashboard-feed.ts");
 const { projectFeedCandidates, PROJECT_UPDATE_KIND } = await import("../src/shared/chat/dashboard/jarvis-feed.ts");
-const { ProjectFeeds, putAwayInProject, PROJECTS_MAX } = await import("../src/views/sessions/chat-dashboard/project-feeds.ts");
+const { ProjectFeeds, putAwayInProject, standingInProject, PROJECTS_MAX } = await import("../src/views/sessions/chat-dashboard/project-feeds.ts");
 const { setFeedApi } = await import("../src/views/sessions/chat-dashboard/feed-api.ts");
 
 const NOW = 1796040697134 + 3_600_000;
@@ -113,7 +113,65 @@ describe("the rows a project's own Feed put away", () => {
   });
 });
 
+// A project's old message came back on Jarvis's Feed when Joe opened a new chat in it (Joe, 2026-12-29: "he randomly opened up
+// hubbub and showed me a message from the 27th of December"): the project's rows were read with no marks but its dismissals, so
+// everything its own Feed had already aged out, seen, or put away looked new here.
+describe("what stands in a project's own Feed", () => {
+  const DAY = 86_400_000;
+  const maps = (over = {}) => ({ dismissed: {}, restored: {}, gone: {}, seen: {}, pinned: {}, muted: {}, ticked: {}, recaps: [], ...over });
+  const own = { id: null, name: "this chat", own: true };
+  const c = (key, kind, at, extra = {}) => ({
+    key, kind, tone: kind === "do_this" ? "warning" : "primary", verdict: key, text: key, at, order: 1, writer: own, live: false, turn: null,
+    cleared: null, contextKey: null, ...extra,
+  });
+  const keys = (rows) => rows.map((r) => r.key);
+
+  it("drops a card Joe saw before today began, as the project's own Feed does (red before: it stood here)", () => {
+    const rows = [c("a1", "answer", NOW - 26 * 3_600_000)];
+    expect(keys(standingInProject(rows, maps(), NOW))).toEqual(["a1"]);
+    expect(keys(standingInProject(rows, maps({ seen: { "own:answer": NOW - 25 * 3_600_000 } }), NOW))).toEqual([]);
+  });
+
+  it("drops a quiet message older than two days, but keeps an old one that still waits on Joe", () => {
+    const rows = [c("old-answer", "answer", NOW - 3 * DAY), c("old-ask", "do_this", NOW - 3 * DAY, { writer: { id: "s1", name: "s", own: false } }), c("new", "do_this", NOW - 60_000, { writer: { id: "s2", name: "s", own: false } })];
+    expect(keys(standingInProject(rows, maps(), NOW)).sort()).toEqual(["new", "old-ask"]);
+  });
+
+  it("drops a card Joe cleared there and a muted topic's news, and keeps the card a later ask reopened", () => {
+    const sub = { id: "s1", name: "s", own: false };
+    const gone = { "sub:s1": { reason: "answered", at: NOW - 3_600_000, batch: null } };
+    expect(keys(standingInProject([c("r", "report", NOW - 7_200_000, { writer: sub })], maps({ gone }), NOW))).toEqual([]);
+    expect(keys(standingInProject([c("r", "report", NOW - 7_200_000, { writer: sub }), c("q", "do_this", NOW - 60_000, { writer: sub })], maps({ gone }), NOW))).toEqual(["q"]);
+    expect(keys(standingInProject([c("r", "report", NOW - 7_200_000, { writer: sub })], maps({ muted: { "sub:s1": 1 } }), NOW))).toEqual([]);
+  });
+});
+
 describe("ProjectFeeds", () => {
+  it("draws no row of a project before its own marks are read, and is still loading until they are (red before: every old row flashed)", async () => {
+    TRANSCRIPTS.set("main-a", transcript("send-1", "Sign in to A"));
+    let release;
+    setFeedApi({ load: () => new Promise((res) => { release = () => res({ dismissed: {}, restored: {}, gone: {}, seen: {}, pinned: {}, muted: {}, ticked: {}, recaps: [] }); }) });
+    const feeds = new ProjectFeeds(ChatRenderer, () => {});
+    feeds.sync([project("alpha", "main-a")], "jarvis", NOW);
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    expect(feeds.sync([project("alpha", "main-a")], "jarvis", NOW)[0].rows).toEqual([]);
+    expect(feeds.loading()).toBe(true);
+    release();
+    await vi.waitFor(() => expect(feeds.loading()).toBe(false));
+    expect(feeds.sync([project("alpha", "main-a")], "jarvis", NOW)[0].rows.some((c) => c.verdict === "Sign in to A")).toBe(true);
+    feeds.dispose();
+  });
+
+  it("stops waiting for a project whose marks cannot be read, and shows none of its rows", async () => {
+    TRANSCRIPTS.set("main-a", transcript("send-1", "Sign in to A"));
+    setFeedApi({ load: async () => { throw new Error("daemon down"); } });
+    const feeds = new ProjectFeeds(ChatRenderer, () => {});
+    feeds.sync([project("alpha", "main-a")], "jarvis", NOW);
+    await vi.waitFor(() => expect(feeds.loading()).toBe(false));
+    expect(feeds.sync([project("alpha", "main-a")], "jarvis", NOW)[0].rows).toEqual([]);
+    feeds.dispose();
+  });
+
   it("replays each listed project's main chat, returns its rows, and follows its live events", async () => {
     TRANSCRIPTS.set("main-a", transcript("send-1", "Sign in to A"));
     const changed = vi.fn();

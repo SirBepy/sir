@@ -28,9 +28,10 @@ export function markKeysOf(row: Pick<FeedRow, "key" | "memberKeys">): readonly s
   return row.memberKeys ?? [row.key];
 }
 
-function cardRow(card: TopicCard): FeedRow {
+function cardRow(card: TopicCard, asksFirst: boolean): FeedRow {
   const live = card.members.length > 0;
   return {
+    ...(asksFirst && live && card.needsJoe && !card.pinned ? { inAsks: true } : {}),
     ...card.head,
     key: card.key,
     headKey: card.head.key,
@@ -50,7 +51,8 @@ function cardRow(card: TopicCard): FeedRow {
 /** What `buildFeed` returns, as cards: one row per topic, and the History tab's lines capped at `HISTORY_MAX`. */
 export function topicFeedState(cands: readonly TopicCandidate[], marks: FeedMarks | TopicMarks): FeedState {
   const topics = buildTopics(cands, marks);
-  return { live: topics.feed.map(cardRow), hidden: topics.history.map(cardRow).slice(0, HISTORY_MAX) };
+  const asksFirst = !!(marks as TopicMarks).asksFirst;
+  return { live: topics.feed.map((c) => cardRow(c, asksFirst)), hidden: topics.history.map((c) => cardRow(c, false)).slice(0, HISTORY_MAX) };
 }
 
 /** The Feed's state for the chat: the message rows every reader of the derive knows (the counts, the tests of the rules), and, while

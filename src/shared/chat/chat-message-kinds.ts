@@ -42,6 +42,8 @@ export interface MessageCard {
   /** Any kind: verdicts of earlier answers Joe's latest message shows he read, as
    *  the chat judged it. The Feed marks them read (answers-model.ts). */
   readAnswers?: string[];
+  /** Any kind: the project the message is about, by name or folder. Only the Jarvis Feed reads it (it wears that project's icon). */
+  project?: string;
   /** Tables and charts drawn under the body (message-visuals.ts). */
   visuals?: Visual[];
 }
@@ -60,6 +62,9 @@ function strList(v: unknown): string[] | undefined {
   return out.length > 0 ? out : undefined;
 }
 
+/** The longest `project` a message may carry (the daemon refuses longer: messages/validate.rs). */
+export const MAX_PROJECT_TAG = 120;
+
 /** The slug alphabet and length the preview store accepts; anything else names no page. */
 export const PREVIEW_SLUG_RE = /^[a-z0-9_.-]{1,80}$/;
 
@@ -77,6 +82,8 @@ export function parseMessageCard(input: unknown): MessageCard | undefined {
   // Read before the ack return: the first message after Joe's is often a bare ack.
   const readAnswers = strList(raw.read_answers);
   if (readAnswers) card.readAnswers = readAnswers;
+  const project = str(raw.project);
+  if (project !== undefined && project.length <= MAX_PROJECT_TAG) card.project = project;
   if (kind === "ack") return card;
   card.points = strList(raw.points);
   const visuals = parseVisuals(raw);

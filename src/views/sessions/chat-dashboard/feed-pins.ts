@@ -18,6 +18,15 @@ export function pinnedHeaderHtml(): string {
   return `<div class="fd-item" data-fd-item="${PINNED_KEY}" role="presentation"><div class="fd-day fd-day-pin"><i class="ph-fill ph-push-pin" aria-hidden="true"></i>Pinned</div></div>`;
 }
 
+/** The key of the "Needs you" header over the Jarvis Feed's asks. Same `day:` namespace as the dividers, so the draw holds and
+ *  removes it like one. */
+export const ASKS_KEY = "day:Needs you";
+
+/** The list item that heads the cards waiting on Joe. They sort above the news by need, not by time, so no day label could be true of them. */
+export function asksHeaderHtml(): string {
+  return `<div class="fd-item" data-fd-item="${ASKS_KEY}" role="presentation"><div class="fd-day"><span class="fd-day-t">Needs you</span></div></div>`;
+}
+
 /** The list item of a day divider. Its quiet Clear takes the day's cards (a day with none to clear draws no button). */
 export function dayHeaderHtml(label: string, canClear = false): string {
   const clear = canClear
@@ -29,7 +38,7 @@ export function dayHeaderHtml(label: string, canClear = false): string {
 /** Whether the unpinned cards get day dividers. Pinned cards have their own header, so a day header must
  *  name what is under it: with a pinned section above, the others are labelled even when they share a day. */
 export function daysShown(rows: readonly FeedRow[], now: number): boolean {
-  const rest = rows.filter((r) => !r.pinned);
+  const rest = rows.filter((r) => !r.pinned && !r.inAsks);
   if (rest.length > 0 && rest.length < rows.length) return true;
   return new Set(rest.filter((r) => r.at > 0).map((r) => dayLabel(r.at, now))).size > 1;
 }
