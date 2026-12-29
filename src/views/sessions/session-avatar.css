@@ -1,5 +1,6 @@
-/* The open chat's header avatar: the chat type icon alone, centred in a status-coloured ring.
-   Nothing rides its corner: the project is the header's own text. */
+/* The open chat's header avatar: the chat type icon alone, tinted by the chat's status. No ring,
+   disc or border (Joe, 2026-12-29: "just make the icon red or yellow or whatever rather than having
+   a circle around it"). Nothing rides its corner: the project is the header's own text. */
 .session-header-avatar-wrap {
   position: relative;
   flex-shrink: 0;
@@ -8,39 +9,27 @@
   position: relative;
   width: 32px;
   height: 32px;
-  border-radius: 50%;
-  overflow: hidden;
-  border: 2px solid rgba(255,255,255,0.18);
-  box-sizing: border-box;
   flex-shrink: 0;
-  background: rgba(255,255,255,0.04);
   color: var(--color-text);
-  font-size: 0.85rem;
+  font-size: 1.1rem;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 /* The state icon (project lists' mark for a chat that is not working) sized like the type glyph. */
 .session-header-avatar .chat-state-glyph { font-size: 1.35em; line-height: 1; }
-.session-header-avatar.st-question  { border-color: var(--st-question);  box-shadow: 0 0 6px 1px var(--st-question-glow); }
-.session-header-avatar.st-waiting        { border-color: var(--st-waiting);       box-shadow: 0 0 6px 1px var(--st-waiting-glow); }
-.session-header-avatar.st-rate-limited   { border-color: var(--st-rate-limited);   box-shadow: 0 0 6px 1px var(--st-rate-limited-glow); }
-.session-header-avatar.st-external  { border-color: var(--st-external);  box-shadow: 0 0 6px 1px var(--st-external-glow); }
-.session-header-avatar.st-done      { border-color: var(--st-done);      box-shadow: 0 0 5px 1px var(--st-done-glow); }
-.session-header-avatar.st-your-turn { border-color: var(--st-your-turn); }
-.session-header-avatar.st-working   { border-color: var(--st-working);   animation: header-char-pulse 1.5s ease-in-out infinite; }
-.session-header-avatar.st-attention { border-color: var(--st-attention); animation: header-char-pulse 1.3s ease-in-out infinite; }
+.session-header-avatar.st-question  { color: var(--st-question);  filter: drop-shadow(0 0 4px var(--st-question-glow)); }
+.session-header-avatar.st-waiting        { color: var(--st-waiting);       filter: drop-shadow(0 0 4px var(--st-waiting-glow)); }
+.session-header-avatar.st-rate-limited   { color: var(--st-rate-limited);   filter: drop-shadow(0 0 4px var(--st-rate-limited-glow)); }
+.session-header-avatar.st-external  { color: var(--st-external);  filter: drop-shadow(0 0 4px var(--st-external-glow)); }
+.session-header-avatar.st-done      { color: var(--st-done);      filter: drop-shadow(0 0 3px var(--st-done-glow)); }
+.session-header-avatar.st-your-turn { color: var(--st-your-turn); }
+.session-header-avatar.st-working   { color: var(--st-working);   animation: header-char-pulse 1.5s ease-in-out infinite; }
+.session-header-avatar.st-attention { color: var(--st-attention); animation: header-char-pulse 1.3s ease-in-out infinite; }
+/* The icon breathes; opacity alone, so the pulse stays off the layout and paint path. */
 @keyframes header-char-pulse {
-  0%, 100% { box-shadow: 0 0 4px 0 var(--st-working-glow); }
-  50%      { box-shadow: 0 0 9px 2px var(--st-working-glow); }
-}
-.session-header-avatar.st-attention {
-  animation-name: header-char-pulse-attention;
-}
-/* Needs-input (red) attention pulse for the open-chat header ring. */
-@keyframes header-char-pulse-attention {
-  0%, 100% { box-shadow: 0 0 4px 0 var(--chat-state-needs-input-glow); }
-  50%      { box-shadow: 0 0 9px 2px var(--chat-state-needs-input); }
+  0%, 100% { opacity: 0.6; }
+  50%      { opacity: 1; }
 }
 /* Stacked text column beside the header avatar: title on top (the important
    line, white + bold), project name beneath it (muted). */
