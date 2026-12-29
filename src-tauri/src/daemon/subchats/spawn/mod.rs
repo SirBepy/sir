@@ -160,6 +160,10 @@ pub fn refuse_sub_caller(state: &DaemonState, caller: &str) -> Result<(), String
 pub const REMOTE_GOOGLE_MODEL: &str =
     "A Google sub on another machine runs that machine's own Google account on its default model: leave model and effort out.";
 
+/// Said when a ChatGPT sub is placed on a paired machine: that machine's own ChatGPT login is not
+/// mapped yet, so the sub runs on this machine.
+pub const REMOTE_CODEX_SUB: &str = "A ChatGPT sub cannot run on another machine yet: leave machine out to run it here.";
+
 /// Said when a gate is asked to run on another machine.
 pub const REMOTE_GATE_REFUSAL: &str =
     "A gate sub always runs on the machine this chat is on: it pushes from this chat's checkout. Run the gate here (leave machine out).";
@@ -308,7 +312,7 @@ fn plan_at(
     }
     // A bad provider is refused whether or not the brief is complete. A gate stays on Claude.
     let provider = provider_arg(args.provider.as_deref())?;
-    if gate && provider == Some("google") {
+    if gate && matches!(provider, Some("google" | "codex")) {
         return Err(route::GATE_STAYS_CLAUDE.to_string());
     }
     // Before the brief: a thin brief aimed at an unknown folder should hear that
@@ -357,6 +361,7 @@ fn plan_at(
         // A Google sub on a paired machine carries the provider kind in its brief and nothing
         // else: the host maps it to its own account and that account's default model, so a
         // model or effort named here would be a Claude tier it cannot run (never an account id).
+        None if provider == Some("codex") => return Err(REMOTE_CODEX_SUB.to_string()),
         None if provider == Some("google") => {
             if [model, effort].into_iter().flatten().any(|v| !v.trim().is_empty()) {
                 return Err(REMOTE_GOOGLE_MODEL.to_string());

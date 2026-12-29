@@ -32,6 +32,10 @@ fn no_model(account: &Account) -> String {
 pub(super) const NO_GOOGLE_ACCOUNT: &str =
     "provider google needs a Google account on this machine, and none is added. Add one in Settings, or leave provider out to run the sub on this chat's own account.";
 
+/// Said when `provider: "codex"` finds no ChatGPT account on this machine.
+pub(super) const NO_CODEX_ACCOUNT: &str =
+    "provider codex needs a ChatGPT account on this machine, and none is added. Add one in Settings, or leave provider out to run the sub on this chat's own account.";
+
 /// Said when `provider: "claude"` finds no Claude subscription account to run on.
 const NO_CLAUDE_ACCOUNT: &str = "provider claude needs a Claude subscription account on this machine, and none is added.";
 
@@ -45,6 +49,11 @@ pub(super) fn first_google(accounts: &[Account]) -> Option<&Account> {
     let google = |a: &&Account| a.is_harness() && a.harness.as_ref().map_or(true, |h| h.provider != HarnessProvider::Codex);
     let has_model = |a: &&Account| a.harness.as_ref().is_some_and(|h| !h.models.is_empty() || h.default_model.is_some());
     accounts.iter().filter(google).find(has_model).or_else(|| accounts.iter().find(google))
+}
+
+/// The ChatGPT (Codex) account: the one per machine, when it is added.
+pub(super) fn first_codex(accounts: &[Account]) -> Option<&Account> {
+    accounts.iter().find(|a| a.is_harness() && a.harness.as_ref().is_some_and(|h| h.provider == HarnessProvider::Codex))
 }
 
 /// The Claude subscription account a `claude` provider means: the default account when it is
@@ -71,7 +80,7 @@ fn harness_launch(account: &Account, model: Option<&str>, effort: Option<&str>, 
         }
         other => {
             if let Some(m) = other {
-                notes.push(format!("model {m} is not one of the models of the Google account {}, so its default model is used", account.label));
+                notes.push(format!("model {m} is not one of the models of the {} account, so its default model is used", account.label));
             }
             cfg.and_then(|h| h.default_model.clone().filter(|d| models.is_empty() || listed(d)).or_else(|| models.first().map(|m| m.id.clone())))
                 .ok_or_else(|| no_model(account))?
@@ -102,7 +111,7 @@ pub(in crate::daemon::subchats) fn google_default_launch(accounts: &[Account]) -
 /// tier rules refuse (an effort the model does not offer) falls back to the tier default with a note: never a silent change and
 /// never a refused spawn. What the main chat itself passed is still refused.
 ///
-/// `provider` (`claude` or `google`, already validated) picks the account the way a rule never
+/// `provider` (`claude`, `google` or `codex`, already validated) picks the account the way a rule never
 /// may: the first Google account, or a Claude subscription one. Left out, the sub keeps the main
 /// chat's account. A Google main's gate takes a Claude one, so the gate still runs on Claude.
 pub(super) fn route_sub(
@@ -127,6 +136,7 @@ pub(super) fn route_sub(
     // An account the caller picked by naming a provider is an explicit one: no rule moves it.
     let picked: Option<&Account> = match provider {
         Some("google") => Some(first_google(accounts).ok_or(NO_GOOGLE_ACCOUNT)?),
+        Some("codex") => Some(first_codex(accounts).ok_or(NO_CODEX_ACCOUNT)?),
         // A main chat on a Claude subscription, or on none named (the default account), already
         // runs Claude: only a chat on another kind of account needs a subscription picked.
         Some("claude") if base_account.is_some_and(|a| a.kind != AccountKind::Subscription) => {

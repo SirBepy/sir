@@ -602,10 +602,11 @@ mod tests {
     // `provider` picks the account kind of a sub: the schema offers exactly claude and google, and the
     // relay passes it on to the daemon route.
     #[test]
-    fn spawn_chat_offers_provider_claude_or_google_and_relays_it() {
+    fn spawn_chat_offers_provider_claude_google_or_codex_and_relays_it() {
         let spawn = crate::mcp::tool_schemas_workflow::workflow_schemas().into_iter().find(|s| s["name"] == TOOL_SPAWN_CHAT).expect("spawn_chat schema");
         let prop = &spawn["inputSchema"]["properties"]["provider"];
-        assert_eq!(prop["enum"], json!(["claude", "google"]));
+        assert_eq!(prop["enum"], json!(["claude", "google", "codex"]));
+        assert!(prop["description"].as_str().unwrap().contains("codex"));
         assert!(prop["description"].as_str().unwrap().contains("google"));
         assert!(SUBCHAT_BRIEF_KEYS.contains(&"provider"));
     }

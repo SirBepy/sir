@@ -294,6 +294,50 @@ fn a_google_mains_sub_inherits_google_and_provider_claude_goes_back_to_a_subscri
     assert_eq!((back.model.as_str(), back.account_id.as_deref()), ("sonnet", Some("sub-1")));
 }
 
+fn chatgpt() -> Account {
+    let mut a = google();
+    a.id = "c-1".into();
+    a.label = "ChatGPT".into();
+    let h = a.harness.as_mut().unwrap();
+    h.provider = crate::accounts::model::HarnessProvider::Codex;
+    h.models = vec![crate::accounts::model::HarnessModel { id: "gpt-a".into(), label: "GPT A".into(), efforts: vec!["low".into(), "high".into()] }];
+    h.default_model = Some("gpt-a".into());
+    a
+}
+
+#[test]
+fn provider_codex_runs_a_claude_mains_sub_on_the_chatgpt_accounts_own_default_model() {
+    let st = state_with(&[]);
+    let accounts = vec![subscription(), google(), chatgpt()];
+    let p = plan_on(&st, "pc-1", "sub-1", &with_provider(Some("codex")), None, None, &accounts).unwrap();
+    assert_eq!((p.model.as_str(), p.effort.as_str(), p.account_id.as_deref()), ("gpt-a", "low", Some("c-1")), "the Google account beside it is not taken");
+    // A model the account does not list is refused when the caller named it; one it lists is used.
+    let err = plan_on(&st, "pc-2", "sub-1", &with_provider(Some("codex")), Some("fake-neon"), None, &accounts).err().expect("refused");
+    assert!(err.contains("gpt-a"), "{err}");
+    let p = plan_on(&st, "pc-3", "sub-1", &with_provider(Some("codex")), Some("gpt-a"), Some("high"), &accounts).unwrap();
+    assert_eq!((p.model.as_str(), p.effort.as_str()), ("gpt-a", "high"));
+}
+
+#[test]
+fn provider_codex_with_no_chatgpt_account_is_refused_naming_that() {
+    let st = state_with(&[]);
+    let err = plan_on(&st, "pc-4", "sub-1", &with_provider(Some("codex")), None, None, &[subscription(), google()]).err().expect("refused");
+    assert!(err.contains("ChatGPT account"), "{err}");
+}
+
+#[test]
+fn a_gate_and_a_paired_machine_never_take_provider_codex() {
+    let st = state_with(&[]);
+    let accounts = vec![subscription(), chatgpt()];
+    let gate = SubchatArgs { gate: Some(true), provider: Some("codex".into()), ..Default::default() };
+    main_row(&st, "pc-5");
+    let cfg = ChatConfig { subchats_on: true, account_id: "sub-1".into(), ..Default::default() };
+    let err = plan(&st, "pc-5", &cfg, ROOT, Some("push it"), None, None, Some("push"), &gate, &accounts).err().expect("refused");
+    assert!(err.contains("gate"), "{err}");
+    let err = plan_remote(&st, "pc-5", &cfg, None, None, None, Some("job"), &with_provider(Some("codex")), &accounts).err().expect("refused");
+    assert!(err.contains("ChatGPT sub"), "{err}");
+}
+
 #[test]
 fn a_gate_never_runs_on_google_even_from_a_google_main() {
     let st = state_with(&[]);

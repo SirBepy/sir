@@ -71,15 +71,15 @@ pub struct SubchatArgs {
     /// `PLANNED_STEP_MAX`), so a queued sub can show its plan before it starts.
     #[serde(default)]
     pub planned_steps: Option<Vec<String>>,
-    /// Whose models the sub runs on: `claude` or `google` (`PROVIDERS`). The daemon maps it to that
+    /// Whose models the sub runs on: `claude`, `google` or `codex` (`PROVIDERS`). The daemon maps it to that
     /// provider's first usable account (`route::route_sub`); left out, the sub keeps its main chat's
     /// account. Never an account id, so a peer machine maps it to its own account.
     #[serde(default)]
     pub provider: Option<String>,
 }
 
-/// The values `provider` takes: Claude subscription accounts, or Google (Harness) accounts.
-pub const PROVIDERS: [&str; 2] = ["claude", "google"];
+/// The values `provider` takes: Claude subscription accounts, Google (Harness) accounts, or the ChatGPT (Codex) one.
+pub const PROVIDERS: [&str; 3] = ["claude", "google", "codex"];
 
 /// A `provider` argument in its canonical spelling, or why it is refused. Blank is none.
 pub fn provider_arg(v: Option<&str>) -> Result<Option<&'static str>, String> {
