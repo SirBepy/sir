@@ -240,13 +240,12 @@ fn apply_fallback<'a>(
 /// (Harness) only for a job a sub does, except the push gate (judgement over code-check and pushes,
 /// refused on Google in `spawn_harness.rs`), and for the daemon-run reviewer; never for a chat Joe
 /// talks to, which must not land on Google through a rule (`drop_unroutable` backstops it). A
-/// ChatGPT (Codex) account has no sub runner here, so only the reviewer rule may name one.
+/// ChatGPT (Codex) account is the same kind of Harness account and follows the same rule.
 fn rule_may_name(account: &Account, kind: &str) -> bool {
     match account.kind {
         AccountKind::ApiCredit => false,
         AccountKind::Harness => {
-            let codex = account.harness.as_ref().is_some_and(|h| h.provider == crate::accounts::HarnessProvider::Codex);
-            kind == SUB_REVIEWER_KIND || (!codex && kind != "gate" && crate::daemon::subchats::kind::KINDS.contains(&kind))
+            kind == SUB_REVIEWER_KIND || (kind != "gate" && crate::daemon::subchats::kind::KINDS.contains(&kind))
         }
         _ => true,
     }

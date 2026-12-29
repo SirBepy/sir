@@ -135,9 +135,9 @@ export function isGoogleAccount(a: HarnessLike | undefined): boolean {
   return a?.kind === "harness" && a.harness?.provider !== "codex";
 }
 
-/** Whether the row `kindId` may name this account: every routable account, plus a Google account for the jobs a sub does except the push gate (it stays on Claude, as the daemon's `rule_may_name` says). */
+/** Whether the row `kindId` may name this account: every routable account, plus a Google or ChatGPT (Harness) account for the jobs a sub does except the push gate (it stays on Claude, as the daemon's `rule_may_name` says). */
 export function canRunKind(a: HarnessLike, kindId: string): boolean {
-  return isRoutableAccount(a) || (isGoogleAccount(a) && isJobKind(kindId) && kindId !== "gate");
+  return isRoutableAccount(a) || (a.kind === "harness" && isJobKind(kindId) && kindId !== "gate");
 }
 
 export function isEndpoint(a: { kind?: string } | undefined): boolean {

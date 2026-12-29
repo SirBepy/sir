@@ -290,7 +290,7 @@ fn a_chat_or_gate_rule_naming_a_harness_account_falls_through() {
 
 /// Settings > Models & effort offers a Google account for the jobs a sub does, so a rule on
 /// `build` (the implementer) routes the sub to Gemini. Every job kind but the gate may; an
-/// API-credit account is refused everywhere; a ChatGPT (Codex) account only for the reviewer.
+/// API-credit account is refused everywhere; a ChatGPT (Codex) account follows the Google one.
 #[test]
 fn a_job_kind_rule_may_name_a_google_account() {
     let mut accts = accounts();
@@ -307,8 +307,13 @@ fn a_job_kind_rule_may_name_a_google_account() {
     let mut codex = account("cx", AccountKind::Harness, &[]);
     codex.harness = Some(crate::accounts::model::HarnessConfig { provider: crate::accounts::HarnessProvider::Codex, ..Default::default() });
     accts.push(codex);
-    let s = settings(&[("personal", &[("build", rule(Some("cx"), None, None))])]);
-    assert_eq!(resolve(&s, None, &accts, "build", Some("max-1"), Explicit::default()).account_id, None);
+    for kind in crate::daemon::subchats::kind::KINDS.iter().filter(|k| **k != "gate") {
+        let s = settings(&[("personal", &[(kind, rule(Some("cx"), None, None))])]);
+        let r = resolve(&s, None, &accts, kind, Some("max-1"), Explicit::default());
+        assert_eq!((r.account_id.as_deref(), r.sources.account), (Some("cx"), Source::GroupRule), "{kind}");
+    }
+    let s = settings(&[("personal", &[("gate", rule(Some("cx"), None, None))])]);
+    assert_eq!(resolve(&s, None, &accts, "gate", Some("max-1"), Explicit::default()).account_id, None, "the push gate stays on Claude");
 }
 
 /// The reviewer of a Google sub may itself run on a Google account (it has no Claude to hand the

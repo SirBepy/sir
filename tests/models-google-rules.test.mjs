@@ -43,14 +43,19 @@ function optionLabels(kindId, rule, cell) {
 }
 
 describe("a Google account on a job's row", () => {
-  it("is offered on every job but the gate, never on a chat Joe talks to, and ChatGPT and API credit never", () => {
+  it("and a ChatGPT account are offered on every job but the gate, never on a chat Joe talks to, and API credit never", () => {
     for (const k of kinds.ROUTING_KINDS) {
       const offered = accountOptions(k.id).includes("g");
       const expected = k.group === "jobs" && k.id !== "gate";
       expect(offered, k.id).toBe(expected);
-      expect(accountOptions(k.id), k.id).not.toContain("x");
+      expect(accountOptions(k.id).includes("x"), k.id).toBe(expected);
       expect(accountOptions(k.id), k.id).not.toContain("c");
     }
+  });
+
+  it("lists a ChatGPT account's own models and the efforts of its model", () => {
+    expect(optionLabels("build", { account_id: "x" }, "model").slice(1)).toEqual(["GPT X"]);
+    expect(optionLabels("build", { account_id: "x", model: "gpt-x" }, "effort").slice(1)).toEqual(["Low"]);
   });
 
   it("names the empty account choice plainly", () => {
@@ -70,7 +75,9 @@ describe("routing-rules helpers for a Google account", () => {
     expect(rules.canRunKind(GOOGLE, "build")).toBe(true);
     expect(rules.canRunKind(GOOGLE, "gate")).toBe(false);
     expect(rules.canRunKind(GOOGLE, "main_chat")).toBe(false);
-    expect(rules.canRunKind(CHATGPT, "build")).toBe(false);
+    expect(rules.canRunKind(CHATGPT, "build")).toBe(true);
+    expect(rules.canRunKind(CHATGPT, "gate")).toBe(false);
+    expect(rules.canRunKind(CHATGPT, "main_chat")).toBe(false);
     expect(rules.canRunKind(CREDIT, "build")).toBe(false);
     expect(rules.canRunKind(SUB, "gate")).toBe(true);
   });
