@@ -57,6 +57,25 @@ fn a_spawn_from_jarvis_is_a_sub_of_jarvis_in_any_registered_repo() {
     assert!(err.contains("already knows"), "{err}");
 }
 
+/// A plain chat from Jarvis has no parent: it never wakes Jarvis and sits in no queue,
+/// so every chat Jarvis starts in a project is a sub (Joe, 2026-12-29: "subs only").
+#[test]
+fn jarvis_is_refused_a_plain_chat_in_any_project() {
+    let _data = crate::daemon::subchats::TempDataDir::new();
+    let (home, a) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let st = state_knowing(&[a.path()]);
+    jarvis_row(&st, "jv-plain", home.path());
+    let args = SubchatArgs { plain: Some(true), ..Default::default() };
+    let err = plan(&st, "jv-plain", &on(), &a.path().to_string_lossy(), None, None, None, Some("p"), &args, &[])
+        .err()
+        .expect("Jarvis gets no plain chat");
+    assert_eq!(err, JARVIS_PLAIN_REFUSAL);
+    // The refusal for an unknown folder no longer offers a plain chat as the way out.
+    let outside = tempfile::tempdir().unwrap();
+    let err = plan_in(&st, "jv-plain", outside.path(), "q").err().unwrap();
+    assert!(!err.contains("plain=true"), "{err}");
+}
+
 #[test]
 fn jarvis_may_run_ten_started_subs_in_each_repo() {
     let _data = crate::daemon::subchats::TempDataDir::new();

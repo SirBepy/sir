@@ -118,9 +118,11 @@ fn other_project_refusal(caller_cwd: &std::path::Path) -> String {
 
 /// A sub's folder must be this chat's own or a project the app already knows,
 /// never an arbitrary path (the same allowlist as a plain `spawn_chat`).
-fn unknown_project_refusal(caller_cwd: &std::path::Path, requested: &str) -> String {
+/// Jarvis is refused a plain chat, so its refusal names only the project way out.
+fn unknown_project_refusal(caller_cwd: &std::path::Path, requested: &str, jarvis: bool) -> String {
+    let plain = if jarvis { "" } else { ", or pass plain=true to open an ordinary chat there instead" };
     format!(
-        "A sub runs in this chat's own project ({}) or a project Conductor already knows, and {requested} is neither. Ask Joe to open that project in Conductor first, or pass plain=true to open an ordinary chat there instead.",
+        "A sub runs in this chat's own project ({}) or a project Conductor already knows, and {requested} is neither. Ask Joe to open that project in Conductor first{plain}.",
         caller_cwd.display()
     )
 }
@@ -136,6 +138,10 @@ fn plain_in_own_project_refusal(caller_cwd: &std::path::Path) -> String {
 
 /// Said when `plain: true` comes from a main chat whose project has `subs_only` on.
 pub const SUBS_ONLY_REFUSAL: &str = "This project allows subs only: a plain chat never wakes this chat when it finishes, so work parked on one is lost. Drop plain and hand the job to a sub (name, task, goal, done_when, writes, plus files when it writes), or use run_plan for several.";
+
+/// Said when Jarvis asks for `plain: true`: Jarvis is the one main chat, and a plain
+/// chat has no parent, so it never wakes Jarvis and shows in no running queue.
+pub const JARVIS_PLAIN_REFUSAL: &str = "Every chat Jarvis starts in a project is a sub: a plain chat has no parent, so it never wakes you when it finishes and shows in no running list. Drop plain and pass the brief fields (name, task, goal, done_when, writes, plus files when it writes).";
 
 /// Said when `plain: true` comes with a field that only a sub has.
 pub const PLAIN_WITH_SUB_FIELDS: &str = "plain: true opens an ordinary chat, so gate and after (which only a sub has) must be left out. Drop them, or drop plain to start a sub.";
@@ -273,6 +279,9 @@ fn plan_at(
     // An ordinary chat: the normal spawn path applies its own project allowlist
     // and account rules, exactly as for a chat with the mode off.
     if args.plain == Some(true) {
+        if caller.jarvis {
+            return Err(JARVIS_PLAIN_REFUSAL.to_string());
+        }
         let has_after = args.after.as_deref().is_some_and(|a| !a.trim().is_empty());
         if gate || has_after {
             return Err(PLAIN_WITH_SUB_FIELDS.to_string());
@@ -310,7 +319,7 @@ fn plan_at(
     let target = match place {
         Place::Here(cwd) => Some(
             crate::daemon::methods::spawn_chat::resolve_target_cwd(&caller.cwd, std::path::Path::new(cwd), &state.settings.snapshot().projects)
-                .map_err(|_| unknown_project_refusal(&caller.cwd, cwd))?,
+                .map_err(|_| unknown_project_refusal(&caller.cwd, cwd, caller.jarvis))?,
         ),
         Place::Machine => None,
     };
