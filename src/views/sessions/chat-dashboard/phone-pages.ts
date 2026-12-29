@@ -84,15 +84,46 @@ export class PhonePages {
     this.resize?.observe(this.scroller);
     // A question or permission card mounts inside the message box, at any time.
     this.cards = new MutationObserver(() => this.measureCardBar());
-    this.cards.observe(pane.querySelector(".session-composer") ?? pane, { childList: true, subtree: true });
     // A chat switch rewrites the pane long before the next chat attaches; the
     // pages' pane attributes must not dress that chat in the meantime.
     this.rebuilt = new MutationObserver(() => {
       if (this.body.parentElement !== pane) parts.onDropped();
     });
-    this.rebuilt.observe(pane, { childList: true });
 
+    this.watchPane();
     this.paintTabs(this.page);
+    this.layout();
+  }
+
+  /** The pane's observers: the message box's cards, and the pane being rebuilt under the pages. */
+  private watchPane(): void {
+    const { pane } = this.parts;
+    this.cards.disconnect();
+    this.cards.observe(pane.querySelector(".session-composer") ?? pane, { childList: true, subtree: true });
+    this.rebuilt.disconnect();
+    this.rebuilt.observe(pane, { childList: true });
+  }
+
+  /** Off screen but alive: the pages keep their cards and the page they were on, the pane's observers stop (the pane
+   *  is rebuilt for another chat, which must not read as this one being dropped). */
+  park(): void {
+    this.resize?.disconnect();
+    this.cards.disconnect();
+    this.rebuilt.disconnect();
+    this.body.remove();
+    this.parts.pane.style.removeProperty("--cdp-bar-h");
+  }
+
+  /** Back into the pane, whose chrome was rebuilt for the chat: before its transcript, as it first stood. */
+  adopt(): void {
+    const { pane } = this.parts;
+    const msgs = pane.querySelector<HTMLElement>(".session-messages");
+    if (msgs) msgs.before(this.body);
+    else pane.appendChild(this.body);
+    this.resize?.observe(this.scroller);
+    this.watchPane();
+    // A detached scroller lost its offset: the width counts as new, so layout puts the page back.
+    this.width = 0;
     this.layout();
   }
 

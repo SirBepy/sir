@@ -527,11 +527,12 @@ export class ChatDashboard {
     this.barObserver.observe(this.bar, { attributes: true, attributeFilter: ["hidden", "class"], subtree: true });
   }
 
-  /** The Jarvis chat's desktop dashboard outlives a visit to another chat or a project page
+  /** The Jarvis chat's dashboard, desktop or phone, outlives a visit to another chat or a project page
    *  (park, then adopt on the way back): rebuilding it re-reads the queue and replays every
-   *  project's transcript, which was the second Joe waited on each return (2026-12-28). */
+   *  project's transcript, which was the second Joe waited on each return (2026-12-28, and the phone's
+   *  again 2026-12-29: its project page is the stats page, which takes the pane). */
   keepable(): boolean {
-    return !this.disposed && this.layout === "desktop" && isJarvisChat(this.renderer.sessionId);
+    return !this.disposed && isJarvisChat(this.renderer.sessionId);
   }
 
   /** Takes the dashboard off screen without stopping it. Its sources stay subscribed, so the
@@ -558,7 +559,9 @@ export class ChatDashboard {
     this.barObserver?.disconnect();
     this.barObserver = null;
     if (this.renderer.onFlushed === this.onFlushed) this.renderer.onFlushed = null;
-    this.el.remove();
+    // The phone's dashboard lives inside the pages' body, which leaves with it.
+    if (this.phone) this.phone.park();
+    else this.el.remove();
     if (!this.pane.querySelector(".cdash")) this.pane.removeAttribute(DASH_ATTR);
     if (current?.dash === this) current = { ...current, dash: null };
     if (kept && kept !== this) kept.dispose();
@@ -573,10 +576,13 @@ export class ChatDashboard {
     this.bar = this.pane.querySelector<HTMLElement>(".session-thinking");
     this.barHome = this.bar?.parentElement ?? null;
     this.observeBar();
-    const msgs = this.pane.querySelector<HTMLElement>(".session-messages");
-    if (msgs) msgs.before(this.el);
-    else this.pane.appendChild(this.el);
-    this.pane.setAttribute(DASH_ATTR, "dashboard");
+    if (this.phone) this.phone.adopt();
+    else {
+      const msgs = this.pane.querySelector<HTMLElement>(".session-messages");
+      if (msgs) msgs.before(this.el);
+      else this.pane.appendChild(this.el);
+    }
+    this.pane.setAttribute(DASH_ATTR, this.layout === "pages" ? PHONE_VIEW : "dashboard");
     this.renderer.onFlushed = this.onFlushed;
     builtHidden.add(this.renderer);
     this.startAgoTimer();

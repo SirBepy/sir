@@ -117,6 +117,34 @@ describe("chat view setting", () => {
     expect(pane.hasAttribute("data-chat-sheet")).toBe(true);
   });
 
+  it("the phone's Jarvis dashboard is kept while its project page has the pane, and comes back as the same pages", () => {
+    globalThis.window.__TAURI__ = {};
+    const { pane, r } = mountPane();
+    r.sessionId = "jv";
+    const before = state.sessions;
+    state.sessions = [{ session_id: "jv", jarvis: true }];
+    try {
+      const dash = new ChatDashboard(pane, r, "pages");
+      // A phone's project page is the stats page: it empties the pane, which detaches the dashboard.
+      expect(dash.keepable()).toBe(true);
+      const body = pane.querySelector(".cdp-body");
+      expect(body).not.toBeNull();
+      dash.park();
+      expect(keptChatDashboard()).toBe(dash);
+      expect(pane.querySelector(".cdp-body")).toBeNull();
+      // The pane is rebuilt for the page: the parked pages must not read as dropped and dispose themselves.
+      pane.replaceChildren();
+      pane.innerHTML = `<div class="session-messages"></div>`;
+      dash.adopt();
+      expect(pane.querySelector(".cdp-body")).toBe(body);
+      expect(body.contains(dash.el)).toBe(true);
+      expect(pane.getAttribute("data-chat-view")).toBe("pages");
+      dash.dispose();
+    } finally {
+      state.sessions = before;
+    }
+  });
+
   it("switches an open chat between the views in place", async () => {
     globalThis.window.__TAURI__ = {};
     const { pane, r } = mountPane();
