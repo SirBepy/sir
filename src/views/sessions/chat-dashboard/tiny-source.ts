@@ -273,12 +273,13 @@ export class TinySource {
         return;
       }
       console.warn("[feed] answering a question failed", err);
+      // `hidden` outlives a chat switch, so the unanswered ask must leave it here too or the Feed never shows it again.
+      this.hidden.delete(id);
       if (this.disposed || p.chat !== this.chat) {
         showToast("Your answer could not be sent. The question is still waiting in its chat.");
         return;
       }
       showToast("Your answer could not be sent. The question is back in the Feed.");
-      this.hidden.delete(id);
       this.deps.unsent(id);
       return;
     }

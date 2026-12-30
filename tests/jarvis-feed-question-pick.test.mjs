@@ -203,6 +203,22 @@ describe("TinySource sends a button's answer to the asking chat", () => {
     src.dispose();
   });
 
+  it("an answer that fails to send after a chat switch leaves the ask visible again when Jarvis is shown", async () => {
+    invokeMock.mockImplementation(async (m) => { if (m === "respond_question") throw new Error("link"); return []; });
+    let shownChat = "jarvis-1";
+    const src = new TinySource({ sessionId: () => shownChat, everyChat: () => true, schedule: vi.fn(), unsent: vi.fn() });
+    src.ensure();
+    src.answerPick(pick, "Teal");
+    expect(src.side().hidden).toEqual(["q1"]);
+    // Showing another chat sends what waited; the send fails while that other chat is on screen.
+    shownChat = "chat-b";
+    src.ensure();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(toastMock.mock.calls.at(-1)[0]).toContain("still waiting in its chat");
+    expect(src.side().hidden).toEqual([]);
+    src.dispose();
+  });
+
   it("a failed link brings the card back; a question closed elsewhere does not", async () => {
     invokeMock.mockImplementation(async (m) => { if (m === "respond_question") throw new Error("link"); return []; });
     const { src, unsent } = make();
