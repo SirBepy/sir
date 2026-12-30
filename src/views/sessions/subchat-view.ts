@@ -17,9 +17,11 @@ import { tierLabel } from "../../shared/model-name";
 import { markChatMenu } from "../../shared/chat/chat-menu-target";
 import { isElNearBottom } from "../../shared/chat/chat-scroll";
 import { state, windowIdOf } from "./state";
-import { isSubchat, sessionSubtitle } from "./sessions-helpers";
+import { hydrateProjectTechIcons, renderGroupFace } from "../../shared/projects";
+import { isSubchat, projectName, sessionSubtitle } from "./sessions-helpers";
+import { groupOfMainChat } from "./project-main-chats";
 import { inPutAwayFamily } from "./put-away";
-import type { SessionHeader } from "./session-header";
+import { projectFaceHtml, type SessionHeader } from "./session-header";
 import { SubListButton } from "./sub-list";
 import { refreshSessions, syncChats } from "./sidebar";
 
@@ -151,6 +153,28 @@ function prependBack(header: SessionHeader, label: string, sess: Instance, nav: 
   header.leadSlot.prepend(back);
 }
 
+/** A sub's back control: the arrow and the face of the project it goes back to, in one pill
+ *  (Joe, 2026-12-30: "2: Arrow + project face pill"; Jarvis is never drawn as a crumb). Back stays one
+ *  step: to the project's main chat. */
+function prependBackPill(header: SessionHeader, label: string, sub: Instance, main: Instance, nav: SubchatNav): void {
+  const group = groupOfMainChat(main, state.sessions);
+  const machineId = main.machine?.id ?? null;
+  const cwd = main.cwd ? String(main.cwd) : null;
+  const face = group
+    ? renderGroupFace({ path: cwd }, { machineId, className: "is-group" })
+    : projectFaceHtml(cwd, projectName(main), machineId);
+  const back = document.createElement("button");
+  back.type = "button";
+  back.className = "sub-back-btn sub-back-pill";
+  back.title = label;
+  back.setAttribute("aria-label", label);
+  back.innerHTML = `<i class="ph ph-arrow-left"></i><span class="session-header-project-face" aria-hidden="true">${face}</span>`;
+  back.addEventListener("click", () => { goUp(sub, nav); });
+  header.leadSlot.prepend(back);
+  // The face fills in its own icon (else the monogram) once it is in the page, like the main chat's header face.
+  void hydrateProjectTechIcons(back);
+}
+
 /** Dresses the header being built for `sess`: a sub gets its back arrow and
  *  whose-sub line; any other chat but Jarvis gets an arrow back to Jarvis, and
  *  the sub count, which stays hidden until the chat has a sub. Called once per `selectSession`. */
@@ -188,7 +212,8 @@ export function decorateSubchatHeader(header: SessionHeader, sess: Instance, nav
   header.onProjectClick = null;
   header.setMeta(subMetaText(sess, main));
 
-  prependBack(header, main ? `Back to ${sessionSubtitle(main)}` : "Back to Jarvis", sess, nav);
+  if (main) prependBackPill(header, `Back to ${sessionSubtitle(main)}`, sess, main, nav);
+  else prependBack(header, "Back to Jarvis", sess, nav);
 
   // "Pin to sidemenu" is in the chat menu (chat-menu-items.ts), not a header button:
   // Joe once clicked the old Move to sidebar by accident and it is not a move he makes often.

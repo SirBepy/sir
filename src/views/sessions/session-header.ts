@@ -53,6 +53,13 @@ export function projectDashboardOpener(sess: { cwd: unknown, project_id?: string
   };
 }
 
+/** A project's face before it is hydrated (`hydrateProjectTechIcons` fills in its icon, else a monogram of `name`). */
+export function projectFaceHtml(folder: string | null, name: string, machineId: string | null): string {
+  if (!folder) return `<span class="proj-face"><i class="ph ph-folder"></i></span>`;
+  const machine = machineId ? ` data-proj-face-machine="${escapeHtml(machineId)}"` : "";
+  return `<span class="proj-face" data-proj-face="${escapeHtml(folder)}" data-proj-mono="${escapeHtml(name)}"${machine}><i class="ph ph-folder"></i></span>`;
+}
+
 /** What decides which face and name a chat's header draws: empty for a plain chat. */
 function placeKey(sess: Instance | undefined): string {
   return sess && isProjectMainChat(sess, state.sessions) ? `main:${movingTo(sess)?.folder ?? ""}` : "";
@@ -296,11 +303,7 @@ export class SessionHeader {
     const name = moving?.project_name ?? this._projName;
     const folder = moving?.folder ?? cwd;
     this._projEl.textContent = name;
-    const machine = machineId ? ` data-proj-face-machine="${escapeHtml(machineId)}"` : "";
-    const face = folder
-      ? `<span class="proj-face" data-proj-face="${escapeHtml(folder)}" data-proj-mono="${escapeHtml(name)}"${machine}><i class="ph ph-folder"></i></span>`
-      : `<span class="proj-face"><i class="ph ph-folder"></i></span>`;
-    this._wrap.innerHTML = `<span class="session-header-project-face" aria-hidden="true">${face}</span>`;
+    this._wrap.innerHTML = `<span class="session-header-project-face" aria-hidden="true">${projectFaceHtml(folder, name, machineId)}</span>`;
     // A repaint after the pane was hydrated (the pointers or groups re-read) swaps in a fresh
     // folder placeholder that nothing else would fill, so the face asks for its own icon.
     void hydrateProjectTechIcons(this._wrap);

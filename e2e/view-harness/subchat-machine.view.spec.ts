@@ -67,3 +67,5 @@ test("an offline machine says so on the row instead of a guessed state", async (
   // A finished sub's result does not change when its machine goes away.
   await expect(page.locator('.sub-list-popover .sub-row[data-sub-id="sub-done"] .sub-status')).toHaveText("finished");
 });
+
+// Reviewed 2026-12-30 (a sub's back control is the arrow and its project's face in one pill, subchat-view.ts): what this spec asserts is unchanged, run after the change and passing.

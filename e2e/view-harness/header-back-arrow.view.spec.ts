@@ -1,5 +1,5 @@
 // Reviewed 2026-12-29 (Ctrl+N has no default keys, Ctrl+O opens the project's main chat): this spec presses neither key nor reads either binding, so what it asserts is unchanged (fixtures reviewed, not run: another chat held the Playwright lock).
-// asserts: src/views/sessions/subchat-view.ts, src/views/sessions/session-header.ts, src/views/sessions/session-header.css, src/views/sessions/session-statusbar.css, src/views/sessions/chat-dashboard/phone-pages.css, src/views/sessions/sessions-dom-wiring.ts, src/views/sessions/sessions.ts
+// asserts: src/views/sessions/subchat-view.ts, src/views/sessions/sub-list.css,src/views/sessions/session-header.ts, src/views/sessions/session-header.css, src/views/sessions/session-statusbar.css, src/views/sessions/chat-dashboard/phone-pages.css, src/views/sessions/sessions-dom-wiring.ts, src/views/sessions/sessions.ts
 import { test, expect, type Page } from "@playwright/test";
 import { openChat } from "./harness";
 import { openJarvis } from "./visual-review-scenes";
@@ -35,12 +35,9 @@ test("desktop at 1280: Jarvis has no bars across the top, a project keeps both w
   // Jarvis: no arrow, and nothing of the header shows (Joe, 2026-12-27: no top bars on Jarvis).
   await expect(page.locator(BACK)).toHaveCount(0);
   await expect(page.locator(`${HEADER} .title`)).toBeHidden();
-  // The page starts at the top, and the chips sit under the message box, its field's left edge.
+  // The page starts at the top, and no chips bar is mounted under the message box (Joe, 2026-12-29: "the bottom bar needs to be removed").
   expect(grid.y).toBeLessThan(20);
-  const chipsBox = await box(page, "#session-pane > .session-statusbar");
-  const shell = await box(page, "#session-pane > .composer-shell");
-  expect(chipsBox.y).toBeGreaterThanOrEqual(shell.y + shell.height - 8);
-  expect(Math.abs(chipsBox.x - (shell.x + 6))).toBeLessThanOrEqual(1);
+  await expect(page.locator("#session-pane > .session-statusbar")).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath("desktop-jarvis.png") });
 
   // A project: its header bar and chips bar across the top, one arrow back to Jarvis, on the grid's edge.
@@ -48,6 +45,7 @@ test("desktop at 1280: Jarvis has no bars across the top, a project keeps both w
   await onChat(page, "cc");
   await expect(page.locator(BACK)).toHaveCount(1);
   await expect(page.locator(BACK)).toHaveAttribute("aria-label", "Back to Jarvis");
+  await expect(page.locator(`${BACK}.sub-back-pill`)).toHaveCount(0);
   await expect(page.locator(`${HEADER} .meta-proj`)).toBeVisible();
   await page.locator("#session-pane .cdash-grid").first().waitFor();
   const projectGrid = await box(page, "#session-pane .cdash-grid");
@@ -67,6 +65,9 @@ test("desktop at 1280: Jarvis has no bars across the top, a project keeps both w
   await onChat(page, "cc1");
   await expect(page.locator(BACK)).toHaveCount(1);
   await expect(page.locator(BACK)).toHaveAttribute("aria-label", "Back to conductor");
+  // A sub's back is the arrow and its project's face in one pill (Joe, 2026-12-30); a project's own is the bare arrow.
+  await expect(page.locator(`${BACK}.sub-back-pill .session-header-project-face .proj-face`)).toBeVisible();
+  expect((await box(page, `${BACK} .session-header-project-face`)).width).toBeLessThanOrEqual(28);
   await expect(page.locator(`${HEADER} .title`)).toBeVisible();
   await expect(page.locator("#session-pane > .session-statusbar")).toBeVisible();
   await page.waitForTimeout(500);
@@ -104,6 +105,7 @@ test.describe("phone", () => {
     await onChat(page, "cc1");
     await expect(page.locator(BACK)).toBeVisible();
     expect((await page.locator(BACK).boundingBox())!.x - hx).toBeLessThanOrEqual(5);
+    await expect(page.locator(`${BACK}.sub-back-pill .proj-face`)).toBeVisible();
     await page.waitForTimeout(500);
     await page.screenshot({ path: test.info().outputPath("phone-sub-chat.png") });
 

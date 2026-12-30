@@ -387,3 +387,5 @@ test.describe("view-harness / the phone's main chat dashboard", () => {
 // Reviewed 2026-12-28 (the phone sheet leads with Settings and fits the chat kind: Jarvis drops its project rows and Todos): the History tile this spec taps is unchanged, run after it and passing.
 // Reviewed 2026-12-29 (a project's page is Jarvis's dashboard scoped to the project, project-page.ts): what this spec asserts is unchanged, run after the change; failures that remain here reproduce without it.
 // Reviewed 2026-12-29 (the phone Jarvis dashboard is kept while a project page has the pane, phone-pages.ts park/adopt): what this spec asserts is unchanged, run after the change.
+
+// Reviewed 2026-12-30 (a sub's back control is the arrow and its project's face in one pill, subchat-view.ts): what this spec asserts is unchanged, run after the change and passing.
