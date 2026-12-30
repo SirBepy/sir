@@ -17,6 +17,8 @@ export interface DraftsDeps {
   messages(): DashboardRows["messages"];
   /** The rodge cards open right now: words typed in one are not taken away by a failed refresh. */
   openRodgeIds(): readonly string[];
+  /** A store changed outside a card edit: the Jarvis Feed's project rows read their own draft stores again too. */
+  storeChanged?(): void;
 }
 
 export class DraftsSource {
@@ -173,6 +175,7 @@ export class DraftsSource {
         this.timer = setTimeout(() => {
           this.timer = null;
           this.refresh();
+          this.deps.storeChanged?.();
         }, 150);
       });
       if (this.disposed) un();

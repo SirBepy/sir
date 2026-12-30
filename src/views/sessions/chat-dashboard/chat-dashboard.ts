@@ -350,6 +350,7 @@ export class ChatDashboard {
       schedule: () => this.schedule(),
       messages: () => this.history.rows().messages,
       openRodgeIds: () => this.feed.openRodgeIds(),
+      storeChanged: () => this.projectFeeds?.refreshDrafts(),
     });
     this.liveness = new QuestionLiveness({
       sessionId: () => renderer.sessionId ?? null,

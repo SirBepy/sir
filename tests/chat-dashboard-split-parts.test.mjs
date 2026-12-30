@@ -66,6 +66,24 @@ describe("DraftsSource", () => {
     expect(src.cards()[0].own).toBe(true);
   });
 
+  it("a store change event also tells the project rows to read their draft stores again", async () => {
+    vi.useFakeTimers();
+    try {
+      invokeMock.mockResolvedValue({ drafts: [] });
+      const storeChanged = vi.fn();
+      const own = new DraftsSource({ sessionId: () => "s1", schedule, messages: () => rows, openRodgeIds: () => [], storeChanged });
+      own.start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(listeners.fn).not.toBeNull();
+      listeners.fn();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(storeChanged).toHaveBeenCalledTimes(1);
+      own.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("stops reading and listening once disposed", async () => {
     invokeMock.mockResolvedValue({ drafts: [] });
     src.start();
