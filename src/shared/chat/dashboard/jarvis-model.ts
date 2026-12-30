@@ -31,6 +31,9 @@ export interface JarvisAsk {
   machineId: string | null;
   /** The project's main chat (the chat itself when it belongs to none): what the card's face opens. */
   openId: string;
+  /** A draft item whose chat is in another project than the draft (a Jarvis sub wrote it where it ran): a chat of the project whose
+   *  drafts store holds it. Absent when `chatId`'s own store holds the draft. */
+  storeChat?: string;
 }
 
 /** A chat's project as a Feed card's face draws it (R5b): its folder, name, machine and the chat its face opens. */

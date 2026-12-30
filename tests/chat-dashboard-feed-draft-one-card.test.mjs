@@ -255,13 +255,44 @@ describe("a sub's answer and the draft that sub wrote in the same turn are one c
     expect(f[0].members).toHaveLength(2);
   });
 
-  it("keeps two cards when the turn numbers differ, the sub differs, the answer carries no turn, or it is a blocker's kind", () => {
-    for (const [card, d] of [[answer({ turn: 3 }), draft()], [answer({ sub_id: "sub-2" }), draft()], [answer({ turn: undefined }), draft()], [answer(), draft({ turn: undefined })]]) {
+  it("keeps two cards when the turn numbers differ, the sub differs, or the draft carries no turn", () => {
+    for (const [card, d] of [[answer({ turn: 3 }), draft()], [answer({ sub_id: "sub-2" }), draft()], [answer(), draft({ turn: undefined })]]) {
       const { feed: f, cands } = feed(card, d);
       expect(cands.find((x) => x.kind === "answer").joinsDraft).toBeUndefined();
       expect(f).toHaveLength(2);
       expect(f.map((x) => x.key)).toContain("draft:dr9");
     }
+  });
+
+  // A finish card ("Yes, reply; draft ready") has no turn: the daemon stamps one on a sub's send_message cards only (Joe, 2026-12-30).
+  it("folds a finish card without a turn into the draft its sub wrote just before it", () => {
+    const { feed: f, cands } = feed(answer({ turn: undefined, kind: "finish", id: "finish-1", question: "Reply to Tena?" }), draft());
+    expect(cands.find((x) => x.kind === "answer").joinsDraft).toBe("dr9");
+    expect(f.map((x) => x.key)).toEqual(["draft:dr9"]);
+    expect(f[0].members).toHaveLength(2);
+  });
+
+  it("keeps a turnless finish card apart from another sub's draft, a draft written after it, and one from long before", () => {
+    const finish = (extra = {}) => answer({ turn: undefined, kind: "finish", id: "finish-1", question: "Reply to Tena?", ...extra });
+    for (const [card, d] of [
+      [finish({ sub_id: "sub-2" }), draft()],
+      [finish({ ts: T0 - 10 * 60_000 }), draft()],
+      [finish({ ts: T0 + 3 * 3_600_000 }), draft()],
+    ]) {
+      const { feed: f, cands } = feed(card, d, { now: T0 + 4 * 3_600_000 });
+      expect(cands.find((x) => x.kind === "answer").joinsDraft).toBeUndefined();
+      expect(f).toHaveLength(2);
+    }
+  });
+
+  it("a later round's finish never stacks on the draft an earlier finish of that sub already announced", () => {
+    const f1 = answer({ turn: undefined, kind: "finish", id: "finish-1", question: "Reply to Tena?" });
+    const f2 = answer({ turn: undefined, kind: "finish", id: "finish-2", question: "Reply again?", ts: T0 + 600_000 });
+    const c = chat();
+    c.r.subCardPool.push(f1, f2);
+    const draftStore = { drafts: [draft()], ids: [], sessionId: "main" };
+    const joined = c.cands({ draftStore, now: T0 + 700_000 }).filter((x) => x.joinsDraft);
+    expect(joined.map((x) => x.key)).toEqual(["finish-1"]);
   });
 
   it("a turn number a sub's daemon reused after a restart never joins a draft written long before", () => {

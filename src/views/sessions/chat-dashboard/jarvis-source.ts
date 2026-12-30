@@ -204,6 +204,18 @@ function askFace(
     : { cwd: "", projectName: item.project_id, machineId: null, openId: item.chat_id };
 }
 
+/** A draft item whose chat sits in another project than the draft (the queue names the writer's main chat: for a Jarvis sub, Jarvis): a chat
+ *  of the draft's own project, since the drafts store is per project and is read through a chat of it. */
+function storeChatOf(item: QueueItemWire, sessions: readonly Instance[], projects: readonly JarvisProject[]): { storeChat?: string } {
+  if (item.kind !== "draft") return {};
+  const chat = sessions.find((s) => s.session_id === item.chat_id);
+  if (!chat || chat.project_id === item.project_id) return {};
+  const row = projects.find((p) => p.projectId === item.project_id && !p.machineId);
+  const any = sessions.find((s) => s.project_id === item.project_id && s.session_id !== item.chat_id && !s.machine);
+  const id = row?.openId ?? any?.session_id;
+  return id && id !== item.chat_id ? { storeChat: id } : {};
+}
+
 export class JarvisSource {
   private items: QueueItemWire[] | null = null;
   private readAt = 0;
@@ -300,6 +312,7 @@ export class JarvisSource {
       at: typeof i.at_ms === "number" ? i.at_ms : now - (i.age_ms ?? 0),
       sourceId: typeof i.source?.id === "string" ? i.source.id : "",
       ...askFace(i, sessions, projects, faces),
+      ...storeChatOf(i, sessions, projects),
     }));
     return { asks, loading: this.items === null, projects, faces, phone, facts };
   }

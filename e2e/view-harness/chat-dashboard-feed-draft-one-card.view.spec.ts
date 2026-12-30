@@ -197,6 +197,49 @@ test.describe("Feed: a draft and its note are one card with a Draft and a Note t
   });
 });
 
+// Joe, 2026-12-30: a sub's "Yes, reply; draft ready" finish said "Draft in Drafts" and the draft was nowhere on the row. A finish card carries
+// no turn, so it joins the draft its sub wrote just before it (dashboard-feed.ts joinSub): one card, Draft and Note tabs, Copy on the Draft tab.
+test.describe("Feed: a sub's finish and the draft it announces are one card (the Lenar row)", () => {
+  const SUB = "sub-lenar";
+  const finish = (ts: number) => ({
+    id: "finish-1", ts, parent_id: DESKTOP.session_id, kind: "finish", sub_id: SUB, sub_name: "lenar-earnin-reply", round: 1,
+    verdict: "Yes, reply; draft ready", question: "Should Joe reply to Lenar's sc-57137 EarnIn testing notes on Slack, and with what?",
+    text: "Reply to Lenar: the placeholder text waits on Airion. Draft in Drafts; no todo needed.",
+  });
+  async function openLenar(page: Page): Promise<void> {
+    const now = Date.now();
+    const events = history(DESKTOP.session_id, undefined, undefined, "none").slice(0, 1);
+    const draft = { ...draftOf(SUB, 1), created_at: new Date(now - 60_000).toISOString(), updated_at: new Date(now - 45_000).toISOString(), origin_main_session_id: DESKTOP.session_id };
+    await mountView(page, {
+      view: "sessions", chatView: "dashboard",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE,
+        get_settings: { theme: "void", chatView: "dashboard" },
+        list_instances: [DESKTOP], get_active_sessions: [DESKTOP],
+        load_history_page: { events, oldest_seq: 0, newest_seq: events.length, has_more: false },
+        ask_list_threads: [], list_previews: [],
+        list_subchat_cards: [finish(now - 45_000)],
+        list_message_drafts: { drafts: [draft] },
+      },
+    });
+    await installFeedMarks(page);
+    await openChat(page, DESKTOP.session_id);
+  }
+  test("one card: the draft with its Copy, the finish as its Note tab", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await openLenar(page);
+    await expect(rows(page)).toHaveCount(1);
+    await expect(draftCard(page)).toHaveCount(1);
+    await expect(draftCard(page).locator(".fd-cnote")).toContainText("Draft in Drafts");
+    await openCard(page, false);
+    await expect(draftCard(page).locator(".fd-dr-btn", { hasText: "Copy" })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("lenar-finish-desktop.png") });
+    await press(page, "note", false);
+    await expect(draftCard(page).locator(".fd-cnote")).toContainText("Draft in Drafts");
+    await page.screenshot({ path: test.info().outputPath("lenar-finish-desktop-note.png") });
+  });
+});
+
 test.describe("Feed: a draft and its note are one card with a Draft and a Note tab, on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
   const MAIN = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc" });

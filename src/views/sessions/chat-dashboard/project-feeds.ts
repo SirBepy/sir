@@ -4,7 +4,9 @@
 // rows a project's own Feed already dismissed stay out. Nothing is drawn here: jarvis-feed.ts puts the rows in the Feed with
 // the project's face. Only a desktop window on this PC reads them (a project of another machine, and a phone window, get none).
 
-import type { ChatEvent } from "../../../types/ipc.generated";
+import type { ChatEvent, MessageDraft } from "../../../types/ipc.generated";
+import { invoke } from "../../../shared/ipc";
+import { draftIdsOf } from "../../../shared/chat/dashboard/drafts-model";
 import type { ChatRenderer } from "../../../shared/chat/chat-renderer";
 import { handleChatEvent } from "../../../shared/chat/chat-event-handler";
 import { sessionEvents } from "../../../shared/chat/event-store";
@@ -62,6 +64,8 @@ interface Shadow {
   /** The derived rows, until a live event or the marks change. */
   rows: FeedCandidate[] | null;
   marks: FeedMarkMaps | null;
+  /** The project's drafts store (null until read, or when the read failed: its notes then stay unjoined). */
+  drafts: MessageDraft[] | null;
   marksAt: number;
   /** The first read of the project's marks failed: it stays unread (no rows) until a later window reads again, but is no longer awaited. */
   marksFailed: boolean;
@@ -129,15 +133,35 @@ export class ProjectFeeds {
       busy: false,
       feedKinds: feedKindsOf(settings),
       projectFeedKinds: projectFeedKindsOf(settings, inst?.project_id),
+      // A note a chat or its sub sent in the same turn as a draft folds into that draft's card (dashboard-feed.ts
+      // `joinSameTurnNotes`); the join reads the project's store and the sub cards its own transcript holds.
+      subCards: s.renderer.subCardPool,
+      ...(s.drafts ? { draftStore: { drafts: s.drafts, ids: draftIdsOf(messages), sessionId: s.ref.openId } } : {}),
     };
     return standingInProject(feedCandidates({ input, lastJoe: lastIndexWhere(messages, isJoeMessage) }), s.marks, now);
+  }
+
+  /** Reads every listed project's drafts store again (a draft was copied, edited or written), so a joined note follows its draft. */
+  refreshDrafts(): void {
+    for (const s of this.shadows.values()) void this.readDrafts(s).then((changed) => { if (changed) this.onChange(); });
+  }
+
+  /** The store is read with the marks, never apart: a project's first derive needs both, or its notes would show alone and then join. */
+  private async readDrafts(s: Shadow): Promise<boolean> {
+    const read = await invoke<{ drafts: MessageDraft[] }>("list_message_drafts", { sessionId: s.ref.openId }, { background: true }).then((v) => (Array.isArray(v?.drafts) ? v.drafts : []), () => null);
+    if (this.disposed || this.shadows.get(s.ref.openId) !== s) return false;
+    // A failed read keeps the earlier store: the next window reads again.
+    if (read === null || JSON.stringify(read) === JSON.stringify(s.drafts)) return false;
+    s.drafts = read;
+    s.rows = null;
+    return true;
   }
 
   private async readMarks(s: Shadow): Promise<void> {
     // Stamped before the await: one read per window, whether it lands or fails.
     s.marksAt = Date.now();
     try {
-      const marks = await feedApi().load(s.ref.openId, { background: true });
+      const [marks] = await Promise.all([feedApi().load(s.ref.openId, { background: true }), this.readDrafts(s)]);
       if (this.disposed || this.shadows.get(s.ref.openId) !== s) return;
       s.marks = marks;
       s.marksFailed = false;
@@ -178,7 +202,7 @@ export class ProjectFeeds {
     // Never drawn: the flag keeps the replay from painting what nobody sees.
     renderer.hydrating = true;
     for (const ev of sessionEvents.events(p.openId)) handleChatEvent(renderer, ev, SILENT);
-    const shadow: Shadow = { ref: p, renderer, stopLive: () => {}, rows: null, marks: null, marksAt: 0, marksFailed: false };
+    const shadow: Shadow = { ref: p, renderer, stopLive: () => {}, rows: null, marks: null, drafts: null, marksAt: 0, marksFailed: false };
     shadow.stopLive = sessionEvents.subscribe(p.openId, (ev: ChatEvent) => {
       handleChatEvent(renderer, ev, SILENT);
       shadow.rows = null;

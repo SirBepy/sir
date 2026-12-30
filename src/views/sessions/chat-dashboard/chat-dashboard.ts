@@ -746,6 +746,7 @@ export class ChatDashboard {
       sessionId: this.renderer.sessionId,
       ended: !!state.sessions.find((s) => s.session_id === this.renderer.sessionId)?.ended_at,
       draftStore: this.draftStore,
+      foreignDrafts: this.foreignDrafts,
       rodgeDrafts: this.rodgeList,
       sections: readSections(getSettings()),
       // Read with the same cached settings as `sections`, so the Feed's first draw already has Joe's placement.
@@ -884,16 +885,19 @@ export class ChatDashboard {
   private refreshDrafts(): void {
     void this.loadDrafts(draftIdsOf(this.history.rows().messages));
     void this.loadForeignDrafts();
+    this.projectFeeds?.refreshDrafts();
   }
 
   /** The Jarvis chat's queue names drafts of other projects: their stores are read when that set changes. */
-  private ensureForeignDrafts(asks: readonly { kind: string; chatId: string; sourceId: string }[] | null | undefined): void {
+  private ensureForeignDrafts(asks: readonly { kind: string; chatId: string; storeChat?: string; sourceId: string }[] | null | undefined): void {
     const own = this.renderer.sessionId;
-    const drafts = (asks ?? []).filter((a) => a.kind === "draft" && a.sourceId && a.chatId && a.chatId !== own);
-    const sig = drafts.map((a) => `${a.chatId}:${a.sourceId}`).sort().join(",");
+    // A draft this chat's own sub wrote in another project sits in that project's store, read through `storeChat`.
+    const storeOf = (a: { chatId: string; storeChat?: string }): string => a.storeChat ?? a.chatId;
+    const drafts = (asks ?? []).filter((a) => a.kind === "draft" && a.sourceId && a.chatId && storeOf(a) && storeOf(a) !== own);
+    const sig = drafts.map((a) => `${storeOf(a)}:${a.sourceId}`).sort().join(",");
     if (sig === this.foreignSig || (sig !== "" && Date.now() < this.foreignRetryAt)) return;
     this.foreignSig = sig;
-    this.foreignChats = [...new Set(drafts.map((a) => a.chatId))];
+    this.foreignChats = [...new Set(drafts.map(storeOf))];
     if (this.foreignChats.length === 0) this.foreignDrafts = [];
     else void this.loadForeignDrafts();
   }

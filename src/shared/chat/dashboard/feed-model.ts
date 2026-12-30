@@ -114,6 +114,9 @@ export interface FeedAskRef {
   /** The prompt a question, permission or secret ask stands for (the queue's `SourceRef.id`): the Jarvis window offers its
    *  card itself, and Reply brings that one up. Empty for an ask with no prompt. */
   promptId?: string;
+  /** A draft ask the Jarvis chat itself holds (a Jarvis sub wrote it in another project): that project's main chat, whose drafts
+   *  store holds the draft, so the card's edits, Send and Copy name it instead of `chatId`. Absent when `chatId` is the store's chat. */
+  storeChat?: string;
   /** Only a question whose answer is one of a few buttons (tiny-model.ts `askPicksOf`): the card draws them and the answer goes to
    *  the asking chat from the Feed. Any other question stays with Reply, which brings its own card up. */
   pick?: AskPick;

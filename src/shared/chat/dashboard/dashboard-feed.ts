@@ -535,8 +535,10 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
   cands.push(...rodgeCandidates(input.rodgeDrafts));
   cands.push(...tinyCandidates(input.tiny, input.sessionId ?? null));
   cands.push(...reminderCandidates(input.reminders, input.sessionId ?? null));
-  const joined = (input.joinDraftNotes ?? JOIN_DRAFT_NOTES) ? joinSameTurnNotes(cands, input) : cands;
-  const all = input.jarvis ? scopeFeed(withJarvisAsks(joined, input.jarvis, input.sessionId, input.projectFeeds, input.tiny?.picks, input.tiny?.hidden), input.projectScope) : joined;
+  // On the Jarvis chat the join runs over the whole list: a draft ask of another project's store is a draft card here too.
+  const listed = input.jarvis ? withJarvisAsks(cands, input.jarvis, input.sessionId, input.projectFeeds, input.tiny?.picks, input.tiny?.hidden, !!input.draftStore) : cands;
+  const joined = (input.joinDraftNotes ?? JOIN_DRAFT_NOTES) ? joinSameTurnNotes(listed, input) : listed;
+  const all = input.jarvis ? scopeFeed(joined, input.projectScope) : joined;
   return applyPlacement(all, input.feedKinds, input.projectFeedKinds);
 }
 
@@ -564,14 +566,24 @@ function joinSameTurnNotes(cands: FeedCandidate[], input: DashboardInput): FeedC
     clearedOf.set(id, mine.every((c) => c.cleared) ? mine[0]!.cleared : null);
   }
   const subDraft = subDraftsOfTurn(input, drafted);
+  const subDraftList = subDraftsBySub(input, drafted);
   // A sub's card is a row of this transcript, or (an older one the page never loaded) only in the renderer's pool.
   const cards = new Map<string, SubCardEntry>();
   for (const e of input.subCards ?? []) cards.set(e.id, e);
   for (const m of input.messages) if (m.kind === "message" && m.subCard) cards.set(m.subCard.id, m.subCard);
+  // Only the first turnless finish of a sub after its draft announces that draft: a later round's finish never stacks on it.
+  const firstFinishAfter = (card: SubCardEntry, draftAt: number): boolean => {
+    for (const o of cards.values()) if (o.sub_id === card.sub_id && typeof o.turn !== "number" && o.ts < card.ts && o.ts >= draftAt - FINISH_DRAFT_SKEW_MS) return false;
+    return true;
+  };
   const joinSub = (c: FeedCandidate): FeedCandidate => {
     const card = cards.get(c.key);
-    if (c.kind !== "answer" || c.cleared === "Dismissed" || !card?.sub_id || typeof card.turn !== "number") return c;
-    const d = subDraft.get(`${card.sub_id}:${card.turn}`);
+    if (c.kind !== "answer" || c.cleared === "Dismissed" || !card?.sub_id) return c;
+    // A finish card carries no turn (the daemon stamps `turn` on a sub's send_message cards only): it takes the sub's latest draft written
+    // before it, within the window, so "Yes, reply; draft ready" and the draft it announces are one card.
+    const d = typeof card.turn === "number"
+      ? subDraft.get(`${card.sub_id}:${card.turn}`)
+      : [...(subDraftList.get(card.sub_id) ?? [])].reverse().find((x) => x.at <= card.ts + FINISH_DRAFT_SKEW_MS && card.ts - x.at <= SUB_JOIN_WINDOW_MS && firstFinishAfter(card, x.at));
     if (!d || Math.abs(c.at - d.at) > SUB_JOIN_WINDOW_MS) return c;
     return { ...c, joinsDraft: d.id, cleared: clearedOf.get(d.id) ?? c.cleared };
   };
@@ -609,10 +621,28 @@ function joinSameTurnNotes(cands: FeedCandidate[], input: DashboardInput): FeedC
  *  repeated number must also be near in time: a turn longer than this never pairs, a stale number never pairs wrongly. */
 const SUB_JOIN_WINDOW_MS = 30 * 60_000;
 
+/** A finish card is stamped when the sub ends, a draft when it is written: clocks of one daemon, so only a short skew is allowed the other way. */
+const FINISH_DRAFT_SKEW_MS = 60_000;
+
+/** Every draft of this card list that a sub wrote, oldest first, per sub id. */
+function subDraftsBySub(input: DashboardInput, drafted: ReadonlySet<string>): Map<string, { id: string; at: number }[]> {
+  const out = new Map<string, { id: string; at: number }[]>();
+  for (const d of [...(input.draftStore?.drafts ?? []), ...(input.foreignDrafts ?? [])]) {
+    if (!drafted.has(d.id) || d.origin_session_id === input.sessionId) continue;
+    const at = Date.parse(d.created_at);
+    if (Number.isNaN(at)) continue;
+    const list = out.get(d.origin_session_id) ?? [];
+    list.push({ id: d.id, at });
+    out.set(d.origin_session_id, list);
+  }
+  for (const list of out.values()) list.sort((a, b) => a.at - b.at);
+  return out;
+}
+
 /** The first draft each sub wrote in each of its turns (the drafts of this card list that the store holds), keyed `<sub id>:<turn>`. */
 function subDraftsOfTurn(input: DashboardInput, drafted: ReadonlySet<string>): Map<string, { id: string; at: number }> {
   const out = new Map<string, { id: string; at: number }>();
-  for (const d of input.draftStore?.drafts ?? []) {
+  for (const d of [...(input.draftStore?.drafts ?? []), ...(input.foreignDrafts ?? [])]) {
     if (!drafted.has(d.id) || typeof d.turn !== "number" || d.origin_session_id === input.sessionId) continue;
     const at = Date.parse(d.created_at);
     if (Number.isNaN(at)) continue;

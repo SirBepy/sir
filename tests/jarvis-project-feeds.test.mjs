@@ -12,6 +12,8 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { toolUseEvent, userEvent } from "./helpers/chat-events.mjs";
 
 // The two project transcripts the source reads: the store hands back events by chat id.
+// ProjectFeeds reads each project's drafts store (to fold a note into its draft's card): an empty store here, answered at once.
+vi.mock("../src/shared/ipc.ts", () => ({ invoke: vi.fn(async () => ({ drafts: [] })) }));
 const TRANSCRIPTS = new Map();
 const live = new Map();
 const { ChatRenderer } = await import("../src/shared/chat/chat-renderer.ts");

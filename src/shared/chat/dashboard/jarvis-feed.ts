@@ -34,7 +34,9 @@ export function askCandidate(a: JarvisAsk, picks?: ReadonlyMap<string, AskPick>)
   const s = SHAPE[a.kind] ?? SHAPE.question;
   // A question one tap can answer carries its buttons; any other waits for Reply, which brings its card up.
   const pick = a.kind === "question" && a.sourceId ? picks?.get(a.sourceId) : undefined;
-  const ask: FeedAskRef = { chatId: a.chatId, kind: a.kind, cwd: a.cwd, projectName: a.projectName, machineId: a.machineId, openId: a.openId, ...(WAITS_IN_ITS_CHAT.has(a.kind) && a.sourceId ? { promptId: a.sourceId } : {}), ...(pick ? { pick } : {}) };
+  // A Jarvis sub's draft is stored in the project it wrote in, while the queue names Jarvis as the chat that shows it.
+  const storeChat = a.kind === "draft" && a.storeChat && a.storeChat !== a.chatId ? a.storeChat : undefined;
+  const ask: FeedAskRef = { chatId: a.chatId, kind: a.kind, cwd: a.cwd, projectName: a.projectName, machineId: a.machineId, openId: a.openId, ...(WAITS_IN_ITS_CHAT.has(a.kind) && a.sourceId ? { promptId: a.sourceId } : {}), ...(pick ? { pick } : {}), ...(storeChat ? { storeChat } : {}) };
   // A draft names its id (`SourceRef.id`): its card is a real draft row, read and edited in the store of `ask.chatId`
   // (chat-dashboard.ts reads that store for the Jarvis chat), so Joe opens and copies it here. Without an id it stays a plain card.
   const draft = a.kind === "draft" && a.sourceId ? { kind: "draft" as const, draftId: a.sourceId, draftRecipient: a.text } : null;
@@ -54,14 +56,21 @@ export function askCandidate(a: JarvisAsk, picks?: ReadonlyMap<string, AskPick>)
 }
 
 /** The queue's asks as Feed candidates for the Jarvis chat `jarvisId`. An ask Jarvis itself holds is already a row of its own
- *  Feed. A yes/no is always a tiny prompt (daemon/attention/sources.rs), which the Feed's tiny source reads for every chat on
+ *  Feed, except a draft its sub wrote in another project: that store is not Jarvis's own, so Jarvis's own draft rows never list it
+ *  (`ownDrafts`: the draft ids those rows hold, null while the store is unread, when no such draft is guessed). A yes/no is always a tiny prompt (daemon/attention/sources.rs), which the Feed's tiny source reads for every chat on
  *  Jarvis and draws with its buttons, so the queue's copy is skipped even before that source's first read lands: drawing it
  *  then would flash a second card that turns into the tiny one. */
-export function jarvisAskCandidates(side: JarvisSide | undefined, jarvisId: string | null | undefined, picks?: readonly AskPick[], hidden?: readonly string[]): TopicCandidate[] {
+export function jarvisAskCandidates(
+  side: JarvisSide | undefined, jarvisId: string | null | undefined, picks?: readonly AskPick[], hidden?: readonly string[], ownDrafts?: ReadonlySet<string> | null,
+): TopicCandidate[] {
   if (!side?.asks) return [];
   const byId = new Map((picks ?? []).map((p) => [p.id, p]));
   const answered = new Set(hidden ?? []);
-  return side.asks.filter((a) => a.chatId !== jarvisId && a.kind !== "yes_no" && !(a.kind === "question" && a.sourceId && answered.has(a.sourceId))).map((a) => askCandidate(a, byId));
+  // Only an ask that names another project's store (`storeChat`) is kept: without it nothing reads that draft, so its card would be empty.
+  const foreignDraft = (a: JarvisAsk): boolean => a.kind === "draft" && !!a.sourceId && !!a.storeChat && !!ownDrafts && !ownDrafts.has(a.sourceId);
+  return side.asks
+    .filter((a) => (a.chatId !== jarvisId || foreignDraft(a)) && a.kind !== "yes_no" && !(a.kind === "question" && a.sourceId && answered.has(a.sourceId)))
+    .map((a) => askCandidate(a, byId));
 }
 
 /** The verdict a put-aside draft's card leads with when nothing was typed on its first line. */
@@ -195,7 +204,9 @@ export function projectFeedCandidates(feeds: readonly ProjectFeed[] | undefined,
  *  every project's own rows (`feeds`) and every put-aside new-chat draft. */
 export function withJarvisAsks(
   cands: readonly FeedCandidate[], side: JarvisSide, jarvisId: string | null | undefined, feeds?: readonly ProjectFeed[], picks?: readonly AskPick[], hidden?: readonly string[],
+  ownStoreRead = false,
 ): FeedCandidate[] {
   const parked = (side.parked ?? []).map((d, i) => parkedDraftCandidate(d, i));
-  return [...cands.map((c) => withProject(c, side, jarvisId)), ...jarvisAskCandidates(side, jarvisId, picks, hidden), ...projectFeedCandidates(feeds, jarvisId), ...parked];
+  const ownDrafts = ownStoreRead ? new Set(cands.flatMap((c) => (c.kind === "draft" && c.draftId ? [c.draftId] : []))) : null;
+  return [...cands.map((c) => withProject(c, side, jarvisId)), ...jarvisAskCandidates(side, jarvisId, picks, hidden, ownDrafts), ...projectFeedCandidates(feeds, jarvisId), ...parked];
 }

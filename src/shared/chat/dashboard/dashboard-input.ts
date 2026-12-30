@@ -2,7 +2,7 @@
 
 import type { RenderedMessage } from "../chat-classifiers";
 import type { DashboardPlan } from "./plan-record";
-import type { PreviewMeta, RodgeDraftPointer } from "../../../types/ipc.generated";
+import type { MessageDraft, PreviewMeta, RodgeDraftPointer } from "../../../types/ipc.generated";
 import type { AnswerSide } from "./answers-model";
 import type { FeedMarks } from "./feed-model";
 import type { FeedKindSettings } from "./feed-contract";
@@ -60,6 +60,9 @@ export interface DashboardInput {
   ended?: boolean;
   /** The drafts store, once read (drafts-model.ts). */
   draftStore?: DraftStoreSide;
+  /** The Jarvis chat only: the drafts stores of the projects its draft asks name (a Jarvis sub writes into the project it runs in), so a
+   *  sub's answer joins the draft it wrote there. Never a source of draft cards of its own. */
+  foreignDrafts?: readonly MessageDraft[];
   /** rodge's waiting Gmail drafts as pointer rows, once read (rodge-drafts-model.ts); empty while rodge is closed or signed out. */
   rodgeDrafts?: readonly RodgeDraftPointer[];
   /** The tiny yes/no questions waiting in this chat's Feed (and the ones Joe just answered), once read (tiny-source.ts). */
