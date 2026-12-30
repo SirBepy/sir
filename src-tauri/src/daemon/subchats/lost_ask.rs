@@ -57,6 +57,19 @@ fn card_id_in_ack(line: &str) -> Option<String> {
     (!id.is_empty()).then_some(id)
 }
 
+/// A transcript line that is a user message with text in it, as opposed to a tool_result.
+fn is_plain_user_message(line: &str) -> bool {
+    let Ok(v) = serde_json::from_str::<Value>(line) else { return false };
+    if v["type"].as_str() != Some("user") {
+        return false;
+    }
+    match &v["message"]["content"] {
+        Value::String(s) => !s.trim().is_empty(),
+        Value::Array(blocks) => blocks.iter().any(|b| b["type"].as_str() == Some("text")),
+        _ => false,
+    }
+}
+
 /// The call the transcript ends on, when it is an unanswered `ask_user_question`. Only the newest
 /// tool call counts: a later call of any kind means the sub went on, and `withdraw_question` is one.
 fn last_ask_in(path: &Path) -> Option<LostAsk> {
@@ -93,6 +106,11 @@ fn last_ask_in(path: &Path) -> Option<LostAsk> {
     // names the id the card really has.
     let id = lines[at..].iter().find_map(|l| card_id_in_ack(l)).unwrap_or(tool_use_id);
     if lines[at..].iter().any(|l| names_answer(l, &id)) {
+        return None;
+    }
+    // A plain message to the sub after the ask (not the call's own tool_result) means it went on,
+    // however it answered: the card would be stale.
+    if lines[at + 1..].iter().any(|l| is_plain_user_message(l)) {
         return None;
     }
     Some(LostAsk { id, input })
@@ -291,7 +309,9 @@ mod tests {
     async fn an_answered_withdrawn_or_followed_up_card_is_left_alone() {
         let _data = TempDataDir::new();
         let dir = tempfile::tempdir().unwrap();
-        let cases: [(&str, Vec<Value>); 3] = [
+        let said = json!({"type": "user", "message": {"content": "never mind, carry on without the stamp"}});
+        let cases: [(&str, Vec<Value>); 4] = [
+            ("la-said", vec![stamp_ask("toolu_s1"), result("toolu_s1"), said]),
             ("la-ans", vec![stamp_ask("toolu_a1"), result("toolu_a1"), answer("toolu_a1")]),
             ("la-wd", vec![stamp_ask("toolu_w1"), result("toolu_w1"), call("toolu_w2", "withdraw_question", json!({"id": "toolu_w1"}))]),
             ("la-next", vec![stamp_ask("toolu_n1"), result("toolu_n1"), call("toolu_n2", "send_message", json!({"kind": "report"}))]),

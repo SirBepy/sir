@@ -226,11 +226,18 @@ pub(crate) async fn tick_with(
     has_transcript: &(dyn Fn(&str) -> bool + Sync),
 ) -> Due {
     let held = held::all();
-    let found: Vec<Stranded> = state
-        .registry
-        .list()
+    let mut candidates: Vec<Instance> = state.registry.list().into_iter().filter(|i| is_stranded(state, i, &held, now, last_active, has_transcript)).collect();
+    // `awaiting` is not always set for a card restored after a restart, so an open question card
+    // is asked for directly: a sub waiting on Joe's answer is not stalled.
+    let mut open = Vec::new();
+    for i in &candidates {
+        if crate::daemon::lifecycle::has_open_question(state, &i.session_id).await {
+            open.push(i.session_id.clone());
+        }
+    }
+    candidates.retain(|i| !open.contains(&i.session_id));
+    let found: Vec<Stranded> = candidates
         .into_iter()
-        .filter(|i| is_stranded(state, i, &held, now, last_active, has_transcript))
         .filter_map(|i| {
             let idle = now.signed_duration_since(last_active(&i)?).num_minutes();
             Some(Stranded {

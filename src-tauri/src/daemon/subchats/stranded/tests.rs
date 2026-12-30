@@ -169,6 +169,24 @@ async fn a_sub_idle_at_step_one_of_eight_wakes_its_main_chat_once_and_says_so() 
     assert_eq!(wakes(&st, "m").len(), 1);
 }
 
+/// A restored durable card leaves `awaiting` unset; the open card itself still keeps the sub out.
+#[tokio::test]
+async fn a_sub_with_an_open_question_card_is_not_told_to_its_main_chat_even_without_awaiting() {
+    let _d = TempDataDir::new();
+    let st = state();
+    stopped_at_step_one(&st, "m", "s");
+    st.add_prompt(
+        "q1",
+        "question-requested",
+        serde_json::json!({"id": "q1", "session_id": "s", "questions": []}),
+        true,
+    )
+    .await;
+    let due = tick_with(&st, t0(), &quiet_for_minutes(11), &has_transcript).await;
+    assert_eq!(due, Due::default());
+    assert!(wakes(&st, "m").is_empty());
+}
+
 /// The sub stopped with its child still alive, which the 6 hour rule never counted.
 #[cfg(windows)]
 #[tokio::test]
