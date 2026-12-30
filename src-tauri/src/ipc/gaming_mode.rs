@@ -31,6 +31,20 @@ pub async fn get_mode(state: State<'_, AppState>) -> Result<serde_json::Value, S
     client.get_mode().await.map_err(|e| e.to_string())
 }
 
+/// Switches the app mode (`daemon::methods::modes`); answers with the new state. `until` is only for a timed mode.
+#[tauri::command]
+pub async fn set_mode(mode: String, until: Option<String>, state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let client = state.client().await.ok_or_else(|| "daemon client not connected".to_string())?;
+    client.call("set_mode", serde_json::json!({"mode": mode, "until": until})).await.map_err(|e| e.to_string())
+}
+
+/// What switching to `mode` would pause, for the mode popup's preview before Apply.
+#[tauri::command]
+pub async fn mode_preview(mode: String, state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let client = state.client().await.ok_or_else(|| "daemon client not connected".to_string())?;
+    client.call("mode_preview", serde_json::json!({"mode": mode})).await.map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn set_gaming_mode(on: bool, state: State<'_, AppState>) -> Result<GamingModeView, String> {
     let client = state.client().await.ok_or_else(|| "daemon client not connected".to_string())?;

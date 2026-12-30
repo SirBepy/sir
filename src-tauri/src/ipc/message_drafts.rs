@@ -63,3 +63,54 @@ pub async fn set_draft_state(
     client.set_draft_state(&session_id, &id, &next).await.map_err(|e| e.to_string())?;
     Ok(())
 }
+
+/// Joe's click on Send: the daemon posts the shown version through the API broker. `client_msg_id` makes a
+/// repeated press one post; `ticket` refuses a draft whose target changed under the hold.
+#[tauri::command]
+pub async fn send_message_draft(
+    session_id: String,
+    id: String,
+    recipient: String,
+    version: u32,
+    ticket: String,
+    client_msg_id: String,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    let client = state.client().await.ok_or_else(|| "daemon client not connected".to_string())?;
+    client
+        .call(
+            "send_message_draft",
+            serde_json::json!({"session_id": session_id, "id": id, "recipient": recipient, "version": version, "ticket": ticket, "client_msg_id": client_msg_id}),
+        )
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// "Send after Claude checks": arms one wording for the chat's `checked` answer, or with `disarm` only forgets
+/// the armed mark. Missing fields read as the daemon's own defaults.
+#[tauri::command]
+pub async fn arm_draft_send(
+    session_id: String,
+    id: String,
+    recipient: Option<String>,
+    version: Option<u32>,
+    ticket: Option<String>,
+    disarm: Option<bool>,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    let client = state.client().await.ok_or_else(|| "daemon client not connected".to_string())?;
+    client
+        .call(
+            "arm_draft_send",
+            serde_json::json!({
+                "session_id": session_id,
+                "id": id,
+                "recipient": recipient.unwrap_or_default(),
+                "version": version.unwrap_or(0),
+                "ticket": ticket.unwrap_or_default(),
+                "disarm": disarm.unwrap_or(false),
+            }),
+        )
+        .await
+        .map_err(|e| e.to_string())
+}
