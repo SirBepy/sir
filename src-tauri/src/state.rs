@@ -40,6 +40,9 @@ pub struct AppState {
     /// every menu rebuild. Seeded from `get_gaming_mode` on daemon connect,
     /// kept current by the `gaming_mode_changed` notification.
     pub gaming_mode: Mutex<bool>,
+    /// Why the daemon is holding the PC awake (`daemon::keep_awake`), or `None` while it is not. Seeded from
+    /// `get_keep_awake` on daemon connect, kept current by `keep_awake_changed`; the tray shows it.
+    pub keep_awake: Mutex<Option<String>>,
     /// session_id -> the `channel_epoch` a live `attach_session` pump task is
     /// subscribed at, so a daemon-internal respawn can be detected. Daemon
     /// chat mode only.
@@ -147,6 +150,7 @@ impl AppState {
             cached_instances: Arc::new(Mutex::new(Vec::new())),
             widget_hosted: Mutex::new(false),
             gaming_mode: Mutex::new(false),
+            keep_awake: Mutex::new(None),
             attached_sessions: Arc::new(Mutex::new(std::collections::HashMap::new())),
             daemon_client: Arc::new(tokio::sync::Mutex::new(None)),
             hook_registration_pending: Mutex::new(false),

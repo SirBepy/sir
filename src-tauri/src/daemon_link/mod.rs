@@ -93,6 +93,11 @@ pub async fn run_app_subscription(app_handle: tauri::AppHandle) {
                         crate::tray::rebuild_menu_and_render(&app_handle);
                     }
                 }
+                // Same for the keep-awake hold: it may have begun before this app process started.
+                let seeded = client.get_keep_awake().await.ok();
+                *state.keep_awake.lock().unwrap() =
+                    seeded.as_ref().and_then(|v| v.get("reason")).and_then(|r| r.as_str()).map(str::to_string);
+                crate::tray::rebuild_menu_and_render(&app_handle);
             }
             {
                 // Writes the slot itself (todo 1006) - keeps the lock.
@@ -106,6 +111,9 @@ pub async fn run_app_subscription(app_handle: tauri::AppHandle) {
                 handle_daemon_notification(&app_handle, &method, params).await;
             }
             log::warn!("daemon connection lost (generation {generation}); respawning + reconnecting");
+            // The hold died with the daemon; the tray must not keep claiming it until the next connect.
+            *state.keep_awake.lock().unwrap() = None;
+            crate::tray::rebuild_menu_and_render(&app_handle);
             {
                 use tauri::Emitter;
                 // Writes the slot itself (todo 1006) - keeps the lock.
@@ -283,6 +291,12 @@ async fn handle_daemon_notification(app: &tauri::AppHandle, method: &str, params
             }
             crate::tray::rebuild_menu_and_render(app);
             let _ = app.emit("gaming-mode-changed", params);
+        }
+        // The daemon took or dropped its hold on the PC's sleep (`daemon::keep_awake`); the tray says why.
+        "keep_awake_changed" => {
+            let state = app.state::<crate::state::AppState>();
+            *state.keep_awake.lock().unwrap() = params.get("reason").and_then(|r| r.as_str()).map(str::to_string);
+            crate::tray::rebuild_menu_and_render(app);
         }
         // The current mode changed (`daemon::modes`). The webview mutes its own OS
         // notification while `mute_conductor` is on; it reads the payload

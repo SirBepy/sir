@@ -9,6 +9,11 @@ impl PersistentClient {
         self.call("get_gaming_mode", json!({})).await
     }
 
+    /// `{"held", "reason"}`: whether the daemon is keeping the PC awake and why (`daemon::keep_awake`).
+    pub async fn get_keep_awake(&self) -> Result<Value, ClientError> {
+        self.call("get_keep_awake", json!({})).await
+    }
+
     /// The daemon's current mode: `{mode, flags, until, set_at, set_by}` (`daemon::modes::ModeState`).
     pub async fn get_mode(&self) -> Result<Value, ClientError> {
         self.call("get_mode", json!({})).await

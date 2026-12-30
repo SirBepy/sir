@@ -123,6 +123,8 @@ windows = { version = "0.58", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     # GetTickCount (paired with GetLastInputInfo)
     "Win32_System_SystemInformation",
+    # SetThreadExecutionState (daemon::keep_awake)
+    "Win32_System_Power",
 ] }
 
 [target.'cfg(unix)'.dependencies]

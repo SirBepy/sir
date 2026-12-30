@@ -22,6 +22,11 @@ mod timer;
 pub(crate) use rpc::{create_from_tool, register_reminders};
 pub use timer::spawn;
 
+/// The due times (ms) of the reminders still waiting, for `daemon::keep_awake` to hold the PC up before one.
+pub(crate) fn pending_due_ms() -> Vec<i64> {
+    store::read().reminders.iter().filter(|r| r.state == ReminderState::Pending).map(|r| r.due_ms).collect()
+}
+
 use serde::{Deserialize, Serialize};
 
 /// Where a reminder is in its life. `Pending` waits for its time, `Fired` is the card on the Feed,

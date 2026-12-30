@@ -218,12 +218,26 @@ pub fn render_tray_now(app: &AppHandle) {
     // Gaming mode's only indicator besides the tray menu's own check item
     // (quiet affordance, no badge/toast) - see the tray menu's own doc.
     let gaming_mode_on = *state.gaming_mode.lock().unwrap();
-    let tooltip = if gaming_mode_on {
-        format!("{} (Gaming mode on)", crate::util::APP_NAME)
-    } else {
-        crate::util::APP_NAME.to_string()
-    };
+    let keep_awake = state.keep_awake.lock().unwrap().clone();
+    let tooltip = tooltip_text(gaming_mode_on, keep_awake.as_deref());
     let _ = tray.set_tooltip(Some(tooltip.as_str()));
+}
+
+/// The tray tooltip: the app name, then whichever quiet states are on.
+fn tooltip_text(gaming_mode_on: bool, keep_awake: Option<&str>) -> String {
+    let mut text = crate::util::APP_NAME.to_string();
+    if gaming_mode_on {
+        text.push_str(" (Gaming mode on)");
+    }
+    if let Some(reason) = keep_awake {
+        text.push_str(&format!(" ({})", keep_awake_label(reason)));
+    }
+    text
+}
+
+/// The tray's line for a held sleep block, naming why (`daemon::keep_awake`).
+fn keep_awake_label(reason: &str) -> String {
+    format!("Keeping the PC awake: {reason}")
 }
 
 /// Taskbar flash / dock bounce for a session that just transitioned into
@@ -296,6 +310,10 @@ fn build_menu(app: &AppHandle, settings: &Settings, update: &serde_json::Value) 
                 .checked(gaming_mode_on)
                 .build(app)?,
         );
+    // A disabled line, not a control: the hold follows the work and Joe cannot toggle it.
+    if let Some(reason) = app.state::<AppState>().keep_awake.lock().unwrap().clone() {
+        builder = builder.item(&MenuItemBuilder::with_id("keep-awake", keep_awake_label(&reason)).enabled(false).build(app)?);
+    }
 
     let state = update.get("state").and_then(|v| v.as_str()).unwrap_or("");
     let version = update.get("version").and_then(|v| v.as_str()).unwrap_or("");
@@ -335,5 +353,23 @@ fn build_menu(app: &AppHandle, settings: &Settings, update: &serde_json::Value) 
         .item(&MenuItemBuilder::with_id("quit", "Quit").build(app)?)
         .build()?;
     Ok(menu)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_tray_names_why_the_pc_is_held_awake() {
+        assert_eq!(keep_awake_label("2 chats working"), "Keeping the PC awake: 2 chats working");
+        let app = crate::util::APP_NAME;
+        assert_eq!(tooltip_text(false, None), app);
+        assert_eq!(tooltip_text(true, None), format!("{app} (Gaming mode on)"));
+        assert_eq!(tooltip_text(false, Some("a reminder is due soon")), format!("{app} (Keeping the PC awake: a reminder is due soon)"));
+        assert_eq!(
+            tooltip_text(true, Some("1 chat working")),
+            format!("{app} (Gaming mode on) (Keeping the PC awake: 1 chat working)")
+        );
+    }
 }
 

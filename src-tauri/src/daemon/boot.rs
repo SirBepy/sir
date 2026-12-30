@@ -169,6 +169,7 @@ pub async fn run_daemon_main() -> Result<(), Box<dyn std::error::Error + Send + 
     crate::daemon::attention::register_attention(&mut router, state.clone());
     methods::register_skill_scope(&mut router, state.clone());
     methods::register_gaming_mode(&mut router, state.clone());
+    super::keep_awake::register(&mut router);
     methods::register_cli_permissions(&mut router, state.clone());
     methods::register_modes(&mut router, state.clone());
     methods::register_drafts_store(&mut router, state.clone());
@@ -257,6 +258,8 @@ pub async fn run_daemon_main() -> Result<(), Box<dyn std::error::Error + Send + 
     // Busy-flag backstop (todo 525) - see its module doc for the threshold
     // and why a legitimate long-running turn can't trip it.
     busy_watchdog::spawn(state.clone());
+    // Holds the OS awake while a chat works or a schedule or reminder is due soon.
+    super::keep_awake::spawn(state.clone());
     // Warns (never kills) when system RAM crosses 90%, naming the heaviest chat.
     crate::daemon::ram_guard::spawn(state.clone());
     // Adopts a gaming record from before modes existed and ends a mode whose

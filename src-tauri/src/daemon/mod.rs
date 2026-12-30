@@ -33,6 +33,7 @@ pub mod instance;
 pub mod iroh_tunnel;
 pub mod jarvis_wake;
 pub mod jsonl_tail;
+pub mod keep_awake;
 pub mod lean_call;
 pub mod lifecycle;
 // Bridge v2's PC end (docs/architecture/bridge-v2-design.md). Reach the shared crate
