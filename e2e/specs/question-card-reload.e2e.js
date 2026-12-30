@@ -25,11 +25,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execSync } from "node:child_process";
-import { selectProjectRow } from "../helpers/select-project.js";
-import { openNewChatPicker, pickAccountIfAsked, turnSubchatsOff } from "../helpers/new-chat.js";
+import { selectNoProjectRow } from "../helpers/select-project.js";
+import { openNewChatPicker, pickAccountIfAsked } from "../helpers/new-chat.js";
 import { openChat } from "../helpers/open-chat.js";
 
-const PROJECT_NAME = path.basename(process.cwd());
 const DATA_DIR = path.join(os.homedir(), "AppData", "Roaming", "claude-conductor");
 const HOOKS_PORT_FILE = path.join(DATA_DIR, "hooks_port-wdio.txt");
 const PENDING_FILE = path.join(DATA_DIR, "pending-questions-wdio.json");
@@ -89,9 +88,8 @@ async function startNewChat() {
   // menu closed again before its New chat entry became clickable, in three runs out of three. The
   // entry's own handler is bound at mount, so clicking the node directly starts the same draft.
   await openNewChatPicker();
-  await selectProjectRow(PROJECT_NAME);
+  await selectNoProjectRow();
   await (await $(".session-composer .composer-textarea")).waitForExist({ timeout: 20000 });
-  await turnSubchatsOff();
 }
 
 async function selectRow(sessionId) {

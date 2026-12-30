@@ -12,15 +12,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { selectProjectRow } from "../helpers/select-project.js";
-import { openNewChatPicker, turnSubchatsOff } from "../helpers/new-chat.js";
+import { selectNoProjectRow } from "../helpers/select-project.js";
+import { openNewChatPicker } from "../helpers/new-chat.js";
 import { openChat, paneDiag } from "../helpers/open-chat.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FINDINGS = path.resolve(__dirname, "chat-flow-findings.json");
-const REPO_ROOT = process.cwd();
-const PROJECT_NAME = path.basename(REPO_ROOT);
-const normPath = (p) => path.resolve(p).replace(/\\/g, "/").toLowerCase();
+// A project's draft goes to Jarvis (draft-subchats.ts), so the plain chats this spec counts run in the "No project"
+// folder, whose draft opens plain (same suffix test as src/shared/no-project.ts).
+const NO_PROJECT_DIR = /[\\/](documents[\\/]obsidianvault|conductor-no-project)$/i;
 
 const findings = [];
 function note(kind, detail, extra) {
@@ -113,7 +113,7 @@ async function activeSessionId() {
 async function startHaikuChat() {
   await openNewChatPicker();
 
-  await selectProjectRow(PROJECT_NAME);
+  await selectNoProjectRow();
 
   // No dialog after the project pick: the draft pane is already up on the
   // project's last model/effort (Opus/high first time). Set Haiku with
@@ -123,7 +123,6 @@ async function startHaikuChat() {
   await composer.waitForExist({ timeout: 20000 }).catch(async (e) => {
     throw new Error(`${e.message}; pane: ${await paneDiag()}`);
   });
-  await turnSubchatsOff();
   await composer.click();
   await browser.keys(["Alt", "1"]);
   for (let i = 0; i < 4; i++) await browser.keys(["Alt", "ArrowDown"]);
@@ -159,9 +158,9 @@ async function startHaikuChat() {
 async function assertSessionCwd(sessionId) {
   const instances = await browser.execute(() => window.__TAURI__.core.invoke("list_instances"));
   const started = instances.find((i) => i.session_id === sessionId);
-  if (!started || normPath(started.cwd) !== normPath(REPO_ROOT)) {
+  if (!started || !NO_PROJECT_DIR.test(String(started.cwd).replace(/[\\/]+$/, ""))) {
     throw new Error(
-      `session ${sessionId} cwd "${started?.cwd}" does not match expected repo root "${REPO_ROOT}"`
+      `session ${sessionId} cwd "${started?.cwd}" is not the "No project" folder`
     );
   }
 }
