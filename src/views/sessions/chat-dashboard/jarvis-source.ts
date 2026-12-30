@@ -111,15 +111,25 @@ export function jarvisProjects(sessions: readonly Instance[], now: number = Date
       out.push(made);
       return made;
     }
-    let project = byKey.get(main.session_id);
-    if (!project) {
-      project = {
-        key: main.session_id, projectId: main.project_id ?? "", name: mainChatTitle(main, sessions) ?? sessionSubtitle(main),
-        cwd: String(main.cwd ?? ""), machineId: main.machine?.id ?? null, openId: main.session_id, chats: [],
-      };
-      byKey.set(project.key, project);
-      out.push(project);
-    }
+    return projectOf(main) ?? makeRow(main);
+  };
+  /** A main chat with no live chat has no row of its own, and a second main chat of its project may already have one
+   *  (Joe, 2026-12-30: job-hunt drew 1/0/0 and 0/0/3): it joins that row, never a new one. */
+  const projectOf = (main: Instance): JarvisProject | undefined => {
+    const own = byKey.get(main.session_id);
+    if (own) return own;
+    const mine = { projectId: main.project_id ?? "", machineId: main.machine?.id ?? null, cwd: String(main.cwd ?? "") };
+    const same = out.find((o) => sameProject(o, mine));
+    if (same) byKey.set(main.session_id, same);
+    return same;
+  };
+  const makeRow = (main: Instance): JarvisProject => {
+    const project: JarvisProject = {
+      key: main.session_id, projectId: main.project_id ?? "", name: mainChatTitle(main, sessions) ?? sessionSubtitle(main),
+      cwd: String(main.cwd ?? ""), machineId: main.machine?.id ?? null, openId: main.session_id, chats: [],
+    };
+    byKey.set(project.key, project);
+    out.push(project);
     return project;
   };
 
@@ -143,10 +153,13 @@ export function jarvisProjects(sessions: readonly Instance[], now: number = Date
     const p = inst ? out.find((r) => homedIn(inst, r.projectId, r.machineId)) : undefined;
     if (p) jarvisDone.set(p.key, (jarvisDone.get(p.key) ?? 0) + 1);
   }
-  for (const p of out) {
-    const main = mains.find((m) => m.session_id === p.openId && m.jarvis !== true);
-    p.doneToday = (main ? doneSince(main).length : 0) + (jarvisDone.get(p.key) ?? 0);
+  // A row several main chats of one project share sums what each of them finished.
+  const mainDone = new Map<string, number>();
+  for (const main of mains.filter((m) => m.jarvis !== true)) {
+    const p = projectOf(main);
+    if (p) mainDone.set(p.key, (mainDone.get(p.key) ?? 0) + doneSince(main).length);
   }
+  for (const p of out) p.doneToday = (mainDone.get(p.key) ?? 0) + (jarvisDone.get(p.key) ?? 0);
   return out;
 }
 
