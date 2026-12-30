@@ -23,12 +23,14 @@ impl Earlier {
 }
 
 /// `parent`'s subs that finished and have no open row in `subs`, newest finish first.
-pub(in super::super) fn of(parent: &str, subs: &[Instance]) -> Vec<Earlier> {
-    in_cards(card_log::read(parent), subs)
+pub(in super::super) fn of(parent: &str, subs: &[Instance], remote: &[RemoteSub]) -> Vec<Earlier> {
+    in_cards(card_log::read(parent), subs, remote)
 }
 
-fn in_cards(cards: Vec<card_log::CardEntry>, subs: &[Instance]) -> Vec<Earlier> {
-    let open = |id: &str| subs.iter().any(|i| i.session_id == id && status_word(i) != "ended");
+/// A sub on a paired machine has its finish card in this log too, but `list` and `status`
+/// already answer for it from its record, so it is never an earlier sub.
+fn in_cards(cards: Vec<card_log::CardEntry>, subs: &[Instance], remote: &[RemoteSub]) -> Vec<Earlier> {
+    let open = |id: &str| subs.iter().any(|i| i.session_id == id && status_word(i) != "ended") || remote.iter().any(|r| r.sub_id == id);
     let mut latest: HashMap<String, card_log::CardEntry> = HashMap::new();
     for card in cards {
         if card.kind != card_log::KIND_FINISH || card.retracted {
@@ -131,7 +133,7 @@ mod tests {
         );
         st.registry.upsert_interactive("c", std::path::Path::new("."), "proj", "2026-11-05T00:00:00Z");
         let live = st.registry.get("c").unwrap();
-        let rows = in_cards(cards, &[live]);
+        let rows = in_cards(cards, &[live], &[]);
         let ids: Vec<&str> = rows.iter().map(|e| e.id()).collect();
         assert_eq!(ids, ["a", "b"], "newest finish first, and a sub with an open row is not earlier");
         assert_eq!(rows[0].card.verdict, "second");
@@ -143,7 +145,7 @@ mod tests {
         gone.retracted = true;
         let mut blocker = finish("y", "stuck", 60, "b");
         blocker.kind = card_log::KIND_BLOCKER.into();
-        let rows = in_cards(vec![gone, blocker, finish("old", "Retro", 1, "a"), finish("new", "Retro", 2, "b")], &[]);
+        let rows = in_cards(vec![gone, blocker, finish("old", "Retro", 1, "a"), finish("new", "Retro", 2, "b")], &[], &[]);
         assert_eq!(rows.len(), 2);
         assert_eq!(resolve(&rows, "retro").map(|e| e.id()), Some("new"));
         assert_eq!(resolve(&rows, "re").map(|e| e.id()), Some("new"), "a prefix finds it too");

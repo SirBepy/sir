@@ -212,7 +212,7 @@ where
     let remote = remote_of(caller);
     // Subs that finished and left the registry (closed after 12 hours, or lost with a
     // daemon restart) are still the chat's: its card log remembers them.
-    let earlier = earlier::of(caller, &subs);
+    let earlier = earlier::of(caller, &subs, &remote);
     if subs.is_empty() && remote.is_empty() && earlier.is_empty() {
         let on = crate::sessions::chat_config::get(caller).is_some_and(|c| c.subchats_on);
         return refusal(if on { NO_SUBS_YET } else { NO_SUBS_MODE_OFF });
