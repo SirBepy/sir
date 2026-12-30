@@ -248,10 +248,10 @@ pub fn set_endpoint(ep: Option<iroh::Endpoint>) {
         use iroh::Watcher as _;
         let mut status = ep.home_relay_status();
         let mut value = status.get();
+        let mut had_home = false;
         loop {
-            // Empty until iroh picked a home relay: nothing to say yet.
-            if !value.is_empty() {
-                let connected = value.iter().any(|s| s.is_connected());
+            let connected: Vec<bool> = value.iter().map(|s| s.is_connected()).collect();
+            if let Some(connected) = relay_connected(&mut had_home, &connected) {
                 w.lock().relay_status(w.clock.now_ms(), connected);
             }
             value = match status.updated().await {
@@ -260,6 +260,20 @@ pub fn set_endpoint(ep: Option<iroh::Endpoint>) {
             };
         }
     }));
+}
+
+/// What an update of iroh's `home_relay_status` says about the relay, `None` for nothing
+/// yet. A relay connection that drops keeps its entry (iroh 1.0.3 `relay/actor.rs`
+/// `set_status` with `Disconnected`), but a net report that finds no reachable relay
+/// clears the home relay (`on_network_change`: `my_relay.clear()`), which reads as an
+/// empty list. That empty list is a lost relay once a home relay was known; before the
+/// first pick it is just startup.
+fn relay_connected(had_home: &mut bool, entries: &[bool]) -> Option<bool> {
+    if entries.is_empty() {
+        return had_home.then_some(false);
+    }
+    *had_home = true;
+    Some(entries.iter().any(|c| *c))
 }
 
 /// The daemon's normal exit: open incidents end as `pc_off` and the `pc_off` mark is

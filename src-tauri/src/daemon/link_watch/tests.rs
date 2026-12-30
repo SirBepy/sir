@@ -302,6 +302,54 @@ async fn a_hidden_page_is_phone_hidden_once_its_lines_arrive() {
     assert_eq!(close[0]["dev"], "5119c3c70f364a12");
 }
 
+/// Two paired phones: B's `page hidden` must not explain A's vanish, and A's own
+/// close record names A, not whichever phone's line came first.
+#[tokio::test]
+async fn another_phones_hidden_line_does_not_make_this_phones_vanish_phone_hidden() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = rig(dir.path(), sample(Some(2), true));
+    r.observe(0, &[phone_view("a", true, 2, "phone-a")]);
+    r.observe(1_000, &[phone_view("a", false, 2, "phone-a")]);
+    r.run_until(10_000).await;
+    r.observe(10_000, &[phone_view("a", true, 2, "phone-a")]);
+    r.watch.lock().phone_line("phone-b", &format!("{} page hidden", iso(500)));
+    r.run_until(10_000 + PHONE_WAIT_MS).await;
+    let recs = records(dir.path());
+    let close = of(&recs, "incident_close");
+    assert_eq!(close[0]["verdict"], "unknown");
+    assert_eq!(close[0]["dev"], Value::Null);
+    assert_eq!(close[0]["phone"], serde_json::json!([]));
+}
+
+/// The same line from the vanished phone itself still counts.
+#[tokio::test]
+async fn the_vanished_phones_own_hidden_line_is_phone_hidden_beside_another_phones_visible_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = rig(dir.path(), sample(Some(2), true));
+    r.observe(0, &[phone_view("a", true, 2, "phone-a")]);
+    r.observe(1_000, &[phone_view("a", false, 2, "phone-a")]);
+    r.run_until(10_000).await;
+    r.observe(10_000, &[phone_view("a", true, 2, "phone-a")]);
+    r.watch.lock().phone_line("phone-a", &format!("{} page hidden", iso(500)));
+    r.watch.lock().phone_line("phone-b", &format!("{} page visible", iso(800)));
+    r.run_until(10_000 + PHONE_WAIT_MS).await;
+    let recs = records(dir.path());
+    let close = of(&recs, "incident_close");
+    assert_eq!(close[0]["verdict"], "phone_hidden");
+    assert_eq!(close[0]["dev"], "phone-a");
+}
+
+/// iroh 1.0.3 keeps a dropped relay's entry (disconnected) but clears the home relay
+/// when no relay is reachable at all: an empty list after a known home relay is down.
+#[test]
+fn an_emptied_home_relay_list_after_a_known_one_reads_as_down() {
+    let mut had_home = false;
+    assert_eq!(super::relay_connected(&mut had_home, &[]), None, "startup, nothing picked yet");
+    assert_eq!(super::relay_connected(&mut had_home, &[false]), Some(false), "connecting or dropped keeps its entry");
+    assert_eq!(super::relay_connected(&mut had_home, &[true]), Some(true));
+    assert_eq!(super::relay_connected(&mut had_home, &[]), Some(false), "net report found no relay");
+}
+
 #[tokio::test]
 async fn a_phone_that_went_offline_is_phone_network() {
     let dir = tempfile::tempdir().unwrap();

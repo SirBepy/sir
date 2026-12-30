@@ -174,6 +174,14 @@ struct Incident {
     ended: Option<(u64, Ended)>,
 }
 
+impl Incident {
+    /// Whether a journal line came from this incident's phone. A phone that names no
+    /// device (an older APK) cannot be told apart, so every phone's lines count.
+    fn is_phone(&self, e: &PhoneEvent) -> bool {
+        self.device.as_deref().is_none_or(|d| d == e.dev)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PhoneKind {
     Hidden,
@@ -544,8 +552,8 @@ impl Tracker {
         let (verdict, why) = self.verdict(&inc, end, ended);
         let gw_p50 = median(&inc.gw_rtts);
         let loss = loss_pct(&inc);
-        let dev = self.phone.iter().find(|e| e.t >= inc.opened.saturating_sub(SLEEP_BEFORE_MS) && e.t <= end + PHONE_WAIT_MS).map(|e| e.dev.clone());
-        let phone: Vec<&str> = self.phone_in(inc.opened.saturating_sub(SLEEP_BEFORE_MS), end + PHONE_WAIT_MS).map(|e| phone_kind_str(e.kind)).collect();
+        let dev = self.phone_in(&inc, inc.opened.saturating_sub(SLEEP_BEFORE_MS), end + PHONE_WAIT_MS).next().map(|e| e.dev.clone());
+        let phone: Vec<&str> = self.phone_in(&inc, inc.opened.saturating_sub(SLEEP_BEFORE_MS), end + PHONE_WAIT_MS).map(|e| phone_kind_str(e.kind)).collect();
         let relay_connected = inc.relay_probes > 0 && inc.relay_down == 0;
         let backup = inc.ctx.as_ref().map(|c| c.backup.clone()).unwrap_or_default();
         self.out.push(json!({
@@ -609,11 +617,12 @@ impl Tracker {
             .phone
             .iter()
             .rev()
+            .filter(|e| inc.is_phone(e))
             .find(|e| e.t <= start + CLOSE_REASON_MS && matches!(e.kind, PhoneKind::Hidden | PhoneKind::Visible));
         if last_visibility.is_some_and(|e| e.kind == PhoneKind::Hidden) {
             return (Verdict::PhoneHidden, "page hidden".into());
         }
-        if self.phone_in(start, end + SLOW_EVERY_MS * 2).any(|e| e.kind == PhoneKind::Slept) {
+        if self.phone_in(inc, start, end + SLOW_EVERY_MS * 2).any(|e| e.kind == PhoneKind::Slept) {
             return (Verdict::PhoneHidden, "phone slept".into());
         }
         let p50 = median(&inc.gw_rtts);
@@ -638,14 +647,16 @@ impl Tracker {
         if let Some(ms) = inc.relay_down_before_ms {
             return (Verdict::PcRelay, format!("relay down {}s before", ms / 1000));
         }
-        if self.phone_in(start.saturating_sub(30_000), end).any(|e| matches!(e.kind, PhoneKind::Offline | PhoneKind::NetChange)) {
+        if self.phone_in(inc, start.saturating_sub(30_000), end).any(|e| matches!(e.kind, PhoneKind::Offline | PhoneKind::NetChange)) {
             return (Verdict::PhoneNetwork, "phone network changed".into());
         }
         (Verdict::Unknown, if inc.samples == 0 { "no samples".into() } else { "pc network fine".into() })
     }
 
-    fn phone_in(&self, from: u64, to: u64) -> impl Iterator<Item = &PhoneEvent> {
-        self.phone.iter().filter(move |e| e.t >= from && e.t <= to)
+    /// The journal lines of the incident's own phone inside the window: a second paired
+    /// phone's `page hidden` says nothing about why this one vanished.
+    fn phone_in<'a>(&'a self, inc: &'a Incident, from: u64, to: u64) -> impl Iterator<Item = &'a PhoneEvent> {
+        self.phone.iter().filter(move |e| e.t >= from && e.t <= to && inc.is_phone(e))
     }
 }
 
