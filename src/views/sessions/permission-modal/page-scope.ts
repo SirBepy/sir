@@ -11,7 +11,7 @@ import { scopeOf } from "../chat-dashboard/project-scope-source";
 import { isRemote } from "../../../shared/transport";
 import { state } from "../state";
 import { PROJECT_PAGE_EVENT } from "../project-page-event";
-import { getSelectedSessionId, inPageScope, isJarvisChat, peekPendingPrompt, savePendingPromptDraft, setPageScopeSource } from "./gating";
+import { currentPageScope, getSelectedSessionId, inPageScope, isJarvisChat, peekPendingPrompt, savePendingPromptDraft, setPageScopeSource } from "./gating";
 import { dismissQuestionCard, getActiveCardAsker, getActiveCardId, hasAnyCardUp, snapshotActiveCardDraft } from "./question-state";
 import { rehydrateAndReplay, replayPendingPrompt, rerenderSidebar } from "./index";
 
@@ -37,6 +37,21 @@ export function reapplyPageScope(): void {
   }
   // A card the page held back is still parked and replays; one lost with its webview comes from the daemon.
   if (!hasAnyCardUp() && !replayPendingPrompt(selected)) void rehydrateAndReplay(selected);
+}
+
+let lastScopeSig: string | null = null;
+
+/** The chat list changed: a chat the open page owns can be listed only now (a sub just spawned), and its card was parked as
+ *  another project's when it arrived. The scope is re-applied only when the page's chat set really changed, so a plain list
+ *  refresh never replays a card. */
+export function reapplyPageScopeOnSessions(): void {
+  const ids = currentPageScope();
+  const sig = ids ? [...ids].sort().join("\n") : null;
+  if (sig === lastScopeSig) return;
+  const hadPage = lastScopeSig !== null;
+  lastScopeSig = sig;
+  // Opening or leaving the page fires PROJECT_PAGE_EVENT, which re-applies on its own.
+  if (hadPage && sig !== null) reapplyPageScope();
 }
 
 export function installPageScope(): void {

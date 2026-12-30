@@ -165,6 +165,33 @@ describe("a project page shows only that project's question cards", () => {
     expect(renderCalls.map((c) => c.id)).toEqual([q.id]);
   });
 
+  it("a card from a chat the page learns of only later comes up once the chat list names it", async () => {
+    const jv = fresh("jarvis"); const mine = fresh("mine"); const late = fresh("late-sub");
+    chats(jv, mine);
+    gating.setSelectedSessionId(jv);
+    let scope = new Set([mine]);
+    gating.setPageScopeSource(() => scope);
+    pageScope.reapplyPageScopeOnSessions();
+    const q = ask(late, fresh("ql"), { display_session_id: late });
+    idx.handleQuestionRequested(q);
+    await flush();
+    expect(renderCalls).toHaveLength(0);
+    expect(gating.peekPendingPrompt(late)).not.toBeNull();
+    transportCall.mockResolvedValue([{ id: q.id, event: "question-requested", durable: true, payload: q }]);
+
+    // The same list again changes nothing; the list naming the new sub brings its card up.
+    pageScope.reapplyPageScopeOnSessions();
+    await flush();
+    expect(renderCalls).toHaveLength(0);
+    chats(jv, mine, late);
+    scope = new Set([mine, late]);
+    pageScope.reapplyPageScopeOnSessions();
+    await flush();
+    expect(renderCalls.map((c) => c.id)).toEqual([q.id]);
+    gating.setPageScopeSource(null);
+    pageScope.reapplyPageScopeOnSessions();
+  });
+
   it("Jarvis's home (no page) still offers every chat's card", async () => {
     const jv = fresh("jarvis"); const a = fresh("a"); const b = fresh("b");
     chats(jv, a, b);

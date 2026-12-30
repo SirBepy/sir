@@ -215,7 +215,12 @@ export function setPageScopeSource(fn: (() => ReadonlySet<string> | null) | null
   _pageScope = fn;
 }
 
-/** Whether the Jarvis window offers this prompt's card now: always off a project page, and on one only the project's own
+/** The open project page's chat ids as the registered source reads them, or null with no page. */
+export function currentPageScope(): ReadonlySet<string> | null {
+  return _pageScope?.() ?? null;
+}
+
+/** Whether the Jarvis window offers this prompt's card now: every card while no project page is open, and on one only the project's own
  *  (its chats and the subs Jarvis ran there) plus Jarvis's own questions. Any other window is not decided here. */
 export function inPageScope(p: { session_id?: string; display_session_id?: string }): boolean {
   if (!_selectedSessionId || !isJarvisChat(_selectedSessionId)) return true;

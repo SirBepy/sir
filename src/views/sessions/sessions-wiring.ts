@@ -281,6 +281,8 @@ export async function wireInstancesChangedListener(
     perfSync("instances-sync rate-limit-banner", () => rateLimitBanner.update(state.sessions));
     // The dashboard's sub lines read the same list the sidebar just drew.
     perfSync("instances-sync dashboard", chatDashboardSessionsChanged);
+    // A chat the open project page owns may be listed only now; its card, parked as another project's, comes up.
+    void import("./permission-modal/page-scope").then((m) => m.reapplyPageScopeOnSessions()).catch((e) => console.warn("[page-scope] reapply failed:", e));
     // If the initial mount's session restore failed (daemon not yet connected),
     // restore now on the first instances-changed that populates the list.
     // Desktop-only (see the initial-mount restore above for why mobile skips this).
