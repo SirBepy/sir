@@ -45,11 +45,15 @@ struct Entry {
 static STORE: Mutex<VecDeque<Entry>> = Mutex::new(VecDeque::new());
 
 /// The id the page loads `path` by. The same file keeps one id, so reopening a video does not
-/// churn the store, and the oldest entry goes when the store is full.
+/// churn the store, and the entry used longest ago goes when the store is full. A register or a
+/// request moves its entry to the back, so a video still playing is never the one evicted.
 pub(crate) fn register(path: PathBuf, mime: &'static str) -> String {
     let mut store = STORE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(e) = store.iter().find(|e| e.path == path) {
-        return e.id.clone();
+    if let Some(i) = store.iter().position(|e| e.path == path) {
+        let e = store.remove(i).expect("position is in range");
+        let id = e.id.clone();
+        store.push_back(e);
+        return id;
     }
     let id = uuid::Uuid::new_v4().simple().to_string();
     store.push_back(Entry { id: id.clone(), path, mime });
@@ -60,8 +64,12 @@ pub(crate) fn register(path: PathBuf, mime: &'static str) -> String {
 }
 
 fn lookup(id: &str) -> Option<(PathBuf, &'static str)> {
-    let store = STORE.lock().unwrap_or_else(|e| e.into_inner());
-    store.iter().find(|e| e.id == id).map(|e| (e.path.clone(), e.mime))
+    let mut store = STORE.lock().unwrap_or_else(|e| e.into_inner());
+    let i = store.iter().position(|e| e.id == id)?;
+    let e = store.remove(i)?;
+    let out = (e.path.clone(), e.mime);
+    store.push_back(e);
+    Some(out)
 }
 
 /// What a `Range` header asks for, against a file of `len` bytes.
@@ -108,8 +116,12 @@ pub(crate) fn parse_range(header_value: Option<&str>, len: u64) -> RangeAsk {
             Err(_) => return RangeAsk::Whole,
         }
     };
-    if start >= len || start > end {
+    if start >= len {
         return RangeAsk::Unsatisfiable;
+    }
+    // RFC 9110: a range whose first position is past its last is invalid, so it is ignored.
+    if start > end {
+        return RangeAsk::Whole;
     }
     RangeAsk::Bytes(start, end)
 }
@@ -123,6 +135,11 @@ fn plain(status: StatusCode) -> Response {
 /// The video behind `id`, whole or the asked byte range.
 pub(crate) async fn serve(id: &str, headers: &HeaderMap) -> Response {
     let Some((path, mime)) = lookup(id) else { return plain(StatusCode::NOT_FOUND) };
+    // The path was canonical when `open_media` checked it. A file swapped for a link since then
+    // would reach another file than the one confined, so a link is never followed.
+    if tokio::fs::symlink_metadata(&path).await.map_or(true, |m| m.file_type().is_symlink()) {
+        return plain(StatusCode::NOT_FOUND);
+    }
     let Ok(mut file) = tokio::fs::File::open(&path).await else { return plain(StatusCode::NOT_FOUND) };
     let Ok(meta) = file.metadata().await else { return plain(StatusCode::NOT_FOUND) };
     if !meta.is_file() {
@@ -203,6 +220,9 @@ mod tests {
     use super::*;
     use axum::body::to_bytes;
 
+    // The store is process-wide: a test that fills it must not run beside one that serves from it.
+    static STORE_GUARD: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     fn temp_video(bytes: &[u8]) -> (tempfile::TempDir, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("demo.mp4");
@@ -219,7 +239,7 @@ mod tests {
         assert_eq!(parse_range(Some("bytes=-10"), 100), RangeAsk::Bytes(90, 99));
         assert_eq!(parse_range(Some("bytes=-500"), 100), RangeAsk::Bytes(0, 99));
         assert_eq!(parse_range(Some("bytes=100-"), 100), RangeAsk::Unsatisfiable);
-        assert_eq!(parse_range(Some("bytes=20-10"), 100), RangeAsk::Unsatisfiable);
+        assert_eq!(parse_range(Some("bytes=20-10"), 100), RangeAsk::Whole);
         // Not understood: ignored, so the whole file goes out.
         assert_eq!(parse_range(Some("items=0-5"), 100), RangeAsk::Whole);
         assert_eq!(parse_range(Some("bytes=0-5,10-20"), 100), RangeAsk::Whole);
@@ -238,6 +258,7 @@ mod tests {
 
     #[test]
     fn one_file_keeps_one_id_and_a_full_store_drops_the_oldest() {
+        let _g = STORE_GUARD.blocking_lock();
         let a = register(PathBuf::from("C:/media-test/a.mp4"), "video/mp4");
         assert_eq!(register(PathBuf::from("C:/media-test/a.mp4"), "video/mp4"), a);
         for i in 0..MAX_ENTRIES {
@@ -246,8 +267,38 @@ mod tests {
         assert!(lookup(&a).is_none(), "the oldest id is gone once the store is full");
     }
 
+    #[test]
+    fn a_registered_or_requested_video_is_the_last_to_be_evicted() {
+        let _g = STORE_GUARD.blocking_lock();
+        let a = register(PathBuf::from("C:/media-lru/a.mp4"), "video/mp4");
+        for i in 0..MAX_ENTRIES - 1 {
+            register(PathBuf::from(format!("C:/media-lru/fill{i}.mp4")), "video/mp4");
+        }
+        // Still on screen: a seek asks for it, which keeps it.
+        assert!(lookup(&a).is_some());
+        for i in 0..MAX_ENTRIES - 1 {
+            register(PathBuf::from(format!("C:/media-lru/more{i}.mp4")), "video/mp4");
+        }
+        assert!(lookup(&a).is_some(), "a video asked for lately survives newer registrations");
+        assert_eq!(register(PathBuf::from("C:/media-lru/a.mp4"), "video/mp4"), a);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_file_swapped_for_a_link_after_registering_is_404() {
+        let _g = STORE_GUARD.lock().await;
+        let (dir, path) = temp_video(b"abc");
+        let id = register(path.clone(), "video/mp4");
+        let other = dir.path().join("other.mp4");
+        std::fs::write(&other, b"secret").unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(&other, &path).unwrap();
+        assert_eq!(serve(&id, &HeaderMap::new()).await.status(), StatusCode::NOT_FOUND);
+    }
+
     #[tokio::test]
     async fn a_range_request_answers_206_with_only_those_bytes_and_seeking_works() {
+        let _g = STORE_GUARD.lock().await;
         let data: Vec<u8> = (0..=255u8).cycle().take(1000).collect();
         let (_dir, path) = temp_video(&data);
         let id = register(path, "video/mp4");
@@ -270,6 +321,7 @@ mod tests {
 
     #[tokio::test]
     async fn no_range_header_sends_the_whole_file_with_200() {
+        let _g = STORE_GUARD.lock().await;
         let data = vec![7u8; CHUNK * 2 + 5];
         let (_dir, path) = temp_video(&data);
         let id = register(path, "video/mp4");
@@ -281,6 +333,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_range_past_the_end_is_416_and_an_unknown_id_is_404() {
+        let _g = STORE_GUARD.lock().await;
         let (_dir, path) = temp_video(b"0123456789");
         let id = register(path, "video/mp4");
         let mut h = HeaderMap::new();
@@ -293,6 +346,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_file_deleted_after_registering_is_404_not_a_panic() {
+        let _g = STORE_GUARD.lock().await;
         let (dir, path) = temp_video(b"abc");
         let id = register(path, "video/mp4");
         drop(dir);
