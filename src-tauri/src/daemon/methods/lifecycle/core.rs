@@ -228,20 +228,25 @@ pub fn register_core(router: &mut Router, state: Arc<DaemonState>) {
                 // The state at the moment of the interrupt, read before it lands:
                 // a wedged chat's cancel is only diagnosable if the log says
                 // whether the turn was still busy and what it had reported.
-                let (busy, awaiting) = state
+                let (busy, awaiting, gen) = state
                     .registry
                     .get(&p.session_id)
-                    .map_or((None, None), |i| (Some(i.busy), i.awaiting));
+                    .map_or((None, None, 0), |i| (Some(i.busy), i.awaiting, i.turn_gen));
                 log::info!(
                     "daemon: cancel_turn on session {} (busy={busy:?}, awaiting={awaiting:?})",
                     p.session_id
                 );
                 lifecycle::cancel_turn(&map, &p.session_id).await.map_err(err_to_rpc)?;
+                // A child that ignores the interrupt would otherwise stay busy until the
+                // 20-minute watchdog. `gen` was read before the interrupt: the
+                // child may already have ended the turn and a queued message opened the next.
+                lifecycle::arm_stop_watch(&state, &p.session_id, gen);
                 // No force-clear here (todo 873): the interrupt is cooperative,
                 // so only the child's own trailing result line - via pump.rs's
                 // gen-matched set_busy_false_if_gen - should end the turn. An
                 // eager clear let a racing send_message write into the still-live child.
-                // Every subagent still running dies with the turn, and nothing
+                // Every foreground subagent still running dies with the turn (the interrupt
+                // spares the ones started in the background), and nothing
                 // in the transcript says so - the tool results it was waiting
                 // on just never arrive. Record them here, while the live set is
                 // still the set that died; the next UserPromptSubmit names them

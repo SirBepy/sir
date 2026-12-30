@@ -22,9 +22,11 @@ mod spawn_core_tests;
 mod stall;
 #[cfg(test)]
 mod stdin_byte_tests;
+mod stop_watch;
 mod teardown;
 pub use spawn::*;
 pub use stall::*;
+pub(crate) use stop_watch::arm_stop_watch;
 pub use teardown::*;
 
 const VALID_MODELS: &[&str] = &["haiku", "sonnet", "opus", "fable"];

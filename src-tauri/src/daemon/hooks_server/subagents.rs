@@ -85,12 +85,16 @@ fn render(killed: &[LiveSubagent]) -> String {
         .collect::<Vec<_>>()
         .join("\n");
     format!(
+        // A Stop spares the agents the turn started in the background (the interrupt carries
+        // `spare_background_tasks`), but the hook cannot tell those from foreground ones, so
+        // the block says which of the two readings applies instead of claiming a loss.
         "<subagents-killed-by-interrupt>\n\
-         The previous turn was interrupted, killing {} still-running subagent{plural}. None of \
-         them reported back, so that work is lost rather than pending:\n\
+         The previous turn was interrupted with {} still-running subagent{plural}. A foreground \
+         one died with the turn and never reported back, so that work is lost rather than \
+         pending; one started in the background keeps running and reports on its own:\n\
          {names}\n\
-         Re-dispatch any whose work is still needed. If the interrupting message made it \
-         irrelevant, say so rather than silently dropping it.\n\
+         Re-dispatch any foreground one whose work is still needed. If the interrupting \
+         message made it irrelevant, say so rather than silently dropping it.\n\
          </subagents-killed-by-interrupt>",
         killed.len()
     )

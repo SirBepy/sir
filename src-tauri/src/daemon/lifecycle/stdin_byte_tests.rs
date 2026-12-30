@@ -85,7 +85,7 @@ async fn the_three_stdin_lines_have_these_exact_bytes() {
         "{\"message\":{\"content\":\"/compact keep \\\"this\\\"\",\"role\":\"user\"},\"type\":\"user\"}\n",
         "a bare command is the whole content: no sentinel, mention block or note"
     );
-    let (head, tail) = ("{\"request\":{\"subtype\":\"interrupt\"},\"request_id\":\"interrupt-", "\",\"type\":\"control_request\"}\n");
+    let (head, tail) = ("{\"request\":{\"spare_background_tasks\":true,\"subtype\":\"interrupt\"},\"request_id\":\"interrupt-", "\",\"type\":\"control_request\"}\n");
     let id = lines[4].strip_prefix(head).and_then(|r| r.strip_suffix(tail)).unwrap_or_else(|| panic!("interrupt line: {:?}", lines[4]));
     assert_eq!(uuid::Uuid::parse_str(id).map(|u| u.to_string()).as_deref(), Ok(id), "the id is a hyphenated uuid");
 }

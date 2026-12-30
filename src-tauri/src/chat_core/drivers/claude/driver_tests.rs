@@ -52,7 +52,8 @@ fn the_line_builders_write_these_exact_bytes() {
     assert_eq!(bare_line("/compact x"), b"{\"message\":{\"content\":\"/compact x\",\"role\":\"user\"},\"type\":\"user\"}\n");
     assert_eq!(
         interrupt_line("interrupt-1"),
-        b"{\"request\":{\"subtype\":\"interrupt\"},\"request_id\":\"interrupt-1\",\"type\":\"control_request\"}\n"
+        b"{\"request\":{\"spare_background_tasks\":true,\"subtype\":\"interrupt\"},\"request_id\":\"interrupt-1\",\"type\":\"control_request\"}\n",
+        "a Stop ends the turn and spares what runs in the background"
     );
     assert_eq!(TRUST_ANSWER, b"1\n");
 }

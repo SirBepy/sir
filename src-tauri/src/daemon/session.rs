@@ -256,6 +256,11 @@ impl crate::chat_core::drivers::claude::InterruptNotes for Session {
 }
 
 impl Session {
+    /// True for a chat run as a `claude` child process, false for one that runs in this process.
+    pub(crate) fn is_child_process(&self) -> bool {
+        matches!(self.transport, Transport::Child(_))
+    }
+
     /// The child's stdin lock, for a transport that has one.
     #[cfg(test)]
     pub(crate) fn stdin(&self) -> Option<&Mutex<ChildStdin>> {

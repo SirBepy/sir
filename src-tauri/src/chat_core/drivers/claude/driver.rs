@@ -27,11 +27,15 @@ pub fn bare_line(text: &str) -> Vec<u8> {
 }
 
 /// The control request that stops the running turn without ending the process.
+/// `spare_background_tasks` is the CLI's per-request form of what an SDK client declares as
+/// `perTaskStopAffordance` (read in the 2.1.334 binary's interrupt schema): without it the
+/// CLI also kills the agents and workflows the turn left running in the background. A CLI
+/// that does not know the field treats the request as a plain interrupt.
 pub fn interrupt_line(request_id: &str) -> Vec<u8> {
     json_line(&serde_json::json!({
         "type": "control_request",
         "request_id": request_id,
-        "request": { "subtype": "interrupt" }
+        "request": { "subtype": "interrupt", "spare_background_tasks": true }
     }))
 }
 
