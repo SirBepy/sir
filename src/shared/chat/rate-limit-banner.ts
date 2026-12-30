@@ -24,14 +24,8 @@ import { openRlbMenu, type RlbMenuItem } from "./rate-limit-banner-menu";
 import { visibleInterval } from "../visible-interval";
 export { getCachedAccount, capitalize } from "../accounts-cache";
 
-/** Live predicate for "is this session's account currently blocked by a
- * usage-limit rejection". Purely time-derived (no clear-event): a session
- * born already-exhausted carries the same fields, and the state expires on
- * its own once `now` passes `resets_at`. Shared by every consumer that used
- * to read the old `rateLimitBanner.interruptedSet`. */
-export function isBlocked(i: Instance): boolean {
-  return i.rate_limited_resets_at != null && Number(i.rate_limited_resets_at) * 1000 > Date.now();
-}
+import { isBlocked } from "./rate-limit-state";
+export { isBlocked };
 
 /** Whether this chat's own turn was refused by the account's limit and it has
  * not resumed since. An unset flag counts as refused (a row from an older peer

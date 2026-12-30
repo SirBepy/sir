@@ -1,5 +1,5 @@
 import type { Instance } from "../../types/ipc.generated";
-import { isBlocked } from "../../shared/chat/rate-limit-banner";
+import { isBlocked } from "../../shared/chat/rate-limit-state";
 import { deriveQuestionSet, loadUnreadSet, statusDotClass } from "./sessions-helpers";
 import { pendingPromptSessionIds } from "./permission-modal/gating";
 import { state } from "./state";
