@@ -226,6 +226,8 @@ where
             out
         }
         "status" => match resolve(&subs, sub) {
+            // A name matching several live subs is answered as such, never by an older sub that shares its start.
+            Err(e) if !e.starts_with("No sub named") => refusal(e),
             Err(e) => match resolve_remote(&remote, sub) {
                 Some(rec) => status_remote(state, rec).await,
                 None => match earlier::resolve(&earlier, sub) {

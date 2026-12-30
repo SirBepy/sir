@@ -422,6 +422,37 @@
         assert_eq!(v["earlier"].as_array().unwrap().len(), 1, "{v}");
     }
 
+    /// A name two live subs share is refused as ambiguous, not answered by a gone sub whose name starts the same.
+    #[tokio::test]
+    async fn status_on_a_name_two_live_subs_share_is_refused_and_not_read_from_an_earlier_sub() {
+        let _d = super::super::TempDataDir::new();
+        let (st, main, sent) = setup("tool-amb");
+        let card = super::super::card_log::CardEntry {
+            id: "finish-tool-amb-old-1".into(),
+            ts: 1,
+            parent_id: main.clone(),
+            kind: super::super::card_log::KIND_FINISH.into(),
+            sub_id: Some("tool-amb-old".into()),
+            sub_name: Some("audit-old".into()),
+            verdict: "audit-old done".into(),
+            text: "audit-old summary".into(),
+            ..Default::default()
+        };
+        let dir = crate::settings::paths::data_dir().unwrap().join("subchats");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{main}.cards.jsonl")), format!("{}
+", serde_json::to_string(&card).unwrap())).unwrap();
+        sub(&st, &main, "tool-amb-a", "audit-api", "t");
+        sub(&st, &main, "tool-amb-b", "audit-ui", "t");
+
+        let s = call(&st, &main, json!({"action": "status", "sub": "audit"}), &sent).await;
+        assert_eq!(s["ok"], json!(false), "{s}");
+        assert!(s.to_string().contains("matches more than one sub"), "{s}");
+        // A name only the gone sub has is still read from the card log.
+        let s = call(&st, &main, json!({"action": "status", "sub": "audit-old"}), &sent).await;
+        assert_eq!(s["summary"].as_str(), Some("audit-old summary"), "{s}");
+    }
+
     #[tokio::test]
     async fn send_with_no_joe_message_and_no_text_refuses_and_a_wake_clears_joes_message() {
         let _d = super::super::TempDataDir::new();
