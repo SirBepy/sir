@@ -1,0 +1,40 @@
+/* The in-app video player (video-player.ts) rides the lightbox overlay and close button
+   (chat-overlays.css); only the stage is its own. */
+
+.vp-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: min(96vw, 1400px);
+  max-height: 100%;
+  padding: calc(var(--inset-top, 0px) + 56px) 0 max(16px, var(--inset-bottom, 0px));
+  box-sizing: border-box;
+}
+
+.vp-title {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 0.85rem;
+}
+
+.vp-video {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  max-height: calc(100vh - 140px);
+  background: #000;
+  border-radius: 8px;
+}
+
+.vp-status {
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 0.9rem;
+}
+
+.vp-status--error {
+  color: #ff9d9d;
+}

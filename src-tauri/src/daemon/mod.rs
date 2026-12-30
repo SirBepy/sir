@@ -59,6 +59,7 @@ pub mod rate_limit;
 mod attachment_upload;
 mod remote_handlers;
 mod remote_pairing;
+pub(crate) mod media_serve;
 mod remote_preview_render;
 mod remote_push;
 mod remote_send_dedupe;

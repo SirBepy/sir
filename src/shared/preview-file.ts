@@ -1,7 +1,8 @@
 // `previewFile(path)`: one entry that turns a file on disk into the page the
 // Preview panel shows. Markdown renders through `renderMarkdown` (so the
 // blockquote-is-a-quote rule holds) with a Source switch, an image shows as an
-// image, anything else is code, and a missing, unreadable or binary file is a
+// image, a video plays in a <video> (streamed from the daemon, never read here),
+// anything else is code, and a missing, unreadable or binary file is a
 // plain error page rather than a blank panel. The document builder lives with
 // the panel's other documents (views/sessions/preview-panel-document.ts); this
 // file only reads and classifies. A dashboard file row opens it through
@@ -11,6 +12,7 @@ import { invoke } from "./ipc";
 import { renderMarkdown } from "./chat/chat-transforms";
 import { markdownForDisplay } from "./chat/file-surface";
 import { basename } from "./path-utils";
+import { isVideoPath } from "./local-video";
 import { buildFilePreviewHtml, type FileDocument } from "../views/sessions/preview-panel-document";
 import type { TextFileData } from "../types/ipc.generated";
 
@@ -83,6 +85,8 @@ export async function loadFileDocument(path: string, sessionId?: string): Promis
   const ext = extOf(path);
   try {
     if (IMAGE_EXT.has(ext)) return await loadImage(path, sessionId);
+    // Nothing is read here: the page names the file and the stage asks for the stream.
+    if (isVideoPath(path)) return { kind: "video", path };
     if (BINARY_EXT.has(ext)) return errorDoc(path, `${basename(path)} is a binary file, so there is nothing to show as text.`);
     return await loadText(path);
   } catch (err) {

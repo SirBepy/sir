@@ -7,8 +7,10 @@
 import { invoke } from "../ipc";
 import { isRemote } from "../transport";
 import { createMoreMenu } from "../../views/sessions/more-menu-base";
-import { codeModeCanOpenFile, openInCodeMode } from "./code-mode-bridge";
+import { activeChatId, codeModeCanOpenFile, openInCodeMode } from "./code-mode-bridge";
 import { openFileInApp } from "../open-file";
+import { isVideoPath } from "../local-video";
+import { openVideoPlayer } from "./video-player";
 import { basename, winPath } from "../path-utils";
 import { findFileRefs, wholeSpanFileRef, type FileRef } from "./file-ref-match";
 
@@ -26,7 +28,7 @@ function chipFor(ref: FileRef): HTMLElement {
   const icon = document.createElement("i");
   // A trailing separator marks a folder; basename() skips the empty segment after
   // it, where a bare split().pop() gave "" and left an icon with no label.
-  icon.className = /[\\/]$/.test(ref.path) ? "ph ph-folder" : "ph ph-file";
+  icon.className = /[\\/]$/.test(ref.path) ? "ph ph-folder" : isVideoPath(ref.path) ? "ph ph-play-circle" : "ph ph-file";
   const name = document.createElement("span");
   name.className = "file-ref-name";
   name.textContent = basename(ref.path) + ref.text.slice(ref.path.length);
@@ -80,7 +82,9 @@ function openInEditor(path: string, line?: number, col?: number): void {
 }
 
 export function openFileRef(path: string, line?: number): void {
-  if (!isRemote()) openFileInApp(path, line);
+  // A video has no text to open at a line: it plays, on the desktop and the phone alike.
+  if (isVideoPath(path)) openVideoPlayer(path, activeChatId());
+  else if (!isRemote()) openFileInApp(path, line);
   else if (codeModeCanOpenFile(path)) openInCodeMode({ kind: "file", path, line });
   else copyPath(path);
 }
@@ -109,7 +113,8 @@ const menu = createMoreMenu<[string, number | undefined, number | undefined]>({
       });
       m.appendChild(b);
     };
-    if (!isRemote() || codeModeCanOpenFile(path)) add("ph-code", "Open", () => openFileRef(path, line));
+    if (isVideoPath(path)) add("ph-play", "Play", () => openFileRef(path, line));
+    else if (!isRemote() || codeModeCanOpenFile(path)) add("ph-code", "Open", () => openFileRef(path, line));
     if (!isRemote()) add("ph-arrow-square-out", "Open in VS Code", () => openInEditor(path, line, col));
     add("ph-copy", "Copy path", () => copyPath(path));
     if (!isRemote()) add("ph-folder-open", "Reveal in file manager", () => revealFileRef(path));

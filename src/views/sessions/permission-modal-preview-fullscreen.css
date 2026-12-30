@@ -127,6 +127,9 @@ body:has(> .auq-fs) .toast-stack {
   border: 0;
   pointer-events: none;
 }
+.auq-fs__frame--live {
+  pointer-events: auto;
+}
 /* The option's description floats over the preview's bottom edge rather than
  * taking height from it, so toggling it never resizes or re-zooms the page.
  * pointer-events none: a drag that starts on it still pans/pages. */

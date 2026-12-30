@@ -483,6 +483,12 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     // alike; a peer must also name a chat hosted here. The desktop's own
     // unrestricted `read_image_file` Tauri command is NOT this method.
     ("read_image_file", PM),
+    // Read-only: registers one local video (mp4/m4v/webm/mov) and returns the id its page
+    // streams it by (`media_serve.rs`). Same confinement as `read_image_file` for a phone:
+    // under a project root, a session cwd or the chat-attachments dir, or exactly the file the
+    // named chat's open card or page shows. P, not PM: a mirrored chat's video would be streamed
+    // from the host's URL, which the viewing machine's page cannot reach.
+    ("open_media", P),
     // Close-chat (ai_todo: phone's "clear_session" had no remote path at all,
     // so the button silently no-op'd). Strictly weaker than the remote surface
     // already granted: a paired client can already `start_session` +

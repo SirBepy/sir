@@ -27,9 +27,10 @@ import { invoke } from "../../../shared/ipc";
 import { isLinkError } from "../../../shared/link-error";
 import { isRasterImageName } from "../../../shared/chat/tool-meta";
 import { rememberImagePath } from "../../../shared/image-menu/image-paths";
+import { localPathOfSrc } from "../../../shared/local-src-path";
+import { clearLocalVideoCache, dropPromptVideos, inlineLocalVideos, localVideoPaths, prefetchLocalVideos } from "./option-preview-videos";
 
 const IMG_SRC = /(<img\b[^>]*?\bsrc\s*=\s*)(["'])(.*?)\2/gi;
-const WIN_PATH = /^[A-Za-z]:[\\/]/;
 
 /** "link-lost" is a background read the link dropped, which says nothing about the picture;
  *  "dropped" is a read whose prompt died (or whose cache was cleared) while it ran. */
@@ -59,6 +60,7 @@ export function clearLocalImageCache(): void {
   cache.clear();
   failed.clear();
   inflight.clear();
+  clearLocalVideoCache();
 }
 
 /** The data: URL read for this picture, if it has landed. */
@@ -77,6 +79,7 @@ export function seedLocalImage(path: string, sessionId: string | undefined, prom
 /** Forgets every picture read for a prompt, and orphans its reads still in flight. */
 export function dropPromptImages(promptId: string): void {
   if (!promptId) return;
+  dropPromptVideos(promptId);
   const prefix = `${promptId}|`;
   for (const store of [cache, failed, inflight]) {
     for (const key of [...store.keys()]) if (key.startsWith(prefix)) store.delete(key);
@@ -85,17 +88,8 @@ export function dropPromptImages(promptId: string): void {
 
 /** The filesystem path a src points at, or null when it is not a local image. */
 function localImagePath(src: string): string | null {
-  let path: string;
-  if (/^file:\/\//i.test(src)) {
-    const rest = src.replace(/^file:\/\/\/?/i, "").replace(/[?#].*$/, "");
-    try { path = decodeURIComponent(rest); } catch { return null; }
-    if (!WIN_PATH.test(path)) path = `/${path}`;
-  } else if (WIN_PATH.test(src)) {
-    path = src;
-  } else {
-    return null;
-  }
-  return isRasterImageName(path) ? path : null;
+  const path = localPathOfSrc(src);
+  return path && isRasterImageName(path) ? path : null;
 }
 
 /** Every local picture `fragments` name, each once. */
@@ -114,7 +108,7 @@ export function localImagePaths(fragments: string[]): string[] {
  *  failed for the "Picture unavailable" tile; the fragment is returned
  *  untouched (same string) when there is nothing to swap. */
 export function inlineLocalImages(fragment: string, sessionId?: string, promptId?: string): string {
-  return fragment.replace(IMG_SRC, (whole, pre: string, q: string, src: string) => {
+  const pictured = fragment.replace(IMG_SRC, (whole, pre: string, q: string, src: string) => {
     const p = localImagePath(src);
     if (!p) return whole;
     const key = cacheKey(p, sessionId, promptId);
@@ -122,6 +116,13 @@ export function inlineLocalImages(fragment: string, sessionId?: string, promptId
     if (data) return `${pre}${q}${data}${q}`;
     return failed.has(key) ? `${pre}${q}${UNAVAILABLE_SRC}${q}` : whole;
   });
+  // The videos ride the same call: every surface that draws a card's pictures draws its videos.
+  return inlineLocalVideos(pictured, sessionId, promptId);
+}
+
+/** Whether `fragments` name any local picture or video, so a caller knows a read is worth starting. */
+export function hasLocalMedia(fragments: string[]): boolean {
+  return localImagePaths(fragments).length > 0 || localVideoPaths(fragments).length > 0;
 }
 
 /** Loads every uncached local image in `fragments`. Resolves true when at least
@@ -134,8 +135,10 @@ export async function prefetchLocalImages(fragments: string[], sessionId?: strin
     const key = cacheKey(p, sessionId, promptId);
     if (inflight.has(key) || !cache.has(key)) pending.push(readForCard(p, key, sessionId));
   }
-  if (!pending.length) return false;
-  return (await Promise.all(pending)).some(Boolean);
+  const videos = prefetchLocalVideos(fragments, sessionId, promptId);
+  if (!pending.length) return videos;
+  const [pictures, landed] = await Promise.all([Promise.all(pending), videos]);
+  return landed || pictures.some(Boolean);
 }
 
 /** Whether the last read of any local picture in `fragments` failed, so its frame shows the tile. */

@@ -34,3 +34,15 @@ export function codeModeCanOpenFile(path: string): boolean {
 export function openInCodeMode(target: CodeModeTarget): void {
   opener?.(target);
 }
+
+let activeChat: (() => string | null) | null = null;
+
+/** The sessions view registers how to read the chat on screen, for shared surfaces (a file chip's video
+ *  player) that act for "the open chat" without importing the view. */
+export function setActiveChatIdProvider(fn: (() => string | null) | null): void {
+  activeChat = fn;
+}
+
+export function activeChatId(): string | null {
+  return activeChat?.() ?? null;
+}

@@ -77,6 +77,20 @@ pub(super) fn image_paths_in(html: &str) -> Vec<String> {
         .collect()
 }
 
+fn video_src() -> &'static regex::Regex {
+    static RE: OnceLock<regex::Regex> = OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r#"(?is)<(?:video|source)\b(?:\s+[^\s=>/"']+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*?\s+src\s*=\s*(?:"([^"]*)"|'([^']*)')"#).expect("static regex"))
+}
+
+/// Every local video path the `<video src>` and `<source src>`s in `html` name.
+pub(super) fn video_paths_in(html: &str) -> Vec<String> {
+    video_src()
+        .captures_iter(html)
+        .filter_map(|c| c.get(1).or_else(|| c.get(2)))
+        .filter_map(|m| src_to_path(m.as_str()))
+        .collect()
+}
+
 /// The `preview` HTML strings anywhere under `v` (a question's, an option's, a
 /// reply's): the only fields a card draws pictures from. Question text and
 /// labels, which can quote a third party's mail or issue, name nothing.
@@ -143,7 +157,7 @@ pub(super) async fn named_by_session(state: &DaemonState, session_id: &str) -> V
         }
     }
     for fragment in &fragments {
-        for p in image_paths_in(fragment) {
+        for p in image_paths_in(fragment).into_iter().chain(video_paths_in(fragment)) {
             let p = PathBuf::from(p);
             if !out.contains(&p) {
                 out.push(p);
@@ -212,6 +226,15 @@ mod tests {
         let mut out = Vec::new();
         collect_sounds(&card, &mut out);
         assert_eq!(out, ["C:/a.wav", "D:/c.ogg"]);
+    }
+
+    #[test]
+    fn a_video_and_its_source_tags_name_their_files_and_an_img_names_no_video() {
+        let html = r#"<video controls src="file:///C:/tmp/demo%20a.mp4"></video>
+            <video poster="C:/p.png" controls><source type="video/mp4" src='D:\clips\b.webm'></video>
+            <video src="https://x.test/c.mp4"></video><video data-src="C:/d.mp4"></video><img src="C:/e.mp4">"#;
+        assert_eq!(video_paths_in(html), ["C:/tmp/demo a.mp4", r"D:\clips\b.webm"]);
+        assert!(image_paths_in(html).iter().all(|p| p != "C:/tmp/demo a.mp4"));
     }
 
     #[test]

@@ -308,6 +308,9 @@ fn build_router(ctx: Arc<RemoteCtx>) -> Router {
         .route("/api/pair", post(pair_device))
         .route("/api/sessions/:id/stream", get(stream_ws))
         .route("/api/preview-render/:id", get(on_preview_render_get))
+        // A video the page streams with range requests (`media_serve.rs`); a <video src> cannot
+        // carry the header, so it self-authenticates with `?token=` like the render route above.
+        .route("/api/media/:id", get(super::media_serve::on_remote_media_get))
         // Global (not session-scoped) live-state stream: the remote
         // equivalent of the internal daemon<->app `subscribe_global` pipe
         // link, so a second remote window sees instances/schedule changes

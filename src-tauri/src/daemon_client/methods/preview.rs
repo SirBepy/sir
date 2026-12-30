@@ -61,6 +61,16 @@ impl PersistentClient {
         let res = self.call("read_image_file", json!({"path": path, "session_id": session_id})).await?;
         serde_json::from_value(res).map_err(|e| bad_shape("read_image_file", e))
     }
+
+    /// Registers one local video and returns the id `/hooks/media/<id>` streams it by.
+    /// The desktop pipe opens any local video; see `daemon/methods/registry/image_read/media.rs`.
+    pub async fn open_media(&self, path: &str, session_id: Option<&str>) -> Result<String, ClientError> {
+        let res = self.call("open_media", json!({"path": path, "session_id": session_id})).await?;
+        res.get("id")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or_else(|| ClientError::Rpc { code: -32000, message: "open_media: no id".into() })
+    }
 }
 
 fn list_previews_params(session_id: Option<&str>) -> Value {

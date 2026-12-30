@@ -83,6 +83,29 @@ pub async fn message_shared_element(
     client.message_shared_element(&id, &element, &text).await.map_err(|e| e.to_string())
 }
 
+/// The URL a `<video>` streams the local video at `path` from, with seeking: the daemon checks the
+/// file once and answers `GET /hooks/media/<id>` with range requests (`daemon/media_serve.rs`).
+/// Through Rust for the same reason as `render_preview_doc`: the webview cannot reach the hook
+/// server's port by `fetch`, but a media element can load its URL.
+#[tauri::command]
+pub async fn media_url(path: String, session_id: Option<String>, state: State<'_, AppState>) -> Result<String, String> {
+    let client = state.client().await.ok_or_else(|| "daemon client not connected".to_string())?;
+    let id = client.open_media(&path, session_id.as_deref()).await.map_err(|e| e.to_string())?;
+    Ok(media_url_for(crate::daemon::claude_config::daemon_hook_port(), &id))
+}
+
+fn media_url_for(port: u16, id: &str) -> String {
+    format!("http://127.0.0.1:{port}/hooks/media/{id}")
+}
+
+#[cfg(test)]
+mod media_url_tests {
+    #[test]
+    fn the_url_points_at_the_hook_servers_media_route() {
+        assert_eq!(super::media_url_for(27182, "ab12"), "http://127.0.0.1:27182/hooks/media/ab12");
+    }
+}
+
 /// Stages a preview document and returns the URL for the panel's iframe. Goes
 /// through Rust because the webview's own `fetch` here is cross-origin, and the
 /// hooks server answers its CORS preflight with 405 - the request never left the

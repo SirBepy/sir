@@ -34,7 +34,7 @@ import { LIGHTBOX_OVERLAY_CLASS } from "../../../shared/chat/lightbox";
 import { setupImageZoomPan } from "../../../shared/chat/image-zoom-pan";
 import { previewDocument } from "./option-preview-doc";
 import {
-  hasFailedLocalImage, inlineLocalImages, localImagePaths, prefetchLocalImages, refreshLocalImages,
+  hasFailedLocalImage, hasLocalMedia, inlineLocalImages, localImagePaths, prefetchLocalImages, refreshLocalImages,
 } from "./option-preview-images";
 import { hasQuestionPreview, previewedOptions } from "./option-previews";
 import type { Question, Selection } from "./types";
@@ -319,7 +319,7 @@ export function createPreviewFullscreen(deps: PreviewFullscreenDeps): PreviewFul
     const gen = ++loadGen;
     const btn = root.querySelector<HTMLElement>('[data-fs="reload"]');
     btn?.classList.remove("is-loading");
-    if (!localImagePaths(fragments).length) return;
+    if (!hasLocalMedia(fragments)) return;
     btn?.classList.add("is-loading");
     const read = force ? refreshLocalImages : prefetchLocalImages;
     void read(fragments, sessionId, promptId).then(() => {
@@ -353,6 +353,9 @@ export function createPreviewFullscreen(deps: PreviewFullscreenDeps): PreviewFul
     // anything, but the parent can read its height to fit a tall page.
     canvas.innerHTML = `<iframe class="auq-fs__frame" sandbox="allow-same-origin" tabindex="-1" aria-hidden="true"></iframe>`;
     const frame = canvas.querySelector<HTMLIFrameElement>(".auq-fs__frame")!;
+    // A page with a video takes the pointer itself: the player's controls (play, seek, volume) are
+    // inside the frame, which otherwise passes every pointer to the zoom and pan layer.
+    frame.classList.toggle("auq-fs__frame--live", /<video\b/i.test(html));
     const fit = () => fitFrameToView(frame, view);
     frame.addEventListener("load", () => {
       fit();

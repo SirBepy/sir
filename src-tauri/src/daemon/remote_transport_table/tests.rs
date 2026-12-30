@@ -129,6 +129,14 @@
         assert!(!allowed("message_shared_element", &Transport::PeerMachine("m".into())));
     }
 
+    /// A video is streamed from the URL of the machine that opened it, so a mirrored chat's
+    /// peer cannot use the host's id.
+    #[test]
+    fn open_media_is_phone_only() {
+        assert!(allowed("open_media", &Transport::Phone));
+        assert!(!allowed("open_media", &Transport::PeerMachine("m".into())));
+    }
+
     #[test]
     fn report_link_journal_is_phone_only() {
         assert!(allowed("report_link_journal", &Transport::Phone));

@@ -236,6 +236,8 @@ pub async fn spawn(state: Arc<DaemonState>) -> Result<u16, HookBindError> {
             post(preview_render::on_preview_render).layer(axum::extract::DefaultBodyLimit::max(crate::daemon::preview::PREVIEW_BODY_BYTES)),
         )
         .route("/hooks/preview-render/:id", get(preview_render::on_preview_render_get))
+        // A local video the desktop page streams with range requests, by the id `open_media` made.
+        .route("/hooks/media/:id", get(crate::daemon::media_serve::on_media_get))
         .route("/permissions/request", post(permission::on_permission_request))
         .route("/questions/request", post(question::on_question_request))
         .route("/questions/withdraw", post(question::on_question_withdraw))

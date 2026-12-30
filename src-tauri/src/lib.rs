@@ -478,6 +478,7 @@ pub fn run() {
             ipc::set_preview_state,
             ipc::message_shared_element,
             ipc::render_preview_doc,
+            ipc::media_url,
             ipc::window::preview::open_preview_window,
             ipc::window::preview::close_preview_window,
             ipc::window::code::open_code_window,

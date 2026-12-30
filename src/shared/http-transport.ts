@@ -105,7 +105,7 @@ const CHAT_STREAM_WATCHDOG_MS = 5_000;
 const WS_CONNECTING = 0;
 const WS_OPEN = 1;
 
-const READ_ONLY_METHOD = /^(list_|get_|load_|read_|resolve_|count_|tail_)|^(context_status|transcript_stats|chat_drains|character_asset_url|project_last_activity_at|answers_state|feed_context|reminders_list|picks_state|chat_quick_view|attention_queue)$/;
+const READ_ONLY_METHOD = /^(list_|get_|load_|read_|resolve_|count_|tail_)|^(open_media|context_status|transcript_stats|chat_drains|character_asset_url|project_last_activity_at|answers_state|feed_context|reminders_list|picks_state|chat_quick_view|attention_queue)$/;
 
 /** Safe to retry: the daemon methods that only read. */
 export function isReadOnlyMethod(method: string): boolean {
@@ -1054,6 +1054,10 @@ export class HttpTransport implements Transport {
       // see remote_preview_render.rs.
       case "render_preview_doc":
         return this.renderPreviewDoc<T>(args);
+      // A local video the page streams with range requests (media_serve.rs). The daemon confines
+      // the path like a picture's; the URL carries the token because a <video src> sets no header.
+      case "media_url":
+        return this.mediaUrl<T>(args, opts);
       // Reopening a put-away main chat: mirrors `ipc::put_away` and `ipc::instances::list_put_away`,
       // so the phone has the same doors as the PC.
       case "list_put_away":
@@ -1326,6 +1330,13 @@ export class HttpTransport implements Transport {
     if (!res.ok) throw new Error(`render_preview_doc failed: ${res.status}`);
     const { id } = (await res.json()) as { id: string };
     const url = `/api/preview-render/${encodeURIComponent(id)}?token=${encodeURIComponent(remoteToken())}`;
+    return url as unknown as T;
+  }
+
+  private async mediaUrl<T>(args: Record<string, unknown>, opts?: CallOptions): Promise<T> {
+    const { id } = await this.rpc<{ id: string }>("open_media", { path: args.path, session_id: args.sessionId ?? args.session_id ?? null }, opts);
+    // Absolute, so a page in a frame with another base (a data: or srcdoc one) still reaches the daemon.
+    const url = new URL(`/api/media/${encodeURIComponent(id)}?token=${encodeURIComponent(remoteToken())}`, location.origin).href;
     return url as unknown as T;
   }
 

@@ -16,7 +16,7 @@ import {
 } from "./code-mode";
 import { forwardToCodeWindow, isPoppedOut, markPoppedOut, isCodeWindow, dockFromCodeWindow } from "./popout";
 import type { SettingsShape } from "../../../shared/state";
-import { setCodeModeOpener } from "../../../shared/chat/code-mode-bridge";
+import { setActiveChatIdProvider, setCodeModeOpener } from "../../../shared/chat/code-mode-bridge";
 import * as shortcuts from "../../../shared/shortcuts";
 import { openQuickOpen } from "./quick-open";
 import { OUTSIDE_DIR, repoRelative } from "./tree";
@@ -110,6 +110,7 @@ function canOpenFile(path: string): boolean {
 }
 
 setCodeModeOpener((target) => void enterCodeMode(target), canOpenFile);
+setActiveChatIdProvider(() => provider?.()?.sessionId ?? null);
 shortcuts.register("code-mode", toggleCodeMode);
 shortcuts.register("code-mode-popout", togglePopOut);
 shortcuts.register("quick-open", quickOpenFile);

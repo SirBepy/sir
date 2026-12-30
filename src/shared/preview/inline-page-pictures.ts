@@ -15,6 +15,7 @@
 // A background caller (one that keeps the staged page) throws instead, so it never caches a page with a gap.
 
 import { dropPromptImages, inlineLocalImages, localImagePaths, preloadLocalImage, prefetchLocalImages } from "../../views/sessions/permission-modal/option-preview-images";
+import { localVideoPaths, preloadLocalVideo } from "../../views/sessions/permission-modal/option-preview-videos";
 
 const READ_BUDGET_MS = 10_000;
 
@@ -32,7 +33,9 @@ export interface InlineOptions {
  *  the files. */
 export async function inlinePagePictures(html: string, sessionId: string | null | undefined, opts: InlineOptions = {}): Promise<string> {
   const paths = localImagePaths([html]);
-  if (!paths.length) return html;
+  // A local video is swapped for its streaming URL by the same pass (option-preview-videos.ts).
+  const videos = localVideoPaths([html]);
+  if (!paths.length && !videos.length) return html;
   const sid = sessionId ?? undefined;
   const key = `page-pictures:${++seq}`;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -41,13 +44,14 @@ export async function inlinePagePictures(html: string, sessionId: string | null 
     // waiting for a sibling read that hangs.
     const reads: Promise<boolean> = opts.background
       ? new Promise<boolean>((resolve) => {
-          let left = paths.length;
-          for (const p of paths) {
-            void preloadLocalImage(p, sid, key).then((ok) => {
-              if (!ok) resolve(false);
-              else if (--left === 0) resolve(true);
-            });
-          }
+          let left = paths.length + videos.length;
+          const one = (ok: boolean): void => {
+            if (!ok) resolve(false);
+            else if (--left === 0) resolve(true);
+          };
+          for (const p of paths) void preloadLocalImage(p, sid, key).then(one);
+          // A refused video keeps its file URL; only a dropped link is a gap worth waiting out.
+          for (const v of videos) void preloadLocalVideo(v, sid, key, true).then((r) => one(r !== "link-lost"));
         })
       : prefetchLocalImages([html], sid, key).then(() => true);
     const budget = new Promise<"late">((resolve) => { timer = setTimeout(() => resolve("late"), READ_BUDGET_MS); });

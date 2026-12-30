@@ -5,6 +5,7 @@
 import { escapeHtml } from "../../shared/escape-html";
 import { scrollbarHead } from "../../shared/scrollbar-frame";
 import { basename } from "../../shared/path-utils";
+import { fileUrlOf } from "../../shared/local-src-path";
 import { FRAME_MENU_SCRIPT } from "../../shared/image-menu/frame-script";
 import { rememberImagePath } from "../../shared/image-menu/image-paths";
 import { PAGE_STATE_SCRIPT } from "./preview-page-state";
@@ -112,6 +113,10 @@ export type FileDocument =
   | { kind: "markdown"; path: string; renderedHtml: string; source: string; truncated: boolean }
   | { kind: "code"; path: string; source: string; truncated: boolean }
   | { kind: "image"; path: string; src: string }
+  // The page names the file by its file: URL and the stage swaps in the streaming URL when it draws
+  // (inline-page-pictures.ts), so a page kept in the preview history never holds an id that dies with
+  // the daemon, and each client asks for the URL its own transport can reach.
+  | { kind: "video"; path: string }
   | { kind: "error"; path: string; message: string };
 
 // Literal colours for the same reason as `wrapFragmentIfNeeded`: the page is an opaque origin.
@@ -141,7 +146,8 @@ pre.pf-body,.pf-body pre,.pf-source{margin:0;padding:12px;background:#1d1d29;bor
 .pf-body .md-quote-colon{display:none}
 .pf-note{margin:12px 0 0;color:#e0b050;font-size:13px}
 .pf-error{padding:16px;border:1px solid #6b2b36;border-radius:6px;background:#2a1519;color:#ffd7d7}
-.pf-img{display:block;max-width:100%;margin:0 auto;background:repeating-conic-gradient(#222 0 25%,#2a2a2a 0 50%) 0 0/16px 16px}`;
+.pf-img{display:block;max-width:100%;margin:0 auto;background:repeating-conic-gradient(#222 0 25%,#2a2a2a 0 50%) 0 0/16px 16px}
+.pf-video{display:block;width:100%;max-height:calc(100vh - 64px);margin:0 auto;background:#000;border-radius:6px}`;
 
 /** The HTML page the Preview panel shows for a file: markdown rendered with a Source switch, an
  *  image, code as monospace, or a plain error box, so a file that cannot be shown is never a blank panel. */
@@ -156,6 +162,8 @@ export function buildFilePreviewHtml(doc: FileDocument): string {
     // The image menu looks the file up here: the page itself is never believed about paths.
     rememberImagePath(doc.src.slice(doc.src.indexOf(",") + 1), doc.path);
     body = `${head("")}<img class="pf-img" alt="${name}" src="${escapeHtml(doc.src)}">`;
+  } else if (doc.kind === "video") {
+    body = `${head("")}<video class="pf-video" controls preload="metadata" src="${escapeHtml(fileUrlOf(doc.path))}">This video cannot be played here.</video>`;
   } else if (doc.kind === "code") {
     body = `${head("")}<pre class="pf-body" data-pf-view="source">${escapeHtml(doc.source)}</pre>${note(doc.truncated)}`;
   } else {

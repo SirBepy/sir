@@ -13,6 +13,7 @@
 //! (`named.rs`), exactly that file and nothing beside it, so a card whose
 //! pictures sit in a scratch folder still draws on the paired machine.
 
+mod media;
 mod named;
 
 use crate::daemon::machines::is_local_session;
@@ -139,6 +140,7 @@ fn allowed_roots(state: &DaemonState) -> Vec<PathBuf> {
 }
 
 pub fn register_image_read(router: &mut Router, state: Arc<DaemonState>) {
+    media::register_open_media(router, state.clone());
     // `session_id` is optional for a phone, which names no chat. For a peer
     // machine it is required and must be a chat hosted here: the peer reads
     // images for the chat it mirrors, nothing else. It also lets
