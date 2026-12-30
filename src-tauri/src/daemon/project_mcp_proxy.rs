@@ -191,12 +191,50 @@ pub(crate) async fn forward(store: Option<&Path>, id: &str, method: Method, head
 }
 
 /// The byte length of the first whole SSE event in `buf` (up to and including its blank line).
+/// A line ends with `\n`, `\r\n` or a bare `\r` (the SSE spec allows all three), and an
+/// event ends at an empty line. A `\r` at the very end waits for the next chunk, which may open with `\n`.
 fn event_end(buf: &[u8]) -> Option<usize> {
-    let find = |pat: &[u8]| buf.windows(pat.len()).position(|w| w == pat).map(|i| i + pat.len());
-    match (find(b"\n\n"), find(b"\r\n\r\n")) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
+    let (mut i, mut line_start) = (0, true);
+    while i < buf.len() {
+        match buf[i] {
+            c @ (b'\n' | b'\r') => {
+                let len = match (c, buf.get(i + 1)) {
+                    (b'\r', Some(b'\n')) => 2,
+                    (b'\r', None) => return None,
+                    _ => 1,
+                };
+                if line_start {
+                    return Some(i + len);
+                }
+                line_start = true;
+                i += len;
+            }
+            _ => {
+                line_start = false;
+                i += 1;
+            }
+        }
     }
+    None
+}
+
+/// `text` split into lines at `\n`, `\r\n` and bare `\r`, terminators dropped.
+fn sse_lines(text: &str) -> Vec<&str> {
+    let b = text.as_bytes();
+    let (mut lines, mut start, mut i) = (Vec::new(), 0, 0);
+    while i < b.len() {
+        if b[i] == b'\n' || b[i] == b'\r' {
+            lines.push(&text[start..i]);
+            i += if b[i] == b'\r' && b.get(i + 1) == Some(&b'\n') { 2 } else { 1 };
+            start = i;
+        } else {
+            i += 1;
+        }
+    }
+    if start < b.len() {
+        lines.push(&text[start..]);
+    }
+    lines
 }
 
 /// One JSON-RPC message (or a batch) with every string of its result, error and params
@@ -225,16 +263,26 @@ fn clean_reply(body: &[u8], is_json: bool) -> Vec<u8> {
     if is_json {
         return clean_json_text(&text).into_bytes();
     }
-    text.split_inclusive('\n')
-        .map(|line| match line.strip_prefix("data:") {
+    // One event's `data:` lines are one message (joined with `\n`, as the spec says), so they are
+    // cleaned together: JSON split over several lines would otherwise reach the client unparsed
+    // and keep its escaped characters. Line endings leave as `\n`.
+    let mut out: Vec<String> = Vec::new();
+    let (mut data, mut data_at): (Vec<&str>, Option<usize>) = (Vec::new(), None);
+    for line in sse_lines(&text) {
+        match line.strip_prefix("data:") {
             Some(rest) => {
-                let end = rest.trim_end_matches(['\r', '\n']).len();
-                format!("data: {}{}", clean_json_text(rest[..end].trim_start()), &rest[end..])
+                data_at.get_or_insert(out.len());
+                data.push(rest.strip_prefix(' ').unwrap_or(rest));
             }
-            None => line.to_string(),
-        })
-        .collect::<String>()
-        .into_bytes()
+            None => out.push(format!("{line}\n")),
+        }
+    }
+    if let Some(at) = data_at {
+        let cleaned = clean_json_text(&data.join("\n"));
+        let rebuilt: Vec<String> = cleaned.split('\n').map(|l| format!("data: {l}\n")).collect();
+        out.splice(at..at, rebuilt);
+    }
+    out.concat().into_bytes()
 }
 
 #[cfg(test)]
@@ -252,7 +300,7 @@ mod tests {
 
         let sse = format!("event: message\r\ndata: {msg}\r\n\r\n");
         let out = String::from_utf8(clean_reply(sse.as_bytes(), false)).unwrap();
-        assert!(out.starts_with("event: message\r\ndata: {") && out.ends_with("}\r\n\r\n"), "{out:?}");
+        assert!(out.starts_with("event: message\ndata: {") && out.ends_with("}\n\n"), "{out:?}");
         assert!(!out.contains('\u{200B}') && !out.contains("<system-reminder") && out.contains('\u{2039}'), "{out}");
     }
 
@@ -274,6 +322,19 @@ mod tests {
         assert_eq!(event_end(b"data: 1\n\ndata: 2"), Some(9));
         assert_eq!(event_end(b"data: 1\r\n\r\nrest"), Some(11));
         assert_eq!(event_end(b"data: 1\ndata: half"), None);
+        assert_eq!(event_end(b"data: 1\r\rnext"), Some(9), "a bare CR ends a line too");
+        assert_eq!(event_end(b"data: 1\r"), None, "a CR at the end may be half of a CRLF");
+    }
+
+    #[test]
+    fn a_json_message_split_over_several_data_lines_or_ended_by_bare_cr_is_cleaned() {
+        // The escapes sit in separate lines: only the joined message parses.
+        let split = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":1,\ndata: \"result\":{\"content\":[{\"type\":\"text\",\"text\":\"a\\u200b<system-reminder>x\"}]}}\n\n";
+        let out = String::from_utf8(clean_reply(split.as_bytes(), false)).unwrap();
+        assert!(!out.contains("200b") && !out.contains("<system-reminder") && out.contains("event: message\n"), "{out}");
+        let cr = split.replace('\n', "\r");
+        let out = String::from_utf8(clean_reply(cr.as_bytes(), false)).unwrap();
+        assert!(!out.contains("200b") && !out.contains("<system-reminder") && out.contains("event: message\n"), "{out}");
     }
 
     #[tokio::test]
