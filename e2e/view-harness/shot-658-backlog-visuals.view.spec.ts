@@ -188,8 +188,5 @@ test.describe("@shot", () => {
 // Reviewed 2026-12-24 (a question can carry a copy block and an option a sound play chip, pc-2027 and pc-2010): nothing this spec asserts changed, and it passes.
 // Contract re-checked 2026-12-26 after F1: background reads queue 4 at a time and the heads read drafts per shown project.
 // Reviewed 2026-12-28 (the question card's head is the asking chat's project icon with its chat type on the corner, then the card's title or the chat's name; it stays beside the askers picker): run after the change and it passes.
-<<<<<<< HEAD
 // Reviewed 2026-12-30 (http-transport.ts gained an attention_queue case for the phone's Jarvis Feed): what this spec asserts is unchanged.
-=======
 // Reviewed 2026-12-30 (pc-2071: the chat heads' order RPC, the unused sidebar row-exit helpers and the hover card's row-fed state are gone; the open chat's header status class and a chat's card read one shared chat-status-class): what this spec asserts is unchanged, run after it and passing.
->>>>>>> 3d9b20d42 (FIX: remove the chat heads' leftovers (pc-2071 parts A and C): the set_chat_heads_order RPC with its phone transport row, daemon_link handler and http-transport mapping are deleted (an old settings.json's chatHeadsOrder stays an inert extra key, test in settings/store.rs); the card behind a header's chat name reads its state class (chat-status-class.ts) and its scheduled and held lines (scheduled-counts.ts, Instance.held_count) from state instead of a drawn head row, and rowCardHtml drops its li parameter; sidebar-anim.ts loses the unused markSessionExiting, holdFlipOnce and sticky-exit machinery; tests: chat-card-facts, transport table, store)
