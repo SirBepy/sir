@@ -28,10 +28,10 @@
   - Archives %APPDATA%\claude-conductor\interactive-sessions-wdio.json before the sweep: that
     registry accumulates real chats across billed runs and rots chat-flow's sidebar-lookup
     assertions after ~30 ([[project_wdio_suite_traps]] #3).
-  - Warns (does not build, and does not block) if the debug exe is older than the last src-tauri
-    commit - a stale binary makes the whole sweep a silent false green
-    ([[project_wdio_gate_passes_against_stale_binary]]). This script never runs cargo; run
-    `cargo build --manifest-path src-tauri/Cargo.toml` yourself first.
+  - Refuses to start (throws, before any spec and before the headless hop) if the debug exe is
+    older than the last src-tauri or crates commit - a stale binary makes the whole sweep a silent
+    false green ([[project_wdio_gate_passes_against_stale_binary]]); -WhatIf only warns. This script
+    never runs cargo; run `cargo build --manifest-path src-tauri/Cargo.toml` yourself first.
 
   - Runs headless under server_supervisor by default: the script re-launches itself there with its
     whole process tree flagged headless, so both app windows wdio opens for every spec land in the
@@ -212,23 +212,28 @@ function Assert-PortsFree {
     }
 }
 
-# Non-blocking: a stale binary makes the whole sweep a silent false green
-# (project_wdio_gate_passes_against_stale_binary). This script never runs cargo itself.
+# A stale binary tests code that is not the code being released, so every red or green from it says
+# nothing about HEAD (0.2.185 gate: the first sweep ran against an exe built 2026-12-23). That is
+# why a stale exe stops the sweep (-WarnOnly keeps it a warning for a -WhatIf dry run). A missing exe
+# stays a warning: every spec then fails loudly on its own. This script never runs cargo itself.
 function Test-DebugExeFreshness {
+    param([switch]$WarnOnly)
     if (-not (Test-Path $exePath)) {
         Write-Warning "Debug exe not found at $exePath - wdio.conf.js builds dist/ but never builds the Rust binary. Run 'cargo build --manifest-path src-tauri/Cargo.toml' first; this script will not do it for you."
         return
     }
     $exeTime = (Get-Item $exePath).LastWriteTime
     $commitTimeRaw = $null
-    try { $commitTimeRaw = (git -C $repoRoot log -1 --format=%cI -- src-tauri/) 2>$null } catch {}
+    # crates/ is built into the exe too (link-session crates), so a change there makes it stale as well.
+    try { $commitTimeRaw = (git -C $repoRoot log -1 --format=%cI -- src-tauri/ crates/) 2>$null } catch {}
     if (-not $commitTimeRaw) {
         Write-Warning "Could not resolve the last src-tauri commit time; skipping the stale-binary check."
         return
     }
     $commitTime = [DateTimeOffset]::Parse($commitTimeRaw).LocalDateTime
     if ($exeTime -lt $commitTime) {
-        Write-Warning "Debug exe at $exePath (built $exeTime) is OLDER than the last src-tauri commit ($commitTime). The sweep would run against stale code and prove nothing about that commit. Rebuild with 'cargo build --manifest-path src-tauri/Cargo.toml' first; this script never runs cargo itself."
+        $msg = "Debug exe at $exePath (built $exeTime) is OLDER than the last src-tauri commit ($commitTime). The sweep would run against stale code and prove nothing about that commit. Rebuild with 'cargo build --manifest-path src-tauri/Cargo.toml' first; this script never runs cargo itself."
+        if ($WarnOnly) { Write-Warning $msg } else { throw $msg }
     } else {
         Write-Host "Debug exe ($exeTime) is newer than the last src-tauri commit ($commitTime)."
     }
@@ -399,6 +404,10 @@ if ($MyInvocation.InvocationName -ne '.') {
     }
     $plan = Get-SweepPlan -Spec $Spec -Billed ([bool]$Billed) -UseFakeForChat $useFakeForChat -FakeClaudeBin $FakeClaudeBin
 
+    # Before the headless hop, not after: inside the supervisor copy a refusal would only surface as a
+    # missing verdict file. The copy skips it, the launcher already decided.
+    if (-not $InSupervisor) { Test-DebugExeFreshness -WarnOnly:$WhatIfPreference }
+
     # -WhatIf stays in-process: it only prints the plan, and opens no window to hide.
     if (-not $Visible -and -not $InSupervisor -and -not $WhatIfPreference) {
         # $PSCommandPath here is THIS file (wdio-sweep.ps1) - must be passed explicitly, see
@@ -406,7 +415,6 @@ if ($MyInvocation.InvocationName -ne '.') {
         exit (Invoke-SweepInSupervisor -ScriptPath $PSCommandPath)
     }
 
-    Test-DebugExeFreshness
     Assert-PortsFree
     Assert-WdioDriver
     Backup-WdioSessionRegistry

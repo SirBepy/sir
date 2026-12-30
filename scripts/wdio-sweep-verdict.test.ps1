@@ -53,8 +53,25 @@ try {
     $v = Get-WdioVerdict -LogPath $failingLog
     $status = Get-WdioStatus -ExitCode 0 -Failing $v.Failing -SawSummary $v.SawSummary
     if ($status -ne 'FAIL') { $failures += "failing log: expected FAIL, got '$status'" }
+
+    # Case 4: a debug exe older than the last src-tauri/crates commit refuses the sweep (throws), a newer
+    # one passes, and -WarnOnly (the -WhatIf dry run) only warns. Overrides the script-scope $exePath the
+    # function reads; the exe's mtime is set far past or far before any commit.
+    $exePath = Join-Path $env:TEMP "wdio-sweep-test-exe-$stamp.exe"
+    [System.IO.File]::WriteAllText($exePath, 'x')
+    (Get-Item $exePath).LastWriteTime = [DateTime]::new(2001, 1, 1)
+    $threw = $false
+    try { Test-DebugExeFreshness *> $null } catch { $threw = $true }
+    if (-not $threw) { $failures += "stale exe: expected Test-DebugExeFreshness to throw, it returned" }
+    $threw = $false
+    try { Test-DebugExeFreshness -WarnOnly *> $null } catch { $threw = $true }
+    if ($threw) { $failures += "stale exe with -WarnOnly: expected a warning only, it threw" }
+    (Get-Item $exePath).LastWriteTime = (Get-Date).AddDays(1)
+    $threw = $false
+    try { Test-DebugExeFreshness *> $null } catch { $threw = $true }
+    if ($threw) { $failures += "fresh exe: expected no throw, it threw" }
 } finally {
-    Remove-Item -Path $emptyLog, $passingLog, $failingLog -ErrorAction SilentlyContinue
+    Remove-Item -Path $emptyLog, $passingLog, $failingLog, $exePath -ErrorAction SilentlyContinue
 }
 
 if ($failures.Count -gt 0) {
@@ -62,6 +79,6 @@ if ($failures.Count -gt 0) {
     Write-Host "`nRESULT: FAIL ($($failures.Count) check(s))"
     exit 1
 } else {
-    Write-Host "`nRESULT: PASS - NO SUMMARY, OK, and FAIL cases all verified against Get-WdioStatus."
+    Write-Host "`nRESULT: PASS - NO SUMMARY, OK, FAIL and stale/fresh exe cases all verified."
     exit 0
 }
