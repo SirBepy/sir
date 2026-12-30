@@ -373,6 +373,55 @@
         assert!(v.get("note").is_none());
     }
 
+    /// pc-2098: finished subs whose rows are gone (closed after 12 hours, then lost with a
+    /// daemon restart) are still the chat's: `list` and `status` read them from its card log,
+    /// and a respawn carries that log to the successor (`card_log::move_log`).
+    #[tokio::test]
+    async fn a_main_chat_still_lists_and_reads_subs_whose_rows_are_gone_even_after_a_respawn() {
+        let _d = super::super::TempDataDir::new();
+        let (st, main, sent) = setup("tool-gone");
+        let finish = |sub: &str, name: &str, ts: i64| {
+            let card = super::super::card_log::CardEntry {
+                id: format!("finish-{sub}-{ts}"),
+                ts,
+                parent_id: main.clone(),
+                kind: super::super::card_log::KIND_FINISH.into(),
+                sub_id: Some(sub.into()),
+                sub_name: Some(name.into()),
+                verdict: format!("{name} done"),
+                text: format!("{name} summary"),
+                ..Default::default()
+            };
+            serde_json::to_string(&card).unwrap()
+        };
+        let dir = crate::settings::paths::data_dir().unwrap().join("subchats");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{main}.cards.jsonl")), format!("{}\n{}\n", finish("tool-gone-a", "rba-extract", 10), finish("tool-gone-b", "audit-bank", 20))).unwrap();
+
+        // No registry row at all: the old answer was "This chat has no subs yet".
+        let v = call(&st, &main, json!({"action": "list"}), &sent).await;
+        assert_eq!(v["ok"], json!(true), "{v}");
+        assert!(v["subs"].as_array().unwrap().is_empty());
+        let earlier: Vec<&str> = v["earlier"].as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap()).collect();
+        assert_eq!(earlier, ["audit-bank", "rba-extract"], "newest finish first");
+        let s = call(&st, &main, json!({"action": "status", "sub": "rba-extract"}), &sent).await;
+        assert_eq!((s["status"].as_str(), s["summary"].as_str()), (Some("ended"), Some("rba-extract summary")), "{s}");
+
+        // A respawn: the card log moves to the successor, which lists the same subs.
+        let next = "tool-gone-next";
+        chat(&st, next);
+        crate::sessions::chat_config::set_subchats_on(next, true);
+        super::super::card_log::move_log(&main, next);
+        let v = call(&st, next, json!({"action": "list"}), &sent).await;
+        assert_eq!(v["earlier"].as_array().unwrap().len(), 2, "{v}");
+
+        // A live sub with the same id is listed live, not twice.
+        sub(&st, next, "tool-gone-a", "rba-extract", "t");
+        let v = call(&st, next, json!({"action": "list"}), &sent).await;
+        assert_eq!(v["subs"].as_array().unwrap().len(), 1);
+        assert_eq!(v["earlier"].as_array().unwrap().len(), 1, "{v}");
+    }
+
     #[tokio::test]
     async fn send_with_no_joe_message_and_no_text_refuses_and_a_wake_clears_joes_message() {
         let _d = super::super::TempDataDir::new();

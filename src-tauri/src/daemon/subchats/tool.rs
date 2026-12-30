@@ -4,8 +4,10 @@
 //! a mid-chat toggle. A chat with no subs, and a sub itself, get a refusal
 //! naming the fix.
 //!
-//! - `list`: each sub's name, status, tier and one-line task.
-//! - `status {sub}`: its verdict, summary, facts and progress.
+//! - `list`: each sub's name, status, tier and one-line task, plus `earlier`: subs that
+//!   finished and no longer have a row (closed, or lost with a daemon restart), read from
+//!   the card log (`earlier.rs`).
+//! - `status {sub}`: its verdict, summary, facts and progress (an earlier sub: its last finish card).
 //! - `log`: the main chat's decisions log.
 //! - `send {sub | all, writes?, text?, question?}`: passes a message to a sub.
 //!   A `question` marks it as one of Joe's questions: the sub's next finish
@@ -47,6 +49,7 @@ mod view;
 mod send;
 mod held;
 mod remote;
+mod earlier;
 pub use view::*;
 pub(crate) use send::*;
 pub(crate) use held::*;
@@ -207,18 +210,28 @@ where
     }
     let subs = subs_of(state, caller);
     let remote = remote_of(caller);
-    if subs.is_empty() && remote.is_empty() {
+    // Subs that finished and left the registry (closed after 12 hours, or lost with a
+    // daemon restart) are still the chat's: its card log remembers them.
+    let earlier = earlier::of(caller, &subs);
+    if subs.is_empty() && remote.is_empty() && earlier.is_empty() {
         let on = crate::sessions::chat_config::get(caller).is_some_and(|c| c.subchats_on);
         return refusal(if on { NO_SUBS_YET } else { NO_SUBS_MODE_OFF });
     }
     let action = args["action"].as_str().unwrap_or("");
     let sub = args["sub"].as_str().unwrap_or("");
     match action {
-        "list" => list_with_remote(state, &subs, &remote),
+        "list" => {
+            let mut out = list_with_remote(state, &subs, &remote);
+            earlier::add_to_list(&mut out, &earlier);
+            out
+        }
         "status" => match resolve(&subs, sub) {
             Err(e) => match resolve_remote(&remote, sub) {
                 Some(rec) => status_remote(state, rec).await,
-                None => refusal(e),
+                None => match earlier::resolve(&earlier, sub) {
+                    Some(gone) => earlier::status(gone),
+                    None => refusal(e),
+                },
             },
             Ok(_) => status(state, &subs, sub, facts),
         },
