@@ -1,7 +1,8 @@
-// asserts: src/views/voice/voice.ts, src/views/voice/voice.css, src/views/voice/voice-bridge.ts, src/views/voice/voice-format.ts, src/shared/mobile/voice-entry.ts, src/shared/phone-nav.ts, src/shared/mobile/recorder-place.ts
+// asserts: src/views/voice/voice.ts, src/views/voice/voice.css, src/views/voice/voice-bridge.ts, src/views/voice/voice-format.ts, src/shared/mobile/voice-entry.ts, src/shared/phone-nav.ts, src/shared/mobile/recorder-place.ts, src/shared/mobile/voice-note-button.ts, src/views/sessions/session-header.ts
 import { test, expect, type Page } from "@playwright/test";
-import { capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { capture, mountViewPhone, openChat, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
 import { RECORDER_PLACE } from "../../src/shared/mobile/recorder-place";
+import { openJarvis } from "./visual-review-scenes";
 
 // The phone's recorder is a screen of the app (docs/architecture/voice-notes.md, pc-2007 round 4):
 // the bar opens it without leaving the page, it drives the native ConductorVoice bridge alone,
@@ -282,6 +283,49 @@ test.describe("view-harness / the phone's recorder screen", () => {
     if (!RECORDER_PLACE) return;
     const gap = await page.evaluate(() => document.getElementById("phone-nav")!.getBoundingClientRect().top - document.querySelector(".vv-btn")!.getBoundingClientRect().bottom);
     expect(gap).toBeGreaterThan(0);
+  });
+
+  test("Jarvis's header leads with a mic that opens the recorder and shows a note recording; another chat has none (pc-2095)", async ({ page }) => {
+    await fakeBridge(page);
+    await openJarvis(page, "phone", {});
+    const mic = page.locator("#session-pane > .session-header .session-header-lead .voice-note-btn");
+    await expect(page.locator("#session-pane > .session-header .title")).toHaveText("Jarvis");
+    await expect(mic).toBeVisible();
+    // Left-most item of the header, ahead of the title.
+    const header = (await page.locator("#session-pane > .session-header").boundingBox())!;
+    const box = (await mic.boundingBox())!;
+    expect(box.x - header.x).toBeLessThanOrEqual(8);
+    expect(box.x + box.width).toBeLessThanOrEqual((await page.locator("#session-pane > .session-header .title").boundingBox())!.x);
+    await expect(mic).toHaveAttribute("aria-label", "Record a voice note");
+    await page.waitForTimeout(500);
+    await capture(page, "phone-jarvis-voice-button");
+    // A note started from the tile or notification shows on the button.
+    await page.evaluate(() => {
+      const w = window as unknown as VoiceWindow;
+      w.__voice.status = "recording";
+      w.__voice.startedAt = Date.now();
+      w.__ccVoiceChanged?.();
+    });
+    await expect(mic).toHaveClass(/is-recording/);
+    await expect(mic).toHaveAttribute("aria-label", "Voice note recording, open the recorder");
+    await page.evaluate(() => {
+      const w = window as unknown as VoiceWindow;
+      w.__voice.status = "idle";
+      w.__ccVoiceChanged?.();
+    });
+    await expect(mic).not.toHaveClass(/is-recording/);
+    await mic.tap();
+    await expect(page.locator(".view-voice")).toBeVisible();
+    // Another chat keeps the back arrow alone in the lead slot.
+    await go(page, "sessions");
+    await openChat(page, "cc");
+    await expect(page.locator("#session-pane > .session-header .voice-note-btn")).toHaveCount(0);
+  });
+
+  test("a phone browser with no bridge gets no mic on Jarvis (pc-2095)", async ({ page }) => {
+    await openJarvis(page, "phone", {});
+    await expect(page.locator("#session-pane > .session-header .title")).toHaveText("Jarvis");
+    await expect(page.locator(".voice-note-btn")).toHaveCount(0);
   });
 });
 // Reviewed 2026-12-17 (pc-2007 round 7: the recorder's clock runs only while it is on show): what this spec asserts is unchanged, run after it and passing.

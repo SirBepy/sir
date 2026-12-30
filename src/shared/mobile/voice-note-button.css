@@ -1,0 +1,10 @@
+/* The header's voice note button while a note records: the red of a waiting question and a slow pulse,
+   as the phone bar's recorder button wore it (phone-nav.css). */
+.voice-note-btn.is-recording { color: var(--st-question); }
+.voice-note-btn.is-recording i { animation: voice-note-pulse 1.6s ease-in-out infinite; }
+
+@keyframes voice-note-pulse { 50% { opacity: 0.35; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-note-btn.is-recording i { animation: none; }
+}

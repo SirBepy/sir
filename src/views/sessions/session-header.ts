@@ -10,6 +10,7 @@ import { isCodexAccount, isHarnessAccount } from "../../shared/account-chip";
 import { chatListIconHtml } from "./chat-kind-glyph";
 import { chatSlotOf } from "./chats-by-project-model";
 import { hasChatName, projectName, sessionSubtitle } from "./sessions-helpers";
+import { syncJarvisVoiceNote } from "../../shared/mobile/voice-note-button";
 import type { Instance } from "../../types/ipc.generated";
 
 /** The mark in the header's round slot: the icon the project lists give this chat (its type icon while it works, a
@@ -77,6 +78,7 @@ export function syncHeaderName(headerEl: HTMLElement, sess: Instance, animate = 
   // the chat is named (Joe, 2026-12-27: "the icon and then Jarvis and Jarvis" is not necessary).
   const jarvis = sess.jarvis === true;
   headerEl.classList.toggle("is-jarvis", jarvis);
+  syncJarvisVoiceNote(headerEl, jarvis);
   const named = jarvis || hasChatName(sess);
   headerEl.classList.toggle("is-unnamed", !named);
   typeSwap(titleEl, jarvis ? JARVIS_TITLE : named ? sessionSubtitle(sess) : projectName(sess), animate ? {} : { animate: false });
@@ -185,7 +187,7 @@ export class SessionHeader {
     });
   }
 
-  /** Left of the avatar: the header's one back arrow, a level up (subchat-view.ts). Empty on Jarvis. */
+  /** Left of the avatar: the header's one back arrow, a level up (subchat-view.ts). On Jarvis the phone app's voice note button (mobile/voice-note-button.ts), else empty. */
   get leadSlot(): HTMLElement { return this.el.querySelector<HTMLElement>(".session-header-lead")!; }
 
   /** Right end of the header: the sub count on a main chat. The phone's live ⋮

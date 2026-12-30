@@ -14,8 +14,8 @@ import "./phone-nav.css";
 import { getActiveView, showView } from "./navigation";
 import { openJarvisSafely } from "./open-jarvis-safely";
 import { isRemote } from "./transport";
-import { noteRecorderOpened } from "./screen-prefetch";
-import { openVoiceRecorder, voiceEntryAvailable, voiceRecording, watchVoiceChanges } from "./mobile/voice-entry";
+import { voiceEntryAvailable, watchVoiceChanges } from "./mobile/voice-entry";
+import { paintVoiceNote, pressVoiceNote } from "./mobile/voice-note-button";
 import { RECORDER_PLACE } from "./mobile/recorder-place";
 
 export interface PhoneNavInput {
@@ -81,7 +81,7 @@ function create(): HTMLElement {
 
 function press(key: string): void {
   // The recorder is a screen of this app where the bridge can drive it (views/voice), else the shell page.
-  if (key === "voice") { if (getActiveView() !== "voice" && openVoiceRecorder()) noteRecorderOpened(); return; }
+  if (key === "voice") { pressVoiceNote(); return; }
   if (key === "jarvis") { void openJarvisSafely(); return; }
   showView(key);
 }
@@ -89,11 +89,7 @@ function press(key: string): void {
 function paint(): void {
   if (!bar) return;
   const mic = bar.querySelector<HTMLButtonElement>('[data-bar="voice"]')!;
-  mic.hidden = !recorderShown();
-  const live = !mic.hidden && voiceRecording();
-  mic.classList.toggle("is-recording", live);
-  mic.querySelector("i")!.className = live ? "ph-fill ph-microphone" : "ph ph-microphone";
-  mic.setAttribute("aria-label", live ? "Voice note recording, open the recorder" : "Record a voice note");
+  paintVoiceNote(mic, recorderShown());
   const on = phoneNavOn(view);
   for (const btn of bar.querySelectorAll<HTMLElement>("[data-bar]")) {
     const lit = btn.dataset.bar === on;
