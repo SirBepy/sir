@@ -403,4 +403,18 @@ mod interrupt_cleanup_contract {
              expire_prompts_for_session call"
         );
     }
+
+    /// A Stop whose child never answers is only ended by the stop watch's timer, so the
+    /// handler must arm it with a turn gen read before the interrupt is written.
+    #[test]
+    fn cancel_turn_arms_the_stop_watch_with_a_gen_read_before_the_interrupt() {
+        let src = include_str!("core.rs");
+        let body = src.split_once("router.register(\"cancel_turn\"").expect("registered").1;
+        let (gen_read, armed, interrupt) = (
+            body.find("i.turn_gen").expect("the gen is read"),
+            body.find("arm_stop_watch(").expect("the stop watch is armed"),
+            body.find("lifecycle::cancel_turn(").expect("the interrupt is written"),
+        );
+        assert!(gen_read < interrupt && interrupt < armed, "gen, then interrupt, then arm");
+    }
 }
