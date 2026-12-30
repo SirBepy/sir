@@ -10,7 +10,7 @@ import { mountPendingChrome, mountPendingStatusbar, attachPendingRenderer, chang
 import { mountDraftDashboard, unmountDraftDashboard } from "./project-dashboard/draft-dashboard";
 import { wirePendingComposer } from "./pending-pane-composer";
 import { mountDraftSubchats, mountDraftSubchatsCard, revealDraftSubchats, unmountDraftSubchats } from "./draft-subchats";
-import { decorateSubchatHeader } from "./subchat-view";
+import { decorateDraftHeader, decorateSubchatHeader, undecorateDraftHeader } from "./subchat-view";
 import { isTouchPhone } from "../../shared/mobile-viewport";
 
 let _pendingHeader: SessionHeader | null = null;
@@ -31,6 +31,7 @@ export async function renderPendingPane(
   const myMount = state.mountId;
 
   _pendingHeader = mountPendingChrome(pane, placeholderId, project);
+  decorateDraftHeader(_pendingHeader);
   const t0 = performance.now();
   // Statusbar settings reads and the renderer attach are independent waits.
   const statusbarReady = mountPendingStatusbar(pane, project, config, placeholderId, _pendingHeader)
@@ -103,7 +104,9 @@ function rebindPaneHeader(pane: HTMLElement, sessionId: string): void {
   void import("./active-session").then(({ subchatNavFor }) => {
     if (_pendingHeader !== h || state.selectedId !== sessionId) return;
     const live = state.sessions.find((s) => s.session_id === sessionId);
-    if (live) decorateSubchatHeader(h, live, subchatNavFor(pane));
+    if (!live) return;
+    undecorateDraftHeader(h);
+    decorateSubchatHeader(h, live, subchatNavFor(pane));
   });
 
   const messagesEl = pane.querySelector<HTMLElement>(".session-messages");

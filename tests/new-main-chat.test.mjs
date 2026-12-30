@@ -54,6 +54,7 @@ beforeEach(() => {
   state.selectedId = null;
   state.pendingNewSession = null;
   state.dashboardOpen = false;
+  state.projectPage = null;
   state.launchNewChatCallback = vi.fn();
   setPaneRef(document.createElement("div"));
   adoptSubchatsOn("jv");
@@ -103,15 +104,22 @@ describe("Ctrl+O", () => {
     expect(defs["new-chat"]).toBe("");
   });
 
-  it("in a project's chat with no main chat opens a new main chat draft there, which does not go to Jarvis", async () => {
+  // Ctrl+O is the project picker from anywhere (Joe, 2026-12-30); the pick decides the project, not the screen.
+  const pickCv = async () => {
+    expect(startNewSession).toHaveBeenCalled();
+    const pick = startNewSession.mock.calls.at(-1)[1];
+    await pick(null, { path: "C:/Projects/cv", name: "cv-site", rootPath: "C:/Projects/cv" });
+  };
+
+  it("a pick with no main chat opens a new main chat draft there, which does not go to Jarvis", async () => {
     state.sessions = [JARVIS, inst({ session_id: "c1" })];
     state.selectedId = "c1";
     triggerOpenMainChatGlobal();
+    await pickCv();
     await vi.waitFor(() => expect(state.launchNewChatCallback).toHaveBeenCalled());
     const [project, config] = state.launchNewChatCallback.mock.calls[0];
     expect(project).toEqual({ path: "C:/Projects/cv", name: "cv-site" });
     expect(config).toMatchObject({ subchatsOn: true, newMainChat: true });
-    expect(startNewSession).not.toHaveBeenCalled();
 
     // The draft it opens starts a chat of its own; an ordinary draft there goes to Jarvis.
     state.pendingNewSession = { placeholderId: "pending-1", projectPath: "C:/Projects/cv", projectName: "cv-site", config };
@@ -119,21 +127,22 @@ describe("Ctrl+O", () => {
     expect(draftRouteTarget({ model: "opus", effort: "high" })?.viaJarvis).toBe(true);
   });
 
-  it("opens the project's main chat when it has one, instead of a second", async () => {
+  it("a pick that has a main chat opens it, instead of a second", async () => {
     setProjectMainChatsForTest([{ id: "p-cv", path: "C:/Projects/cv", name: "cv-site", mainChatId: "own" }]);
     adoptSubchatsOn("own");
     state.sessions = [JARVIS, inst({ session_id: "own" }), inst({ session_id: "sub", subchat_of: "jv" })];
     state.selectedId = "sub";
     triggerOpenMainChatGlobal();
+    await pickCv();
     await vi.waitFor(() => expect(selectSession).toHaveBeenCalledWith("own", expect.anything()));
     expect(state.launchNewChatCallback).not.toHaveBeenCalled();
   });
 
-  it("opens one draft for a double press, and none when another chat is picked while it loads", async () => {
+  it("opens one draft for a double pick, and none when another chat is picked while it loads", async () => {
     state.sessions = [JARVIS, inst({ session_id: "c1" })];
     state.selectedId = "c1";
     triggerOpenMainChatGlobal();
-    triggerOpenMainChatGlobal();
+    await Promise.all([pickCv(), pickCv()]);
     await vi.waitFor(() => expect(state.launchNewChatCallback).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 0));
     expect(state.launchNewChatCallback).toHaveBeenCalledTimes(1);
@@ -141,10 +150,20 @@ describe("Ctrl+O", () => {
     let release;
     resolveNewChatConfig.mockImplementationOnce(() => new Promise((r) => { release = r; }));
     triggerOpenMainChatGlobal();
+    const picking = pickCv();
     state.selectedId = "jv";
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
     release({ model: "opus", effort: "high", subchatsOn: true });
+    await picking;
     await new Promise((r) => setTimeout(r, 0));
     expect(state.launchNewChatCallback).toHaveBeenCalledTimes(1);
+  });
+
+  it("a pick on another machine is refused with no draft", async () => {
+    triggerOpenMainChatGlobal();
+    const pick = startNewSession.mock.calls.at(-1)[1];
+    await pick(null, { path: "/home/x/cv", name: "cv", machineId: "m" });
+    expect(state.launchNewChatCallback).not.toHaveBeenCalled();
   });
 
   it("opens nothing when the project page it was pressed on is closed while it loads", async () => {
@@ -159,12 +178,36 @@ describe("Ctrl+O", () => {
     expect(state.launchNewChatCallback).not.toHaveBeenCalled();
   });
 
-  it("on Jarvis opens nothing, since Jarvis is no project", () => {
+  it("on Jarvis it opens the project picker and nothing else", () => {
     state.selectedId = "jv";
     triggerOpenMainChatGlobal();
-    expect(startNewSession).not.toHaveBeenCalled();
+    expect(startNewSession).toHaveBeenCalled();
     expect(selectSession).not.toHaveBeenCalled();
     expect(state.launchNewChatCallback).not.toHaveBeenCalled();
+  });
+
+  it("the palette's New chat on a project's page (Jarvis scoped to it) starts that project's main chat and leaves the page", async () => {
+    state.sessions = [JARVIS];
+    state.selectedId = "jv";
+    state.projectPage = { cwd: "C:/Projects/cv", projectId: "p-cv", jarvisId: "jv" };
+    triggerNewSessionGlobal();
+    await vi.waitFor(() => expect(state.launchNewChatCallback).toHaveBeenCalled());
+    const [project, config] = state.launchNewChatCallback.mock.calls[0];
+    expect(project).toEqual({ path: "C:/Projects/cv", name: "cv-site" });
+    expect(config).toMatchObject({ newMainChat: true });
+    expect(startNewSession).not.toHaveBeenCalled();
+    expect(state.projectPage).toBeNull();
+  });
+
+  it("Ctrl+O on a project's page opens the picker, and the page's own project then opens its main chat", async () => {
+    state.selectedId = "jv";
+    state.projectPage = { cwd: "C:/Projects/cv", projectId: "p-cv", jarvisId: "jv" };
+    triggerOpenMainChatGlobal();
+    expect(startNewSession).toHaveBeenCalled();
+    const pick = startNewSession.mock.calls[0][1];
+    await pick(null, { path: "C:/Projects/cv", name: "cv-site", rootPath: "C:/Projects/cv" });
+    expect(state.launchNewChatCallback).toHaveBeenCalled();
+    expect(state.launchNewChatCallback.mock.calls[0][0]).toEqual({ path: "C:/Projects/cv", name: "cv-site" });
   });
 
   it("the palette's New chat on Jarvis still opens the project picker", () => {

@@ -26,7 +26,8 @@ import { confirmPutAway } from "./close-chat";
 import { registerOverlayBack } from "../../shared/back-button";
 import { getActiveView } from "../../shared/navigation";
 import { selectSession } from "./active-session";
-import { goUp } from "./subchat-view";
+import { goUp, leaveDraftForJarvis } from "./subchat-view";
+import { leaveDashboardPage } from "./project-dashboard/dashboard-page";
 
 function discardStuckPending(pane: HTMLElement): void {
   const pending = state.pendingNewSession;
@@ -142,6 +143,17 @@ export function wireChatBack(pane: HTMLElement): () => void {
   return registerOverlayBack(() => {
     if (getActiveView() !== "sessions") return false;
     if (document.querySelector(".view-sessions")?.getAttribute("data-mobile-pane") !== "chat") return false;
+    // A project's page holds no selected chat (it dismounts the pane), so only its own state says it is up;
+    // back leaves it as the page's on-screen arrow does.
+    if (state.dashboardOpen) {
+      leaveDashboardPage(true);
+      return true;
+    }
+    // A draft is in no chat list yet, so it has no instance to step up from, but its arrow goes to Jarvis too.
+    if (state.pendingNewSession && state.pendingNewSession.placeholderId === state.selectedId) {
+      leaveDraftForJarvis();
+      return true;
+    }
     const sess = state.sessions.find((s) => s.session_id === state.selectedId);
     return !!sess && goUp(sess, { open: (id) => selectSession(id, pane) });
   });

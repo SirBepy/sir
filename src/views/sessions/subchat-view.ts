@@ -153,6 +153,26 @@ function prependBack(header: SessionHeader, label: string, sess: Instance, nav: 
   header.leadSlot.prepend(back);
 }
 
+/** A new-chat draft's header lead: the arrow back to Jarvis every live chat but Jarvis has. A draft is not in
+ *  the chat list yet, so `goUp` has no instance to step from; the arrow opens Jarvis directly. */
+export function decorateDraftHeader(header: SessionHeader): void {
+  const back = iconButton("icon-btn sub-back-btn", "ph-arrow-left", "Back to Jarvis");
+  back.dataset.draftBack = "1";
+  back.addEventListener("click", leaveDraftForJarvis);
+  header.leadSlot.prepend(back);
+}
+
+/** The draft's arrow and the phone's back button: open Jarvis, which parks the draft as picking any other chat does. */
+export function leaveDraftForJarvis(): void {
+  void import("./open-jarvis").then((m) => m.openJarvis())
+    .catch((err) => console.error("[subchats] opening Jarvis failed", err));
+}
+
+/** A promoted draft is dressed as a live chat, which brings its own arrow: the draft's goes first. */
+export function undecorateDraftHeader(header: SessionHeader): void {
+  header.leadSlot.querySelector("[data-draft-back]")?.remove();
+}
+
 /** A sub's back control: the arrow and the face of the project it goes back to, in one pill
  *  (Joe, 2026-12-30: "2: Arrow + project face pill"; Jarvis is never drawn as a crumb). Back stays one
  *  step: to the project's main chat. */

@@ -143,4 +143,23 @@ describe("openChatById", () => {
     expect(selectSession).toHaveBeenCalledWith("tapped", expect.anything());
     expect(hasQueuedOpen()).toBe(false);
   });
+
+  it("switches in place, with no re-navigation, while Chats is the view on screen", async () => {
+    activeView = "sessions";
+    const pane = document.createElement("div");
+    setPaneRef(pane);
+    await controls.openChatByIdThen("s2");
+    expect(showView).not.toHaveBeenCalled();
+    expect(closeSettingsPopup).toHaveBeenCalled();
+    expect(selectSession).toHaveBeenCalledWith("s2", pane);
+  });
+
+  it("shows Chats first when another screen is up", async () => {
+    activeView = "dashboard";
+    const pane = document.createElement("div");
+    setPaneRef(pane);
+    await controls.openChatByIdThen("s2");
+    expect(showView).toHaveBeenCalledWith("sessions");
+    expect(selectSession).toHaveBeenCalledWith("s2", pane);
+  });
 });

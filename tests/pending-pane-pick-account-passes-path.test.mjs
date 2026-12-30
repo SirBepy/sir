@@ -22,6 +22,9 @@ vi.mock("../src/views/sessions/project-dashboard/draft-dashboard.ts", () => ({
   unmountDraftDashboard: vi.fn(),
 }));
 vi.mock("../src/views/sessions/active-session-mount.ts", () => ({ wireRenderer: vi.fn() }));
+vi.mock("../src/views/sessions/subchat-view.ts", () => ({
+  decorateDraftHeader: vi.fn(), decorateSubchatHeader: vi.fn(), undecorateDraftHeader: vi.fn(),
+}));
 vi.mock("../src/views/sessions/chat-pane-cache.ts", () => ({ retainChat: vi.fn() }));
 vi.mock("../src/views/sessions/session-header.ts", () => ({ SessionHeader: vi.fn(), projectDashboardOpener: vi.fn() }));
 vi.mock("../src/views/sessions/permission-modal.ts", () => ({

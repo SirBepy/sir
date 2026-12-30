@@ -18,7 +18,7 @@ import { askConfirm } from "../../shared/confirm";
 import type { SessionConfig } from "../../shared/effort-presets";
 import { projectDashboardOpener } from "./session-header";
 import { dashboardPageRepo, leaveDashboardPage } from "./project-dashboard/dashboard-page";
-import { openProjectPage } from "./project-page";
+import { leaveProjectPage, openProjectPage } from "./project-page";
 import { newMainChatTarget, startNewMainChat } from "./new-main-chat";import { backToMain } from "./subchat-view";
 import { isSubchat } from "./sessions-helpers";
 
@@ -101,8 +101,9 @@ export function queueSessionSelect(sessionId: string): void {
 
 /**
  * Open a live chat by session id from outside the Sessions view (the Android
- * shell's notification tap). Mounted: select it in the existing pane. Not
- * mounted: queue it for the next mount, which the view switch triggers.
+ * shell's notification tap, the Feed, the palette). Mounted: select it in the existing pane,
+ * without re-navigating when Chats is the view on screen. Not mounted: queue it for the next
+ * mount, which the view switch triggers.
  */
 export function openChatById(sessionId: string): void {
   void openChatByIdThen(sessionId);
@@ -111,7 +112,10 @@ export function openChatById(sessionId: string): void {
 /** `openChatById` that resolves once the chat is selected, for a caller that then acts inside it (opens its
  *  Backlog panel, or a commit in its Code mode). Resolves at once when the open is only queued for the next mount. */
 export async function openChatByIdThen(sessionId: string): Promise<void> {
-  showView("sessions");
+  // Navigating to the Chats view already on screen would tear a desktop pane down and mount a fresh one
+  // (state and list reset); the switch it skips is what closes Settings over Chats (as selectInChats).
+  if (getActiveView() === "sessions") closeSettingsPopup();
+  else showView("sessions");
   if (_pane) {
     // This open wins over one queued earlier (boot's Jarvis landing), which would
     // otherwise replace it on the first load or the next shown-again.
@@ -197,9 +201,14 @@ export function openFocusedChatDashboard(): void {
  *  Jarvis is the one main chat and a plain new chat there goes to Jarvis. Elsewhere (Jarvis, the
  *  "No project" folder, an empty pane) the project picker, as before. */
 export function triggerNewSessionGlobal(): void {
-  const home = _pane ? newMainChatTarget(dashboardPageRepo()) : null;
+  // The merged page keeps Jarvis selected, which has no project of its own to read: its scope is the page's project.
+  const page = dashboardPageRepo() ?? (state.projectPage ? { cwd: state.projectPage.cwd, projectId: state.projectPage.projectId } : null);
+  const home = _pane ? newMainChatTarget(page) : null;
   if (home) {
-    void startNewMainChat(home, () => { if (state.dashboardOpen) leaveDashboardPage(false); });
+    void startNewMainChat(home, () => {
+      if (state.dashboardOpen) leaveDashboardPage(false);
+      leaveProjectPage();
+    });
     return;
   }
   if (_pane) {
