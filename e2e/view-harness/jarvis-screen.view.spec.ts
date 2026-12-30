@@ -237,7 +237,7 @@ test("desktop: a ninth project scrolls inside the card past eight rows", async (
 test.describe("phone", () => {
   test.use({ hasTouch: true, isMobile: true });
 
-  // The queue is a desktop-pipe read, so the phone's Feed has no other project's asks yet; the Projects card works.
+  // The phone reads the queue like the desktop (a P row); its asks draw in the Feed (tests/jarvis-source-phone-queue.test.mjs), not in a card.
   test("the Projects card keeps P1 and there is no Needs you card", async ({ page }) => {
     await openJarvis(page, "phone", {});
     const pane = page.locator("#session-pane");

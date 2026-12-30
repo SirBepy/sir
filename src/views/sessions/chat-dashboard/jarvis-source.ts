@@ -222,7 +222,12 @@ export class JarvisSource {
       this.items = next;
       if (changed) this.onChange();
     } catch {
-      // A failed read keeps the last list; the next change or tick reads again.
+      // A failed read keeps the last list; the next change or tick reads again. A failed FIRST read (a phone whose PC
+      // refuses the method) ends loading with an empty list, else the Feed shows its skeleton forever.
+      if (this.items === null && !this.disposed) {
+        this.items = [];
+        this.onChange();
+      }
     } finally {
       this.reading = false;
     }

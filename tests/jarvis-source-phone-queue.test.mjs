@@ -38,4 +38,19 @@ describe("the phone's Jarvis Feed reads the attention queue", () => {
     expect(side.loading).toBe(false);
     src.dispose();
   });
+
+  it("ends loading when the first read is refused, and a later read still fills the list", async () => {
+    invokeMock.mockImplementation(async () => {
+      throw new Error("method not allowed");
+    });
+    const changed = vi.fn();
+    const src = new JarvisSource(changed);
+    expect(src.side([], true).loading).toBe(true);
+    src.ensure();
+    await vi.waitFor(() => expect(changed).toHaveBeenCalled());
+    const side = src.side([], true);
+    expect(side.loading).toBe(false);
+    expect(side.asks).toEqual([]);
+    src.dispose();
+  });
 });
