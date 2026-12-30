@@ -171,10 +171,28 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     // A failed write (disk full) leaves a partial temp file; the names are unique, so they
     // would pile up if not removed here.
     std::fs::write(&tmp, bytes)
-        .and_then(|()| std::fs::rename(&tmp, path))
+        .and_then(|()| rename_retrying(|| std::fs::rename(&tmp, path), RENAME_TRIES, RENAME_WAIT))
         .inspect_err(|_| {
             let _ = std::fs::remove_file(&tmp);
         })
+}
+
+const RENAME_TRIES: u32 = 40;
+const RENAME_WAIT: std::time::Duration = std::time::Duration::from_millis(5);
+
+/// On Windows a rename over a file that another writer (or a scanner) has open is refused
+/// with Access denied for a moment; the next try goes through. Any other error is final.
+pub(super) fn rename_retrying(mut rename: impl FnMut() -> io::Result<()>, tries: u32, wait: std::time::Duration) -> io::Result<()> {
+    let mut left = tries;
+    loop {
+        match rename() {
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied && left > 1 => {
+                left -= 1;
+                std::thread::sleep(wait);
+            }
+            other => return other,
+        }
+    }
 }
 
 /// A relative path that stays inside its folder.

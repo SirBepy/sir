@@ -10,7 +10,7 @@ use tempfile::TempDir;
 use super::claude_writer::{flatten, render_hooks};
 use super::entry::{ANTIGRAVITY, CLAUDE};
 use super::import::{import_settings, Sources};
-use super::store::{sha256_hex, HubConfig, Script};
+use super::store::{rename_retrying, sha256_hex, HubConfig, Script};
 use super::{open_or_import, Block, FileStore, HookEntry, HooksState, HubChange, HubStore, Need, Os, Provides, Tokens, Unsupported};
 
 fn fwd(p: &Path) -> String {
@@ -527,6 +527,50 @@ fn chats_writing_the_same_hub_file_together_never_leave_half_a_file() {
     assert_eq!(std::fs::read(f.hub.path().join("hooks/scripts/g.py")).unwrap(), bytes);
     let left: Vec<_> = std::fs::read_dir(f.hub.path().join("hooks/scripts")).unwrap().flatten().map(|e| e.file_name()).collect();
     assert_eq!(left.len(), 1, "no temp file stays behind: {left:?}");
+}
+
+#[test]
+fn a_rename_refused_with_access_denied_is_retried_until_it_goes_through() {
+    let mut refused = 3;
+    let r = rename_retrying(
+        || {
+            if refused > 0 {
+                refused -= 1;
+                return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+            }
+            Ok(())
+        },
+        10,
+        std::time::Duration::ZERO,
+    );
+    assert!(r.is_ok());
+    assert_eq!(refused, 0);
+}
+
+#[test]
+fn a_rename_that_stays_refused_gives_up_and_any_other_error_is_not_retried() {
+    let mut calls = 0;
+    let r = rename_retrying(
+        || {
+            calls += 1;
+            Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+        },
+        4,
+        std::time::Duration::ZERO,
+    );
+    assert!(r.is_err());
+    assert_eq!(calls, 4);
+    let mut calls = 0;
+    let r = rename_retrying(
+        || {
+            calls += 1;
+            Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+        },
+        4,
+        std::time::Duration::ZERO,
+    );
+    assert!(r.is_err());
+    assert_eq!(calls, 1);
 }
 
 #[cfg(unix)]
