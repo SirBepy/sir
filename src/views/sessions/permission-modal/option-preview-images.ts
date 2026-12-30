@@ -22,6 +22,8 @@
 // Raster types only: svg is excluded because it can carry script and external
 // references, and anything but an image extension is never read at all, so a
 // preview cannot be used to pull an arbitrary local file into the frame.
+//
+// Local videos ride the same entry points (inline, prefetch, clear, drop): their own cache is option-preview-videos.ts.
 
 import { invoke } from "../../../shared/ipc";
 import { isLinkError } from "../../../shared/link-error";
@@ -76,7 +78,7 @@ export function seedLocalImage(path: string, sessionId: string | undefined, prom
   rememberImagePath(url.slice(url.indexOf(",") + 1), path);
 }
 
-/** Forgets every picture read for a prompt, and orphans its reads still in flight. */
+/** Forgets every picture and video read for a prompt, and orphans its reads still in flight. */
 export function dropPromptImages(promptId: string): void {
   if (!promptId) return;
   dropPromptVideos(promptId);
