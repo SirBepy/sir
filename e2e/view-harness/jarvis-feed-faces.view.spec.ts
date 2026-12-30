@@ -62,6 +62,26 @@ test.describe("desktop", () => {
     expect(await own.locator(":scope > .fd-tray").count(), "Jarvis's own report can be swiped away").toBe(1);
   });
 
+  test("every face is one tile size: a sparse mark sits inset on it, a picture fills it (the Projects card's rule)", async ({ page }) => {
+    await openJarvis(page, "desktop", { inChats: true, icons: true });
+    const faces = page.locator('#session-pane [data-zone="feed"] button.fd-face');
+    await faces.first().waitFor();
+    // The fit reads each icon's pixels after it paints.
+    await expect(faces.locator(".proj-face[data-proj-fit]")).toHaveCount(await faces.count());
+    // Conductor's own icon is a sparse mark, rodge's squircle and Sir site's square are pictures.
+    const conductor = faces.locator(".proj-face.is-mark").first();
+    await expect(conductor).toBeVisible();
+    expect(await conductor.evaluate((el) => getComputedStyle(el).paddingTop)).toBe("4px");
+    const rodge = page.locator('#session-pane [data-zone="feed"] [data-fd-item="ask:rg1/q2"] .proj-face');
+    await expect(rodge.locator("img")).toHaveCount(1);
+    await expect(rodge).not.toHaveClass(/is-mark/);
+    const boxes = await faces.evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return `${r.width}x${r.height}`; }));
+    expect(new Set(boxes).size).toBe(1);
+    // A picture fills its tile edge to edge.
+    const fill = await rodge.locator("img").evaluate((img) => img.getBoundingClientRect().width / img.closest(".fd-face")!.getBoundingClientRect().width);
+    expect(fill).toBe(1);
+  });
+
   test("hovering a card or its face moves nothing in the card", async ({ page }) => {
     await openJarvis(page, "desktop", { inChats: true });
     const item = page.locator('#session-pane [data-zone="feed"] [data-fd-item="ask:rg1/q2"]');

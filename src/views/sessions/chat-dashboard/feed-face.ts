@@ -22,7 +22,7 @@ export function faceHtml(a: FeedProjectRef, mode: Exclude<FaceMode, null>): stri
   const name = escapeHtml(a.projectName);
   return `<button type="button" class="jv-face fd-face${mode === "inline" ? " is-inline" : ""}" data-act="fd-face" data-open="${escapeHtml(a.openId)}" data-cwd="${escapeHtml(a.cwd)}"${a.machineId ? ` data-machine="${escapeHtml(a.machineId)}"` : ""} data-face="${escapeHtml(sigOf(a))}"`
     + ` aria-label="${name}" data-tip-name="${name}" data-tip-meaning="Open this project">`
-    + `<span class="proj-face" data-proj-face="${escapeHtml(a.cwd)}" data-proj-mono="${name}"${machine}><i class="ph ph-folder"></i></span></button>`;
+    + `<span class="proj-face" data-proj-face="${escapeHtml(a.cwd)}" data-proj-mono="${name}" data-proj-fit${machine}><i class="ph ph-folder"></i></span></button>`;
 }
 
 /** A Jarvis card with no other project behind it (Jarvis's own): an empty slot, so every card starts at one edge. */

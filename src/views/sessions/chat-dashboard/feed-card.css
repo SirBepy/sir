@@ -218,7 +218,8 @@
   border: 0;
   border-radius: 9px;
   overflow: hidden;
-  background: var(--color-surface-alt, var(--color-border));
+  /* The Projects card's tile tint (jarvis-card.css `.jv-ic`): a transparent icon still shows the tile's edge. */
+  background: color-mix(in srgb, var(--color-text) 7%, transparent);
   color: var(--color-text);
   font: inherit;
   font-size: 1rem;
@@ -230,6 +231,16 @@
 }
 .fd-face .proj-face img {
   border-radius: 0;
+}
+/* Every face one tile: a sparse mark (project-icon-fit.ts) sits inset on it, a painted picture fills it. */
+.fd-face .proj-face {
+  box-sizing: border-box;
+}
+.fd-face .proj-face.is-mark {
+  padding: 4px;
+}
+.fd-top > .fd-face .proj-face.is-mark {
+  padding: 3px;
 }
 .fd-face .proj-face.is-monogram {
   font-size: 0.8rem;
