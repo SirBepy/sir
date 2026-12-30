@@ -92,6 +92,10 @@ impl Rules {
             ("CC_PROVIDER".to_string(), provides.provider.to_string()),
             ("CC_HUB_DIR".to_string(), hub_ref.to_string()),
             ("CC_SESSION_ID".to_string(), ctx.session_id.clone()),
+            // The payload is UTF-8 on stdin; a Python hook decodes it in the Windows code page
+            // otherwise, so an em dash or any non-ASCII text slips past its checks.
+            ("PYTHONUTF8".to_string(), "1".to_string()),
+            ("PYTHONIOENCODING".to_string(), "utf-8".to_string()),
         ];
         Rules { entries, provides, ctx, env, warned: Mutex::new(HashSet::new()), calls: Mutex::new(HashMap::new()) }
     }

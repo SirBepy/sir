@@ -387,6 +387,24 @@ async fn a_guard_that_refuses_refuses_the_call_with_its_remedy_and_only_for_matc
     assert!(!m.has_out("got.json"), "a hook whose matcher does not select the tool is not run");
 }
 
+/// A Python hook reads the payload from stdin in the machine's code page unless told otherwise (cp1252
+/// on Windows), where an em dash arrives as three other characters and `em-dash-guard` finds none:
+/// the g9b rig's `send_message` with an em dash was let through (2026-12-30).
+#[tokio::test]
+async fn a_python_guard_reads_the_payload_as_utf8_so_an_em_dash_is_found() {
+    let m = Machine::new(true);
+    let guard = m.script(
+        "em-dash-guard",
+        r#"python -c "import sys; sys.exit(2 if chr(0x2014) in sys.stdin.read() else 0)"; code=$?; [ $code = 2 ] && echo 'an em dash is in the text' >&2; exit $code"#,
+    );
+    let rules = m.rules(&[("PreToolUse", Some("^(mcp__cc_conductor__)?send_message$"), guard)]);
+    let text = format!("alpha {} beta", '\u{2014}');
+    let o = rules.pre_tool("mcp__cc_conductor__send_message", &json!({"kind": "answer", "text": text}), "c1").await;
+    assert_eq!(denied(&o.decision), "an em dash is in the text");
+    let clean = rules.pre_tool("mcp__cc_conductor__send_message", &json!({"kind": "answer", "text": "alpha - beta"}), "c2").await;
+    assert_eq!(clean.decision, Decision::None);
+}
+
 #[tokio::test]
 async fn a_refusal_beats_a_question_and_a_question_beats_nothing_and_an_allow_changes_nothing() {
     let m = Machine::new(true);
