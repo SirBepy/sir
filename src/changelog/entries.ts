@@ -18,6 +18,12 @@
 // split reads only `image`, so a change nobody can see in the UI (a fix, a
 // "not there yet" list) is simply a card without one.
 
+import projectPageCards from "./img/0.2.189/project-page-cards.png";
+import previewProjectPicker from "./img/0.2.189/preview-project-picker.png";
+import feedAnswerInPlace from "./img/0.2.189/feed-answer-in-place.png";
+import ctrlOProjectPicker from "./img/0.2.189/ctrl-o-project-picker.png";
+import subBackPill from "./img/0.2.189/sub-back-pill.png";
+import phoneVoiceNote from "./img/0.2.189/phone-voice-note.png";
 import projectsCardAllProjects from "./img/0.2.188/projects-card-all-projects.png";
 import projectPageDashboard from "./img/0.2.188/project-page-dashboard.png";
 import phoneFeedProjectIcons from "./img/0.2.188/phone-feed-project-icons.png";
@@ -181,6 +187,128 @@ export interface ChangelogEntry {
 }
 
 export const ENTRIES: ChangelogEntry[] = [
+  {
+    version: "0.2.189",
+    date: "2026-12-30",
+    items: [
+      {
+        icon: "ph-squares-four",
+        title: "Project page has its cards back",
+        caption: "A project's page shows its todos chart, previews, ship rows, chat-made cards, and what is due, next up and running.",
+        image: projectPageCards,
+        alt: "A project's page with its Next up list, the Todos chart and the Previews tiles in the right column",
+        details: [
+          "The Todos chart sits under the Plan card again.",
+          "Previews shows up to four live miniatures of the pages the project's chats pushed, and a tile opens the preview.",
+          "Ship lists the project's push and release rows.",
+          "Cards the project's chats made sit under Ship and refresh themselves while the page is open.",
+          "Due and Next up sit under the Plan card, and Running lists the dev servers with their ports.",
+          "Each card can be switched off in Settings, under the dashboard sections, and the Project stats menu row is gone.",
+          "A project's page shows only that project's question cards, while Jarvis's home still shows every chat's.",
+        ],
+      },
+      {
+        icon: "ph-browsers",
+        title: "Previews from every project",
+        caption: "Jarvis's Preview panel lists every project's pages, and its header picks the project, the page and the version.",
+        image: previewProjectPicker,
+        alt: "The Preview panel's header with the project's face, the page name and the version, and its project picker open on three projects",
+        details: [
+          "The picker asks for the project first, then lists that project's pages.",
+          "The header's project face, page name and version are three buttons in one font.",
+          "The header buttons tint under the pointer instead of showing a small arrow.",
+        ],
+      },
+      {
+        icon: "ph-chat-circle-dots",
+        title: "Answer other projects in the Feed",
+        caption: "Another project's question card answers right in Jarvis's Feed, with its options as buttons.",
+        image: feedAnswerInPlace,
+        alt: "A question from another project on Jarvis's Feed with its project's icon and its options as buttons",
+        details: [
+          "A pick waits a moment so you can undo it, then goes out as the card's answer.",
+          "A fired reminder from another project has Done and Snooze right on the Feed.",
+          "Jarvis's answers about a project wear that project's icon.",
+          "A draft one of Jarvis's helpers wrote in another project reaches the Feed, joined with its finish note.",
+          "Needs you holds only what waits on you: a finished helper or a report is never a Needs you row.",
+        ],
+      },
+      {
+        icon: "ph-magnifying-glass",
+        title: "Ctrl+O opens a project",
+        caption: "Ctrl+O opens the project picker from any screen and lands in that project's main chat.",
+        image: ctrlOProjectPicker,
+        alt: "The Pick project window with a search box and two projects listed under it",
+        details: [
+          "A project with no main chat gets a new one.",
+        ],
+      },
+      {
+        icon: "ph-arrow-bend-up-left",
+        title: "Back to the project",
+        caption: "A helper chat's back button is the arrow and its project's face in one pill.",
+        image: subBackPill,
+        alt: "A helper chat's header with a pill holding a back arrow and its project's face",
+        details: [
+          "Back stays one step: from a helper to its project, then from the project to Jarvis.",
+        ],
+      },
+      {
+        icon: "ph-microphone",
+        title: "Voice note from Jarvis on the phone",
+        caption: "The Android app's Jarvis header starts with a Record a voice note button.",
+        image: phoneVoiceNote,
+        alt: "The phone's Jarvis screen with a Record a voice note button at the start of its header",
+        details: [
+          "A note started from the tile or the notification shows there too.",
+          "A phone notification held back because you were at the PC is sent once you have been away for 3 minutes, unless you answered meanwhile.",
+          "The phone's More page on Jarvis keeps only Auto-accept.",
+          "The usage dials keep their last numbers when a read fails instead of going empty.",
+        ],
+      },
+      {
+        icon: "ph-sliders-horizontal",
+        title: "Switch model without a restart",
+        caption: "Picking a model or effort on a running chat switches it in place.",
+        details: [
+          "The chat keeps going on the new pick, with no restart.",
+        ],
+      },
+      {
+        icon: "ph-stop-circle",
+        title: "Stop always stops",
+        caption: "A Stop the chat does not answer is forced after 20 seconds, and background agents keep running.",
+        details: [
+          "The chat restarts and picks up from its history, with a quiet line saying so.",
+        ],
+      },
+      {
+        icon: "ph-film-strip",
+        title: "Videos play in the app",
+        caption: "A local video opens in an in-app player, on the PC and the phone.",
+        details: [
+          "A file chip, a question card or a pushed page that names a video plays it in place.",
+        ],
+      },
+      {
+        icon: "ph-moon",
+        title: "PC stays awake while chats work",
+        caption: "The PC does not idle-sleep while a chat works or a schedule or reminder is due within five minutes.",
+        details: [
+          "A long job no longer stalls because the PC went to sleep partway through.",
+        ],
+      },
+      {
+        icon: "ph-list-checks",
+        title: "Projects card fixes",
+        caption: "One row per project, and a project whose waiting chat is put away keeps its red question count.",
+        details: [
+          "A project with a second main chat no longer draws two rows.",
+          "An open Plan panel on the Projects card redraws live, and a +N fold lists its chats.",
+        ],
+      },
+    ],
+  },
   {
     version: "0.2.188",
     date: "2026-12-29",

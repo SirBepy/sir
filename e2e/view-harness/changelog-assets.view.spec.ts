@@ -3161,3 +3161,166 @@ test.describe("0.2.188 @changelog-assets", () => {
 // Reviewed 2026-12-29 (a project's page is Jarvis's dashboard scoped to the project, project-page.ts): what this spec asserts is unchanged, run after the change; failures that remain here reproduce without it.
 // Reviewed 2026-12-30 (openChatById switches in place on Chats, a new-chat draft's header leads with the arrow to Jarvis, the phone's back leaves a project page and a draft): nothing this spec asserts changed; run after the change and it passes (changelog-assets was not run: it rewrites its pictures).
 // Reviewed 2026-12-30 (the project page's right column gains a Todos chart card, todos zone + ProjectStatsSource): what this spec asserts is unchanged, run after the change; failures that remain here reproduce on HEAD without it.
+
+// 0.2.189: capture-only, gated like the earlier blocks (these write PNGs into src/changelog/img/0.2.189/).
+const V189 = "0.2.189";
+/** The Android WebView's recorder bridge, handed over before the page boots: only there does Jarvis's phone header carry the mic. */
+async function fakeVoiceBridge(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { ConductorVoice: Record<string, unknown> };
+    w.ConductorVoice = {
+      state: () => JSON.stringify({ bridgeVersion: 2, supported: true, status: "idle", recordingId: null, elapsedMs: 0, error: null, micPermission: true }),
+      start: () => '{"ok":true,"result":"started"}', stop: () => '{"ok":true}', list: () => "[]", dismissError: () => '{"ok":true}', openRecorder: () => '{"ok":true}',
+    };
+  });
+}
+test.describe("0.2.189 @changelog-assets", () => {
+  test.skip(!process.env.CC_CHANGELOG_SHOTS, "capture-only, run it with CC_CHANGELOG_SHOTS=1");
+
+  test("0.2.189 A project's page right column holds the new cards", async ({ page }) => {
+    const pv = (id: string, session_id: string, title: string, at: string) => ({ id, slug: `s-${id}`, title, source: "chat", session_id, version: 1, created_at: at, published: null, versions: [], shared: false });
+    const html = `<main style="padding:60px;font-family:system-ui"><h1 style="font-size:96px;margin:0">Header options</h1><div style="display:flex;gap:40px;margin-top:60px"><div style="flex:1;height:420px;border-radius:24px;background:#2a2a3a"></div><div style="flex:1;height:420px;border-radius:24px;background:#3a2a4a"></div></div></main>`;
+    await openJarvis(page, "desktop", {
+      inChats: true, icons: true,
+      invoke: {
+        list_previews: [pv("p1", "cc2", "Project page additions", "2026-12-30T14:00:00Z"), pv("p2", "cc", "Header options", "2026-12-30T12:00:00Z"), pv("p3", "cc3", "Jarvis Projects card", "2026-12-29T09:00:00Z")],
+        get_preview: { id: "p1", slug: "s-p1", title: "x", source: "chat", session_id: "cc", version: 1, created_at: "2026-12-30T14:00:00Z", html },
+        render_preview_doc: `data:text/html;charset=utf-8,${encodeURIComponent(`<body style="margin:0;background:#15151e;color:#e0e0e0">${html}</body>`)}`,
+      },
+    });
+    await page.evaluate(async () => { await (await import("/views/sessions/project-page.ts")).openProjectPage("C:/Projects/conductor", "p-cc"); });
+    await page.locator("#session-pane .cdash-scope:not([hidden])").waitFor();
+    await page.locator('#session-pane [data-zone="todos"] .td-big').waitFor();
+    // The whole page at a window size, so the project's Feed fills the left and the new cards the right.
+    await page.setViewportSize({ width: 1120, height: 700 });
+    await page.locator('#session-pane [data-zone="feed"] [data-fd-item="ask:cc3/q1"]').waitFor({ timeout: 5000 }).catch(() => {});
+    await page.locator('#session-pane [data-zone="nextUp"]').first().evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await page.waitForTimeout(1200);
+    await hideBanner(page);
+    await page.screenshot({ path: path.join(IMG, V189, "project-page-cards.png"), clip: { x: 0, y: 0, width: 1120, height: 700 } });
+  });
+
+  test("0.2.189 The Jarvis Preview header's project picker", async ({ page }) => {
+    const MIN = 60_000;
+    const at = (min: number) => new Date(Date.now() - min * MIN).toISOString();
+    const meta = (id: string, title: string, session_id: string | null, min: number, versions: Array<{ version: number; created_at: string }> = []) => ({
+      id, slug: id, title, source: "chat", session_id, version: versions.length + 1, created_at: at(min), versions, shared: false,
+    });
+    const LIST = [
+      meta("earnin-compare", "Earnin compare", "zng-main", 2, [{ version: 1, created_at: at(30) }]),
+      meta("besties-live-run", "Besties live run", "hub-sub", 14),
+      meta("besties-recap", "Besties recap", "hub-main", 20),
+      meta("jarvis-plan", "Jarvis plan", "jarvis", 40),
+    ];
+    const PANEL = '.sp-panel[data-active="preview"]';
+    await mountView(page, {
+      invoke: {
+        list_previews: LIST,
+        get_preview: { ...LIST[0], html: "<p style='font:16px sans-serif;padding:24px'>Earnin compare page</p>", versions: undefined },
+        render_preview_doc: "about:blank", get_project_icon: null, get_project_tech: null,
+      },
+    });
+    await mountSessionsLayout(page);
+    await page.addStyleTag({ content: ".sb-popover { z-index: 20000 !important; }" });
+    await page.evaluate(async (list) => {
+      const tauri = (window as unknown as { __TAURI__: { core: { invoke: (cmd: string, args: { id?: string }) => Promise<unknown> } } }).__TAURI__;
+      const orig = tauri.core.invoke;
+      tauri.core.invoke = (cmd, args) => (cmd === "get_preview"
+        ? Promise.resolve({ ...list.find((m) => m.id === args.id), html: "<p style='font:16px sans-serif;padding:24px'>page</p>", versions: undefined })
+        : orig(cmd, args));
+      const { state } = await import("/views/sessions/state.ts");
+      state.sessions = [
+        { session_id: "jarvis", name: "Jarvis", kind: "interactive", cwd: "C:/Projects/jarvis", project_id: "p-jv", jarvis: true },
+        { session_id: "zng-main", name: "Earnin compare", kind: "interactive", cwd: "C:/Projects/zng-app", project_id: "p-zng" },
+        { session_id: "hub-main", name: "Hubbub main", kind: "interactive", cwd: "C:/Projects/hubbub", project_id: "p-hub" },
+        { session_id: "hub-sub", name: "Besties live run", kind: "interactive", cwd: "C:/Projects/hubbub", project_id: "p-hub", subchat_of: "hub-main" },
+      ] as never;
+      const w = window as unknown as { __fab: { setSessionScope(id: string, cwd: string): void }; __preview: { open(id?: string): void } };
+      w.__fab.setSessionScope("jarvis", "/p");
+      w.__preview.open();
+    }, LIST);
+    await expect(page.locator(`${PANEL} .pv-name`)).not.toHaveText("No previews yet");
+    await page.locator(`${PANEL} .pv-pick-proj`).click();
+    await expect(page.locator(".pv-history-popover .pv-proj")).toHaveCount(3);
+    await page.waitForTimeout(600);
+    await hideBanner(page);
+    const boxes = [await page.locator(`${PANEL} .pv-head`).boundingBox(), await page.locator(".pv-history-popover").boundingBox()].filter((b): b is NonNullable<typeof b> => !!b);
+    await shootUnion(page, boxes, V189, "preview-project-picker", 24);
+  });
+
+  test("0.2.189 Another project's question on the Feed is answered there", async ({ page }) => {
+    const QUESTION = "Which look for the Projects card?";
+    const pending = [{
+      id: "q1", event: "question-requested", ts: 0, durable: true,
+      payload: { id: "q1", session_id: "cc3", seq: 1, questions: [{ question: QUESTION, options: ["P1 seven slots", "P2 status circles", "P3 work bars"].map((label) => ({ label })) }] },
+    }];
+    await openJarvis(page, "desktop", {
+      inChats: true, icons: true,
+      invoke: { list_pending_prompts: pending, respond_question: true, send_message: null, get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null }, confirm_question_rendered: null },
+    });
+    const item = page.locator('#session-pane [data-fd-item="ask:cc3/q1"]');
+    await item.locator(".fd-yn-b").first().waitFor();
+    await page.waitForTimeout(800);
+    await hideBanner(page);
+    await shoot(page, item, V189, "feed-answer-in-place", 12);
+  });
+
+  test("0.2.189 Ctrl+O opens the project picker", async ({ page }) => {
+    const ALPHA = "C:/Projects/alpha";
+    const BETA = "C:/Projects/beta";
+    const MAIN = sessionInstance({ session_id: "main-1", name: "CV redesign", pid: 101, cwd: ALPHA, project_id: "p-alpha", busy: false, awaiting: "done" });
+    const group = (id: string, p: string, name: string) => ({
+      id, path: p, name, parent_segment: null, avatar: { kind: "none" }, tokens_7d: 0, live: 0,
+      any_automated: false, last_active_at: null, path_exists: true, worktrees: [], last_worktree_path: null, last_start_folder_rel: null,
+    });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await mountView(page, {
+      view: "sessions",
+      invoke: {
+        ...SESSIONS_BASE_INVOKE, list_instances: [MAIN], get_active_sessions: [MAIN],
+        list_projects: [
+          { id: "p-alpha", path: ALPHA, name: "alpha", default_model: null, default_effort: null, main_chat_id: "main-1" },
+          { id: "p-beta", path: BETA, name: "beta", default_model: null, default_effort: null, main_chat_id: null },
+        ],
+        list_subchats_on: ["main-1"], list_project_groups: [group("g-alpha", ALPHA, "alpha"), group("g-beta", BETA, "beta")],
+        list_claude_md_scopes: [], list_accounts: [], project_last_activity_at: 0, count_ai_todos: 0, resolve_project_account: null, get_history: [],
+        load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
+        get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null }, context_status: null, list_slash_commands: [], list_auto_accept: [],
+      },
+    });
+    await page.locator(".view-sessions .sessions-layout").waitFor();
+    await page.keyboard.press("Control+o");
+    const modal = page.locator(".project-picker-modal");
+    await modal.waitFor();
+    await expect(page.locator(".project-picker-row")).toHaveCount(2);
+    await page.waitForTimeout(600);
+    await hideBanner(page);
+    await shoot(page, modal, V189, "ctrl-o-project-picker", 40);
+  });
+
+  test("0.2.189 A sub's back control is the arrow and its project's face in one pill", async ({ page }) => {
+    await openJarvis(page, "desktop", { inChats: true, icons: true });
+    await openChat(page, "cc1");
+    const HEADER = "#session-pane > .session-header";
+    await expect(page.locator(`${HEADER} .session-header-lead .sub-back-btn.sub-back-pill .proj-face`)).toBeVisible();
+    await page.waitForTimeout(800);
+    await hideBanner(page);
+    const h = (await page.locator(HEADER).boundingBox())!;
+    const w = 760;
+    await page.screenshot({ path: path.join(IMG, V189, "sub-back-pill.png"), clip: { x: Math.max(0, h.x), y: Math.max(0, h.y - 6), width: w, height: w / RATIO } });
+  });
+
+  test.describe("phone", () => {
+    test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+    test("0.2.189 Jarvis's phone header leads with the Record a voice note button", async ({ page }) => {
+      await fakeVoiceBridge(page);
+      await openJarvis(page, "phone", {});
+      const mic = page.locator("#session-pane > .session-header .session-header-lead .voice-note-btn");
+      await expect(mic).toBeVisible();
+      await page.waitForTimeout(800);
+      await hideBanner(page);
+      await page.screenshot({ path: path.join(IMG, V189, "phone-voice-note.png"), clip: { x: 0, y: 0, width: 390, height: 244 } });
+    });
+  });
+});
+// 0.2.189 entry added to src/changelog/entries.ts: contract unchanged (reviewed).
