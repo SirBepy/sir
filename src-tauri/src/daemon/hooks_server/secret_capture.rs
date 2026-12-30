@@ -80,15 +80,7 @@ impl ElementInfo {
     /// Only what Joe can see: `raw` without control and invisible formatting characters,
     /// uncapped (a file path must not be cut on the card).
     fn visible(raw: &str) -> impl Iterator<Item = char> + '_ {
-        raw.chars().filter(|c| {
-            !c.is_control()
-                && !matches!(
-                    *c,
-                    '\u{00AD}' | '\u{034F}' | '\u{061C}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}' | '\u{180E}' | '\u{200B}'..='\u{200F}'
-                        | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{2800}' | '\u{3164}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}'
-                        | '\u{FFA0}' | '\u{1D173}'..='\u{1D17A}' | '\u{E0000}'..='\u{E007F}'
-                )
-        })
+        raw.chars().filter(|c| !c.is_control() && !crate::util::foreign_text::is_invisible(*c))
     }
 
     /// The page as the card shows it: origin and path only, and a long opaque path
