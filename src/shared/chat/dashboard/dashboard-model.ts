@@ -41,7 +41,7 @@ export {
 /** Zones Joe can switch off or on in Settings. The value is the default when he
  *  has not chosen: Changes is off for him ("i know i wont be caring about
  *  them", 2026-11-10), the others are on. Any other zone always draws. */
-export const SECTION_DEFAULTS: Readonly<Record<string, boolean>> = { links: true, preview: true, images: true, picks: true, tests: true, todos: true, changes: false };
+export const SECTION_DEFAULTS: Readonly<Record<string, boolean>> = { links: true, preview: true, images: true, picks: true, tests: true, todos: true, previews: true, changes: false };
 
 export function sectionOn(sections: Readonly<Record<string, boolean>> | undefined, id: string): boolean {
   return sections?.[id] ?? SECTION_DEFAULTS[id] ?? true;
@@ -519,6 +519,21 @@ export function deriveTodos({ input }: DeriveCtx): TodosState | null {
   return side.todoStats?.days.length ? { stats: side.todoStats } : null;
 }
 
+/** A project's Previews card: the pages the project's chats pushed, newest first. */
+export interface ProjectPreviewsState {
+  items: PreviewMeta[];
+}
+
+/** Previews: only on a project's page (Joe, 2026-12-30: "little previews for what kind of previews we have"). The Jarvis chat's
+ *  preview list is unscoped (every project's pages), so the card keeps the ones a chat homed in the project pushed. A project
+ *  with none draws no card. Right column under the Todos card. */
+export function deriveProjectPreviews({ input }: DeriveCtx): ProjectPreviewsState | null {
+  const scope = input.projectScope;
+  if (!scope || !sectionOn(input.sections, "previews")) return null;
+  const items = (input.previews ?? []).filter((m) => !!m.session_id && scope.chatIds.has(m.session_id));
+  return items.length > 0 ? { items } : null;
+}
+
 export type Column = "left" | "right";
 
 interface ZoneDef<T> {
@@ -554,6 +569,7 @@ export const ZONES = {
   plan: zone({ column: "right", order: 10, derive: (ctx) => (ctx.input.projectScope ? scopedPlan(ctx) : ctx.input.jarvis ? null : derivePlan(ctx)) }),
   tests: zone({ column: "right", order: 12, derive: unscoped(deriveTests) }),
   todos: zone({ column: "right", order: 14, derive: deriveTodos }),
+  previews: zone({ column: "right", order: 16, derive: deriveProjectPreviews }),
   links: zone({ column: "right", order: 40, derive: unscoped(deriveLinks) }),
   changes: zone({ column: "right", order: 50, derive: unscoped(deriveChanges) }),
 };

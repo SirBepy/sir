@@ -41,6 +41,9 @@ export class PreviewTiles {
     return ownerTag(owner)?.name ?? (owner === scopeRoot(sid) ? "Main chat" : "Another chat");
   };
 
+  /** The chat that pushed a page, without its project: a project's page already says which project it is. */
+  readonly chatName = (owner: string): string => ownerTag(owner)?.name ?? projectTagOf(owner)?.chat ?? "Another chat";
+
   /** Any push re-reads the list; a burst (a shared mockup's parts) is one read. */
   async subscribe(): Promise<void> {
     try {

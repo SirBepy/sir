@@ -344,6 +344,53 @@
   color: var(--color-text-muted);
 }
 
+/* ---- Project page: Previews card (agreed mock "Project page additions") ---- */
+/* Two columns of miniatures; a tile is the same scaled page the Previews tab draws (.cdash-pv-tile), at the column's width. */
+.pvc-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.pvc-tile {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 3px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--motion-fast) ease, transform var(--motion-fast) ease;
+}
+.pvc-tile .cdash-pv-tile { width: 100%; }
+/* The page fades in once it is staged instead of flashing white first. */
+.pvc-tile .cdash-pv-frame { opacity: 0; transition: opacity var(--motion-base, 0.2s) ease; }
+.pvc-tile .cdash-pv-frame[src] { opacity: 1; }
+.pvc-t {
+  margin-top: 4px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pvc-by {
+  font-size: 10.5px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (hover: hover) {
+  .pvc-tile:hover { background: color-mix(in srgb, var(--color-primary) 10%, transparent); }
+  .pvc-tile:hover .cdash-pv-tile { border-color: var(--color-primary); }
+}
+.pvc-tile:active { background: color-mix(in srgb, var(--color-primary) 18%, transparent); transform: scale(0.98); }
+.pvc-tile:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.pvc-more { margin-top: 4px; }
+
 /* ---- Changes ---- */
 .cdash-change {
   display: flex;

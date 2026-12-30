@@ -892,7 +892,7 @@ export class ChatDashboard {
   }
 
   private renderZones(state: DashboardState, busy: boolean): void {
-    const ctx = { ui: this.ui, busy, quick: this.quickViews.has, idleAt: this.idleAt, previewOwner: this.previews.ownerName, chat: this.chatRef() };
+    const ctx = { ui: this.ui, busy, quick: this.quickViews.has, idleAt: this.idleAt, previewOwner: this.previews.ownerName, previewChat: this.previews.chatName, chat: this.chatRef() };
     const live = new Set<ZoneId>();
     for (const [col, zones] of [[this.leftEl, state.left], [this.rightEl, state.right]] as const) {
       zones.forEach((z, i) => {

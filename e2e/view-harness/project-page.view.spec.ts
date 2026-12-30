@@ -14,8 +14,8 @@ import { openChat } from "./harness";
 
 const CC = "C:/Projects/conductor";
 
-async function openCc(page: Page): Promise<void> {
-  await openJarvis(page, "desktop", { inChats: true });
+async function openCc(page: Page, invoke?: Record<string, unknown>): Promise<void> {
+  await openJarvis(page, "desktop", { inChats: true, invoke });
   await page.evaluate(async (cwd) => {
     await (await import("/views/sessions/project-page.ts")).openProjectPage(cwd, "p-cc");
   }, CC);
@@ -75,6 +75,64 @@ test("narrow window: the Todos chart stacks into the one column at the full widt
   expect(todos!.x + todos!.width).toBeLessThanOrEqual(420);
   await card.scrollIntoViewIfNeeded();
   await page.screenshot({ path: ".for_bepy/screenshots/project-page/todos-narrow.png" });
+});
+
+// Joe, 2026-12-30 (mock "Project page additions"): a Previews card in the right column lists the pages the project's chats pushed as
+// miniatures, from the Jarvis chat's unscoped preview list; another project's pages stay out.
+const pvMeta = (id: string, session_id: string, title: string, at: string) => ({ id, slug: `s-${id}`, title, source: "chat", session_id, version: 1, created_at: at, published: null, versions: [], shared: false });
+const PV_HTML = `<main style="padding:60px;font-family:system-ui"><h1 style="font-size:96px;margin:0">Header options</h1><div style="display:flex;gap:40px;margin-top:60px"><div style="flex:1;height:420px;border-radius:24px;background:#2a2a3a"></div><div style="flex:1;height:420px;border-radius:24px;background:#3a2a4a"></div></div></main>`;
+const PREVIEWS = {
+  list_previews: [
+    pvMeta("p1", "cc2", "Project page additions", "2026-12-30T14:00:00Z"),
+    pvMeta("p9", "rg1", "Triage import", "2026-12-30T13:30:00Z"),
+    pvMeta("p2", "cc", "Header options", "2026-12-30T12:00:00Z"),
+    pvMeta("p3", "cc3", "Jarvis Projects card", "2026-12-29T09:00:00Z"),
+  ],
+  get_preview: { id: "p1", slug: "s-p1", title: "x", source: "chat", session_id: "cc", version: 1, created_at: "2026-12-30T14:00:00Z", html: PV_HTML },
+  render_preview_doc: `data:text/html;charset=utf-8,${encodeURIComponent(`<body style="margin:0;background:#15151e;color:#e0e0e0">${PV_HTML}</body>`)}`,
+};
+
+test("desktop: the Previews card lists only the project's pages as miniatures, under the Todos card, and a tile opens the panel", async ({ page }) => {
+  await openCc(page, PREVIEWS);
+  const pane = page.locator("#session-pane");
+  const card = pane.locator('[data-zone="previews"]');
+  await expect(card.locator(".cdash-h-t")).toHaveText("Previews");
+  await expect(card.locator(".pvc-t")).toHaveText(["Project page additions", "Header options", "Jarvis Projects card"]);
+  await expect(card).not.toContainText("Triage import");
+  await expect(card.locator(".pvc-by").first()).toHaveText(/Plan card/);
+  const [todos, pv] = await Promise.all([pane.locator('[data-zone="todos"]').boundingBox(), card.boundingBox()]);
+  expect(pv!.y).toBeGreaterThan(todos!.y + todos!.height - 1);
+  expect(Math.abs(pv!.x - todos!.x)).toBeLessThan(1);
+  // Each miniature is the staged page, scaled to its tile, in a two-column grid.
+  const frame = card.locator(".cdash-pv-frame").first();
+  await expect(frame).toHaveAttribute("src", /^data:text\/html/);
+  await expect(frame).toHaveCSS("opacity", "1");
+  const tiles = await card.locator(".cdash-pv-tile").evaluateAll((els) => els.map((e) => ({ w: e.clientWidth, scale: getComputedStyle(e).getPropertyValue("--pv-scale"), x: e.getBoundingClientRect().x })));
+  expect(tiles[0]!.w).toBeGreaterThan(100);
+  expect(Math.abs(Number(tiles[0]!.scale) - tiles[0]!.w / 1280)).toBeLessThan(0.002);
+  expect(tiles[1]!.x).toBeGreaterThan(tiles[0]!.x + tiles[0]!.w);
+  const opened = page.evaluate(() => new Promise<{ slug: string; id: string }>((r) => window.addEventListener("cc-preview-open", (e) => r((e as CustomEvent).detail), { once: true })));
+  await card.locator(".pvc-tile").nth(1).click();
+  expect(await opened).toEqual({ slug: "s-p2", id: "p2" });
+  await page.screenshot({ path: ".for_bepy/screenshots/project-page/previews-desktop.png" });
+});
+
+test("narrow window: the Previews card stacks into the one column and its miniatures rescale to the tile", async ({ page }) => {
+  await openCc(page, PREVIEWS);
+  await page.setViewportSize({ width: 420, height: 900 });
+  const card = page.locator('#session-pane [data-zone="previews"]');
+  await expect(card.locator(".pvc-tile")).toHaveCount(3);
+  const [plan, pv] = await Promise.all([page.locator('#session-pane [data-zone="plan"]').boundingBox(), card.boundingBox()]);
+  expect(Math.abs(pv!.x - plan!.x)).toBeLessThan(1);
+  expect(pv!.x + pv!.width).toBeLessThanOrEqual(420);
+  await card.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: ".for_bepy/screenshots/project-page/previews-narrow.png" });
+});
+
+test("desktop: a project whose chats pushed no page draws no Previews card", async ({ page }) => {
+  await openCc(page, { ...PREVIEWS, list_previews: [pvMeta("p9", "rg1", "Triage import", "2026-12-30T13:30:00Z")] });
+  await expect(page.locator('#session-pane [data-zone="plan"]')).toHaveCount(1);
+  await expect(page.locator('#session-pane [data-zone="previews"]')).toHaveCount(0);
 });
 
 test("desktop: a project with no todo files draws no Todos card", async ({ page }) => {

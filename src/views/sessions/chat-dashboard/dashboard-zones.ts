@@ -59,6 +59,8 @@ export interface ZoneCtx {
   quick?: Partial<Record<QuickViewId, boolean>>;
   /** The name a Previews tab group is labelled with, by the chat that pushed it. */
   previewOwner?: (sessionId: string) => string;
+  /** The chat that pushed a page, for a project page's Previews card (the project is already the page's own). */
+  previewChat?: (sessionId: string) => string;
   /** The chat this dashboard shows: names the asker on the Plan card's missed-question lines. */
   chat?: { id: string; name: string } | null;
 }
@@ -293,6 +295,30 @@ function renderTodos(): string {
   return `<section class="cdash-zone cdash-card cdash-todos"><div class="td-host"></div></section>`;
 }
 
+/** How many pages the project's Previews card mounts: each tile is a live scripted frame plus two IPC calls to stage, so a
+ *  project with dozens ends in a row that opens the panel (which lists them all). Two columns, so an even count fills the grid. */
+const PV_CARD_MAX = 4;
+
+/** One page as a tile of the project's Previews card: the page itself in miniature (preview-tiles.ts stages it), its title,
+ *  and the chat that pushed it. The clock time sits in the tooltip: a ticking age would redraw (and reload) every frame. */
+function projectPreviewTile(m: PreviewMeta, ctx: ZoneCtx): string {
+  const by = m.session_id ? (ctx.previewChat?.(m.session_id) ?? "") : "";
+  const at = m.created_at ? pvStamp(m.created_at) : "";
+  return `<button type="button" class="pvc-tile" data-act="open-preview" data-slug="${escapeHtml(m.slug)}" data-id="${escapeHtml(m.id)}" title="${escapeHtml(m.title)}${at ? `, ${escapeHtml(at)}` : ""}: open in the preview panel">`
+    + `<span class="cdash-pv-tile is-thumb" data-pv-id="${escapeHtml(m.id)}" data-pv-version="${m.version}" style="--pv-w:${PREVIEW_VIEW_W}px"><iframe class="cdash-pv-frame" sandbox="allow-scripts" tabindex="-1" aria-hidden="true"></iframe></span>`
+    + `<span class="pvc-t">${escapeHtml(m.title)}</span>${by ? `<span class="pvc-by">${escapeHtml(by)}</span>` : ""}</button>`;
+}
+
+/** The project page's Previews card (agreed mock "Project page additions"): the newest pages as a two-column grid of
+ *  miniatures, each opening the preview panel on that page. */
+function renderProjectPreviews(s: ZoneState<"previews">, ctx: ZoneCtx): string {
+  const rest = s.items.length - PV_CARD_MAX;
+  const more = rest > 0
+    ? `<button type="button" class="cdash-lrow cdash-lmore pvc-more" data-act="open-preview" data-slug="${escapeHtml(s.items[PV_CARD_MAX]!.slug)}" title="Open the rest in the preview panel"><i class="ph ph-arrow-square-out"></i>${rest} more in the preview panel</button>` : "";
+  return `<section class="cdash-zone cdash-card cdash-pvcard">${head("ph-monitor-play", "Previews")}`
+    + `<div class="pvc-grid">${s.items.slice(0, PV_CARD_MAX).map((m) => projectPreviewTile(m, ctx)).join("")}</div>${more}</section>`;
+}
+
 /** A fixed host like the Feed's: the Usage card (usage-card.ts) draws its dials inside `.ug-host` and patches them in
  *  place, so a re-derive never rebuilds a dial under the pointer. The chart button opens the Dashboard view. */
 function renderUsage(): string {
@@ -309,6 +335,7 @@ export const ZONE_VIEWS: { [K in ZoneId]: (state: ZoneState<K>, ctx: ZoneCtx) =>
   plan: renderPlanZone,
   tests: renderTests,
   todos: renderTodos,
+  previews: renderProjectPreviews,
   links: renderLinks,
   changes: renderChanges,
 };
