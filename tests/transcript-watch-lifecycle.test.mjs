@@ -83,7 +83,7 @@ describe("leaving the Sessions view", () => {
     disposeKeptMock.mockReset();
     teardownState();
     expect(detachMock).toHaveBeenCalledTimes(1);
-    // The parked Jarvis dashboard has no pane to come back to once the view is gone.
-    expect(disposeKeptMock).toHaveBeenCalledTimes(1);
+    // The Jarvis dashboard stays parked: the next mount's pane adopts it, with no queue read (pc-2094).
+    expect(disposeKeptMock).not.toHaveBeenCalled();
   });
 });

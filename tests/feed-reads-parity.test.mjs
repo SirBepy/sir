@@ -63,6 +63,7 @@ const CLASSES = {
   // The Jarvis Projects card's chips and its todos panel (jarvis-facts.ts, projects-card-pops.ts).
   list_ai_backlog: [PM],
   dashboard_snapshot: ["P", "the Jarvis Projects card reads each project's git and todo figures from this PC's own folders, in a desktop window only; a peer never reads this machine's folders by path"],
+  dashboard_card_refresh: ["P", "the project page's chat-made cards rerun a card's stored config by id on this PC (custom-cards-card.ts), the same as its refresh on the desktop; a peer never runs this machine's card commands"],
   attention_queue: ["P", "the Jarvis Feed's every-project asks are this machine's own queue (jarvis-source.ts): Joe's phone reads it, since Jarvis is its home, but a peer never reads another machine's whole list"],
   open_group_in_vscode: [NO_ROW, "a Tauri command that opens VS Code on this PC's own folders from the Projects card's menu; a phone or a peer has nothing to open it on"],
 };
@@ -163,7 +164,7 @@ describe("a Feed write carries the chat's id so the call can reach the host", ()
       for (const [, name, args] of calls) expect(args, `${f} ${name}`).toMatch(/sessionId/);
     }
     // The reminder source sends its chat beside the id (reminder-source.ts `call`).
-    expect(read("src/views/sessions/chat-dashboard/reminder-source.ts")).toMatch(/invoke<ReminderReply>\(method,\s*\{\s*id,\s*sessionId:\s*this\.chat\s*\}/);
+    expect(read("src/views/sessions/chat-dashboard/reminder-source.ts")).toMatch(/invoke<ReminderReply>\(method,\s*\{\s*id,\s*sessionId:\s*chat\s*\}/);
     // And the Tauri wrappers hand it on to the daemon.
     const ipc = read("src-tauri/src/ipc/reminders.rs");
     for (const m of ["reminder_done", "reminder_snooze", "reminder_undo"]) {
