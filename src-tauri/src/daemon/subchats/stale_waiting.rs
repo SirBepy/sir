@@ -16,8 +16,8 @@
 //! `#[serde(default)]`, an unreadable file kept as `.bad`), so a restart neither wakes twice nor
 //! restarts the clocks. The label the chat gave is kept in memory only: after a restart the wake
 //! does not name it and the Joe exemption is lost with it, so a chat that waits on Joe may get the
-//! one wake, whose text asks it to say who it waits on (its new label then exempts it). A mark
-//! older than [`RECARD_SECS`] is dropped, so a wait a day later is woken afresh.
+//! one wake, whose text asks it to say who it waits on (its new label then exempts it). A chat is
+//! woken once until it settles (done, a question, ended); after that only Joe's row repeats.
 
 use super::card_log::{self, Alert, AlertText};
 use crate::daemon::state::DaemonState;
@@ -147,9 +147,10 @@ fn plan(stale: &[String], settled: &dyn Fn(&str) -> bool, now: i64) -> Due {
     let mut due = Due::default();
     for id in stale {
         let entry = store.entry(id.clone()).or_default();
-        // A chat idle again a day after its last wake or row is on a new wait, not the one it was told about.
+        // A chat idle again a day after its last wake or row was already told once: Joe's row is due again, a
+        // second billed wake for the same chat is not (it would only answer "still waiting", every day).
         if entry.woken_at != 0 && now - entry.woken_at.max(entry.carded_at) >= RECARD_SECS {
-            *entry = Entry::default();
+            entry.carded_at = 0;
         }
         if entry.woken_at == 0 {
             entry.woken_at = now;

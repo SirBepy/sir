@@ -169,7 +169,7 @@ async fn a_chat_that_settles_forgets_its_mark_so_a_later_wait_is_woken_again() {
 }
 
 #[tokio::test]
-async fn a_wait_a_day_after_the_last_wake_is_a_new_wait_and_is_woken_again() {
+async fn a_chat_idle_a_day_after_its_last_row_gets_the_row_again_but_no_second_wake() {
     let _d = TempDataDir::new();
     let st = state();
     waiting_chat(&st, "sw-day");
@@ -177,8 +177,9 @@ async fn a_wait_a_day_after_the_last_wake_is_a_new_wait_and_is_woken_again() {
     tick_with(&st, t0(), &last).await;
     tick_with(&st, t0() + chrono::Duration::minutes(40), &last).await;
     let next = tick_with(&st, t0() + chrono::Duration::hours(25), &last).await;
-    assert_eq!(next.wake, ["sw-day"]);
-    assert_eq!(wakes(&st, "sw-day").len(), 2);
+    assert!(next.wake.is_empty(), "{next:?}");
+    assert_eq!(next.card, ["sw-day"]);
+    assert_eq!(wakes(&st, "sw-day").len(), 1, "the wake is billed once per wait");
 }
 
 #[test]
