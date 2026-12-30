@@ -110,8 +110,10 @@ export class ReminderSource {
     }
   }
 
-  /** Joe cleared a card (Done) or moved it (Snooze): it is so now, and the daemon is told. Returns what takes it back. */
-  act(kind: ReminderAction, id: string, key: string): { undo: () => boolean } {
+  /** Joe cleared a card (Done) or moved it (Snooze): it is so now, and the daemon is told. Returns what takes it back.
+   *  `chat` is the chat the reminder shows in when that is not the shown one (another project's reminder on Jarvis's Feed):
+   *  the shown chat's list holds no such item, so only the daemon is told. */
+  act(kind: ReminderAction, id: string, key: string, chat: string | null = this.chat): { undo: () => boolean } {
     const before = this.items.find((r) => r.id === id);
     this.edits++;
     // Done keeps the item (as cleared) so History can name it; a snoozed reminder is no card until it is due again.
@@ -119,7 +121,7 @@ export class ReminderSource {
       ? this.items.map((r) => (r.id === id ? { ...r, state: "done" as const } : r))
       : this.items.filter((r) => r.id !== id);
     this.busy++;
-    const sent = this.call(kind === "done" ? "reminder_done" : "reminder_snooze", id).then((ok) => {
+    const sent = this.call(kind === "done" ? "reminder_done" : "reminder_snooze", id, chat).then((ok) => {
       if (!ok) {
         this.putBack(before);
         this.deps.unsent(key);
@@ -133,7 +135,7 @@ export class ReminderSource {
         this.busy++;
         void sent.then(async (landed) => {
           // The first send failed: nothing happened at the daemon, so there is nothing to take back.
-          if (landed) await this.call("reminder_undo", id);
+          if (landed) await this.call("reminder_undo", id, chat);
           this.settle();
         });
         return true;
@@ -159,10 +161,10 @@ export class ReminderSource {
   }
 
   /** One of the three daemon calls; true when the daemon did it. A refusal or a failed link says so in a toast. */
-  private async call(method: "reminder_done" | "reminder_snooze" | "reminder_undo", id: string): Promise<boolean> {
+  private async call(method: "reminder_done" | "reminder_snooze" | "reminder_undo", id: string, chat: string | null): Promise<boolean> {
     try {
       // The chat id rides along so a mirrored chat's call is forwarded to the machine that holds the reminder.
-      const reply = await invoke<ReminderReply>(method, { id, sessionId: this.chat });
+      const reply = await invoke<ReminderReply>(method, { id, sessionId: chat });
       if (reply?.ok === true) return true;
       showToast(`Not saved: ${reply?.error ?? "the daemon refused it"}`);
     } catch (err) {

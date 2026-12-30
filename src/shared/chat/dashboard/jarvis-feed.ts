@@ -9,8 +9,8 @@ import type { TopicCandidate } from "./topic-keys";
 import type { TopicKind } from "./topic-kind";
 import type { JarvisAsk, JarvisAskKind, JarvisParkedDraft, JarvisSide } from "./jarvis-model";
 
-/** How each kind of ask draws as a Feed card. A reminder of another chat carries none of its own buttons here (the reminder's
- *  source is that chat's), so it is a plain card. A draft with an id becomes a draft row in `askCandidate`. */
+/** How each kind of ask draws as a Feed card. A draft with an id becomes a draft row and a reminder with an id a reminder
+ *  row (Done and Snooze) in `askCandidate`; without one each stays a plain card. */
 const SHAPE: Readonly<Record<JarvisAskKind, { kind: FeedKind; tone: FeedTone; topicKind: TopicKind; title: string }>> = {
   question: { kind: "other", tone: "primary", topicKind: "question", title: "A question for you" },
   permission: { kind: "other", tone: "primary", topicKind: "question", title: "A permission for you" },
@@ -36,6 +36,9 @@ export function askCandidate(a: JarvisAsk): TopicCandidate {
   // A draft names its id (`SourceRef.id`): its card is a real draft row, read and edited in the store of `ask.chatId`
   // (chat-dashboard.ts reads that store for the Jarvis chat), so Joe opens and copies it here. Without an id it stays a plain card.
   const draft = a.kind === "draft" && a.sourceId ? { kind: "draft" as const, draftId: a.sourceId, draftRecipient: a.text } : null;
+  // A reminder names its id (`SourceRef.id`): its card carries Done and Snooze, which act on the daemon's reminder of
+  // `ask.chatId` (reminder-source.ts). Without an id it stays a plain card.
+  const reminder = a.kind === "reminder" && a.sourceId ? { id: a.sourceId, due: 0, done: false, chatId: a.chatId } : null;
   return {
     key: `ask:${a.id}`, kind: draft ? draft.kind : s.kind, tone: s.tone, topicKind: s.topicKind,
     verdict: a.title.trim() || s.title, text: a.text, at: a.at, order: a.rank,
@@ -44,6 +47,7 @@ export function askCandidate(a: JarvisAsk): TopicCandidate {
     // Every queue item waits on Joe: it breaks a mute, brings a closed topic back and never ages out of the Feed.
     asks: true, ask,
     ...(draft ? { draftId: draft.draftId, draftRecipient: draft.draftRecipient } : {}),
+    ...(reminder ? { reminder } : {}),
   };
 }
 

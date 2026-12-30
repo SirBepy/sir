@@ -47,7 +47,7 @@ export interface FeedDeps {
   /** True in the Jarvis chat, whose Feed holds every project's cards and leads each with its project's face (feed-face.ts). */
   jarvis?(): boolean;
   /** The reminder cards' source: Done and Snooze go to the daemon at once and `undo` sends the one step back (reminder-source.ts). */
-  reminders?: { act(kind: "done" | "snooze", id: string, key: string): { undo: () => boolean } };
+  reminders?: { act(kind: "done" | "snooze", id: string, key: string, chat?: string | null): { undo: () => boolean } };
   /** A put-aside new-chat draft's card (Jarvis Feed): opening it reopens the draft, its x deletes it (pending-flow.ts). */
   parkedDrafts?: { open(id: string): void; discard(id: string): void };
 }

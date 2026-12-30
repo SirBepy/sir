@@ -123,6 +123,9 @@ export interface ReminderRef {
   due: number;
   /** Joe cleared it with Done: the card is History and carries no buttons. */
   done: boolean;
+  /** The chat the reminder shows in, when that is not the chat whose Feed draws the card (another project's reminder on
+   *  Jarvis's Feed): Done, Snooze and undo name it so the daemon (or the host of a mirrored chat) finds the reminder. */
+  chatId?: string;
 }
 
 /** The daemon's open tiny yes/no a card stands for (`ask_user_question` with `kind: "yes_no"`). */

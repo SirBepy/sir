@@ -221,7 +221,7 @@ export class FeedClearing {
     const row = this.host.rows.get(key);
     const ref = row?.reminder;
     if (!row || !ref || row.reason || ref.done || !this.host.deps.reminders) return;
-    const held = this.host.deps.reminders.act(kind, ref.id, row.key);
+    const held = this.host.deps.reminders.act(kind, ref.id, row.key, ref.chatId);
     const words = kind === "done" ? CLEAR_WORDS.ticked : "Snoozed for an hour";
     if (!this.clearAs([key], kind === "done" ? "ticked" : "opened", { cancel: held.undo, words })) held.undo();
   }
