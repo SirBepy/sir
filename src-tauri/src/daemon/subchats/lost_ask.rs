@@ -206,15 +206,23 @@ pub(crate) async fn sweep_with(
         }
         let read_path = path.clone();
         let Ok(found) = tokio::task::spawn_blocking(move || last_ask_in(&read_path)).await else { continue };
-        JUDGED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(id.clone(), written);
-        let Some(ask) = found else { continue };
-        if state.card_was_skipped(&id, &ask.id) || answer_is_queued(state, &id, &ask.id) {
+        // Stamped only on a verdict that holds until the transcript changes: a held answer can be
+        // cleared and a payload can fail for a moment (the final stamp's facts) with the file untouched,
+        // and stamping those would never judge the card again.
+        let judged = || JUDGED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(id.clone(), written);
+        let Some(ask) = found else {
+            judged();
+            continue;
+        };
+        if state.card_was_skipped(&id, &ask.id) || RAISED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.contains(&ask.id)) {
+            judged();
             continue;
         }
-        if RAISED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.contains(&ask.id)) {
+        if answer_is_queued(state, &id, &ask.id) {
             continue;
         }
         let Some(payload) = payload_for(state, &id, &ask).await else { continue };
+        judged();
         RAISED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashSet::new).insert(ask.id.clone());
         log::warn!("subchats: sub {id} ended its turn on question card {} and no card is open, raising it again", ask.id);
         let record = json!({ "id": ask.id, "event": "question-requested", "payload": payload, "durable": true });
@@ -376,6 +384,10 @@ mod tests {
         st.draft_store.add_held(&sub, vec![crate::types::chat::ContentBlock::Text { text }]);
         assert!(sweep_with(&st, later(), &|_| Some(path.clone())).await.is_empty());
         assert!(open_ids(&st).await.is_empty());
+        // The held answer is cleared without reaching the sub: the untouched transcript is judged again.
+        st.draft_store.clear_held(&sub);
+        assert_eq!(sweep_with(&st, later() + Duration::from_secs(5), &|_| Some(path.clone())).await, [sub]);
+        assert_eq!(open_ids(&st).await, ["toolu_h1"]);
     }
 
     /// Claude Code sent no tool_use id for the call: the card has the id the ack names, and an
