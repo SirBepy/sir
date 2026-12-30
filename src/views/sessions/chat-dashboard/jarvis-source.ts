@@ -77,7 +77,10 @@ export function jarvisProjects(sessions: readonly Instance[], now: number = Date
     // dead work as a line that would start (2026-12-29).
     const chats: JarvisChat[] = p.chats.flatMap((c) => {
       const slot = slotOfChat(c);
-      return slot ? [{ id: c.id, name: c.name, isSub: c.isSub, state: slot, note: NOTE_OF[slot] }] : [];
+      // A chat that waits on a sibling or on something of its own sits in the queued slot but is not a held sub, so
+      // its line says what it waits for ("waiting for landing-batch2b"), never "queued" (pc-2108 c).
+      const waits = slot === "queued" && c.subKind !== "queued";
+      return slot ? [{ id: c.id, name: c.name, isSub: c.isSub, state: slot, note: waits ? c.note : NOTE_OF[slot] }] : [];
     });
     if (chats.length === 0) continue;
     // `chatsByProject` makes one entry per main chat, so a project with a live main chat and a put-away one (kept for

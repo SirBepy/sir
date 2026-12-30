@@ -56,6 +56,7 @@ impl TurnEffects for DaemonTurnEffects<'_> {
     // A generic Notification, not a new ChatEvent variant (types/chat.rs is owned elsewhere).
     fn publish_waiting_on(&self, target: &serde_json::Value) {
         log::info!("daemon: session {} waiting on: {target}", self.id());
+        crate::daemon::subchats::stale_waiting::note_target(self.id(), target);
         broadcast::publish(self.session, ChatEvent::Notification {
             kind: "waiting_on".to_string(),
             body: target.to_string(),

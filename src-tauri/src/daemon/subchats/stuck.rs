@@ -229,6 +229,8 @@ pub async fn sweep_now(state: &Arc<DaemonState>, now: DateTime<Utc>, resumed_at:
     }
     // A sub that stopped unfinished and that nothing wakes: its main chat first, Joe's card later.
     super::stranded::tick(state, now, &|inst| file_mtime(state, inst)).await;
+    // A plain chat that reported "waiting" hours ago and that nothing wakes: woken once, then Joe's Feed row.
+    super::stale_waiting::tick(state, now, &|inst| file_mtime(state, inst)).await;
 }
 
 #[cfg(test)]

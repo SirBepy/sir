@@ -47,6 +47,22 @@ describe("queued means a chat that will start", () => {
     expect(byState).toEqual({ works: "working", held: "queued" });
   });
 
+  // pc-2108 c: a sub that said `siblings wait landing-batch2b` and a chat that reported "waiting" sit in the queued
+  // slot, but the daemon holds neither behind a queue, so their line says what they wait for, not "queued".
+  it("a sub waiting on a sibling and a chat that reported waiting say so instead of queued", () => {
+    const all = [
+      ...sessions(),
+      sub("gate", { progress: { declared_wait: "landing-batch2b", declared_wait_on: "works" } }),
+      { session_id: "piggy", name: "piggy", kind: "interactive", project_id: "p-cc", cwd: CC, busy: false, awaiting: "waiting", started_at: "2026-12-20T10:00:00Z" },
+    ];
+    const row = jarvisProjects(all).find((p) => p.name === "claude_conductor");
+    const note = Object.fromEntries(row.chats.map((c) => [c.id, c.note]));
+    expect(note.held).toBe("queued");
+    expect(note.gate).toBe("waiting for landing-batch2b");
+    expect(note.piggy).toBe("waiting");
+    expect(row.chats.filter((c) => c.state === "queued").map((c) => c.id).sort()).toEqual(["gate", "held", "piggy"]);
+  });
+
   it("the project's own list still holds every open chat, each with the state it really has", () => {
     const list = chatsByProject(sessions(), new Set()).find((p) => p.name === "claude_conductor");
     expect(list.chats.map((c) => [c.id, c.state]).sort()).toEqual([["held", "idle"], ["paused", "idle"], ["stopped", "idle"], ["works", "working"]]);

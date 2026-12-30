@@ -74,6 +74,7 @@ pub mod project;
 pub mod queued;
 pub mod remote;
 pub(crate) mod queue_watch;
+pub(crate) mod stale_waiting;
 pub(crate) mod stranded;
 mod resume;
 pub mod retro;

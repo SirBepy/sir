@@ -39,10 +39,12 @@ pub enum Alert {
     VoiceEngine,
     /// Recordings failed transcription for good and wait for Joe's retry (pc-2003 step 7).
     VoiceTranscribe,
+    /// A plain chat said it waits on something and nothing has woken it for hours (pc-2108 b).
+    StaleWaiting,
 }
 
 impl Alert {
-    pub const ALL: [Alert; 10] = [
+    pub const ALL: [Alert; 11] = [
         Alert::Stalled,
         Alert::Stuck,
         Alert::Died,
@@ -53,6 +55,7 @@ impl Alert {
         Alert::RetriesRanOut,
         Alert::VoiceEngine,
         Alert::VoiceTranscribe,
+        Alert::StaleWaiting,
     ];
 
     pub fn slug(self) -> &'static str {
@@ -67,6 +70,7 @@ impl Alert {
             Alert::RetriesRanOut => "retries_ran_out",
             Alert::VoiceEngine => "voice_engine",
             Alert::VoiceTranscribe => "voice_transcribe",
+            Alert::StaleWaiting => "stale_waiting",
         }
     }
 
@@ -282,6 +286,8 @@ fn is_over(state: &DaemonState, alert: Alert, sub_id: &str) -> bool {
         || match alert {
             Alert::HeldMerge => !super::super::pending_merges::get(sub_id).is_some_and(|p| p.cause == super::super::pending_merges::Cause::DirtyFiles),
             Alert::RetriesRanOut => !crate::daemon::net_retry::holds_off_stall_checks(sub_id),
+            // The chat is the subject: it moved (a turn runs) or settled on another status.
+            Alert::StaleWaiting => state.registry.get(sub_id).is_some_and(|i| i.busy || i.awaiting.as_deref() != Some("waiting")),
             _ => false,
         }
 }
@@ -303,7 +309,7 @@ pub(crate) fn reconcile_alerts_in(root: &Path, state: &Arc<DaemonState>) -> usiz
                 let alert = Alert::from_slug(e.alert.as_deref()?)?;
                 let subject = match (&e.sub_id, alert) {
                     (Some(sub), _) => sub.clone(),
-                    (None, Alert::RetriesRanOut) => parent.to_string(),
+                    (None, Alert::RetriesRanOut | Alert::StaleWaiting) => parent.to_string(),
                     (None, _) => return None,
                 };
                 is_over(state, alert, &subject).then_some((alert, e.sub_id))
