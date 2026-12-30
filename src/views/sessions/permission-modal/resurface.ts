@@ -18,6 +18,7 @@ import {
   isAutoAccept,
   askerOfPrompt,
   getSelectedSessionId,
+  inPageScope,
   isForSelectedSession,
   isJarvisChat,
   isQuietPrompt,
@@ -318,7 +319,7 @@ export async function rehydratePendingPrompts(displayId: string): Promise<boolea
   // Everything shown in this window, each asker re-parked under its own id so
   // its slot, sibling queue and answer target stay per asker.
   const byAsker = new Map<string, ReturnType<typeof findPendingPromptsForSession>>();
-  for (const rec of hub ? findAllPendingPrompts(prompts) : findPendingPromptsDisplayedOn(prompts, displayId)) {
+  for (const rec of hub ? findAllPendingPrompts(prompts).filter((r) => inPageScope(r.payload)) : findPendingPromptsDisplayedOn(prompts, displayId)) {
     const askerId = rec.payload.session_id ?? displayId;
     // An asker that already holds a slot keeps it (it may carry a live draft) and its own queue.
     if (hub && peekPendingPrompt(askerId)) continue;

@@ -43,7 +43,7 @@ import {
   hydrateSubchatsOn,
   onSubchatsChange,
   isAutoAccept,
-  isForSelectedSession,
+  isForSelectedPrompt,
   isQuietPrompt,
   markLatestQuestion,
   gateDiag,
@@ -235,7 +235,7 @@ export function handleSecretRequested(payload: SecretRequestedPayload): void {
       return;
     }
   }
-  if (!isForSelectedSession(displayIdOf(payload))) {
+  if (!isForSelectedPrompt(payload)) {
     if (sid) {
       storePendingPrompt(sid, { kind: "secret", payload });
       rerenderSidebar();
@@ -267,7 +267,7 @@ export function handlePermissionRequested(payload: PermissionRequestedPayload): 
   // ASKER's own setting. A sub's prompt must never ride its main chat's
   // auto-accept (that mode is deliberately not handed to chats it starts), so
   // every isAutoAccept below keys on payload.session_id and never on this.
-  if (!isForSelectedSession(displayIdOf(payload))) {
+  if (!isForSelectedPrompt(payload)) {
     if (payload.session_id) {
       // Auto-accept is on for this backgrounded chat: allow NOW rather than
       // parking, so no "needs attention" dot appears for a prompt that will
@@ -400,7 +400,7 @@ export function handleQuestionRequested(payload: QuestionRequestedPayload): void
       return;
     }
   }
-  if (!isForSelectedSession(displayIdOf(payload))) {
+  if (!isForSelectedPrompt(payload)) {
     if (sid) {
       storePendingPrompt(sid, { kind: "question", payload });
       // A parked prompt is a genuine delivery, just like the shown-card branch
@@ -634,6 +634,8 @@ export function installPermissionModalListener(): void {
   // restart. Done before the transport split below so the phone (which has no
   // Tauri event bus) still hydrates its gate.
   void hydrateAutoAccept();
+  // Loaded on demand: the page's project lookup reaches the sidebar's modules, which this file must not import at load.
+  void import("./page-scope").then((m) => m.installPageScope()).catch((e) => console.warn("[page-scope] install failed:", e));
   // The Main chats group is built from the mode flags, which change outside any
   // instance refresh (the menu toggle, this hydrate). Registered here rather
   // than at module scope: state.ts and this file import each other, so gating

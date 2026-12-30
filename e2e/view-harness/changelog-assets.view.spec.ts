@@ -1,3 +1,4 @@
+// Reviewed 2026-12-30 (a project page narrows the Jarvis window's question cards to the project's own, permission-modal/gating.ts and page-scope.ts): capture-only, nothing this spec asserts changed, not run.
 // Reviewed 2026-12-26 (Jarvis home R5a: the Needs you card is gone, so its 0.2.181 capture test was removed, the released picture stays): capture-only, not run.
 // Reviewed 2026-12-25 (Settings S2: Accounts is one flat list, Who does what is its own Settings > Models & effort page): the Accounts and Who does what captures now mount those pages; capture-only, the released pictures stay, not run.
 // Reviewed 2026-12-20 (entries.ts comment about the picture and no-picture sections): capture-only, nothing this spec asserts changed, not run.

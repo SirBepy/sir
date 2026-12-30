@@ -1,6 +1,7 @@
 // asserts: src/views/sessions/project-page.ts, src/views/sessions/chat-dashboard/project-scope-head.ts, src/views/sessions/chat-dashboard/project-scope-source.ts
 // asserts: src/views/sessions/chat-dashboard/chat-dashboard.ts, src/shared/chat/dashboard/project-scope.ts, src/shared/chat/dashboard/dashboard-model.ts
 // asserts: src/views/sessions/active-session-composer.ts, src/views/sessions/state.ts
+// Reviewed 2026-12-30 (a project page narrows the Jarvis window's question cards to the project's own, permission-modal/gating.ts and page-scope.ts, project-page.ts's event constant moved): nothing this spec asserts changed; it opens no project page with another project's card waiting.
 import { test, expect, type Page } from "@playwright/test";
 import { openJarvis } from "./visual-review-scenes";
 import { openChat } from "./harness";

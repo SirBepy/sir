@@ -29,7 +29,7 @@ import {
   markPromptDeferred,
   peekPendingPrompt,
   selectionGuard,
-  isForSelectedSession,
+  isForSelectedPrompt,
   gateDiag,
   unsettleQuestion,
 } from "./gating";
@@ -151,7 +151,7 @@ export async function showQuestionCard(
     // a card for a chat that is not on screen. Callers check the selection at
     // their own moment, which a later await of theirs can outlive; the park
     // above is what shows the card when that chat is opened again.
-    if (!isForSelectedSession(displayIdOf(payload))) {
+    if (!isForSelectedPrompt(payload)) {
       console.warn("[perm-gate] DROPPED question card mount for a chat that is not selected (parked)", { eventSessionId: payload.session_id, ...gateDiag() });
       rerenderSidebar();
       return;

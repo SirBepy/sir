@@ -205,6 +205,34 @@ export function isJarvisChat(id: string | null | undefined): boolean {
   return !!id && state.sessions.some((s) => s.session_id === id && s.jarvis === true);
 }
 
+// A project's page is Jarvis's own window narrowed to one project (Joe, 2026-12-30: "when I am in a project, I do not want to
+// see questions from other projects"). The scope is read through a registered source, not imported: the code that knows a
+// project's chats sits in this file's import cycle (state -> permission-modal).
+let _pageScope: (() => ReadonlySet<string> | null) | null = null;
+
+/** Registers where the open project page's chat ids come from (null when no page is open). */
+export function setPageScopeSource(fn: (() => ReadonlySet<string> | null) | null): void {
+  _pageScope = fn;
+}
+
+/** Whether the Jarvis window offers this prompt's card now: always off a project page, and on one only the project's own
+ *  (its chats and the subs Jarvis ran there) plus Jarvis's own questions. Any other window is not decided here. */
+export function inPageScope(p: { session_id?: string; display_session_id?: string }): boolean {
+  if (!_selectedSessionId || !isJarvisChat(_selectedSessionId)) return true;
+  const ids = _pageScope?.();
+  if (!ids) return true;
+  const asker = p.session_id;
+  if (asker && (asker === _selectedSessionId || ids.has(asker))) return true;
+  // A hidden sub of a project's main chat shows on that chat; a Jarvis sub shows on Jarvis itself, which says nothing about its project.
+  const shownOn = p.display_session_id;
+  return !!shownOn && shownOn !== _selectedSessionId && ids.has(shownOn);
+}
+
+/** `isForSelectedSession` for a whole prompt: the display id's rule, and the project page's narrowing on the Jarvis window. */
+export function isForSelectedPrompt(p: { session_id?: string; display_session_id?: string }): boolean {
+  return isForSelectedSession(displayIdOf(p)) && inPageScope(p);
+}
+
 /** The window whose picker and next-card queue a prompt belongs to right now: the Jarvis window on screen when one is
  *  (it holds every chat's cards), else the prompt's own display chat. */
 export function shownWindowOf(p: { session_id?: string; display_session_id?: string }): string | undefined {
@@ -298,7 +326,7 @@ export function isDeferredPrompt(id: string): boolean {
 /** Every parked slot the window `windowId` offers Joe: `parkedAskersFor`'s, and for the Jarvis window every chat's. */
 export function parkedAskersShownIn(windowId: string): Array<{ askerId: string; prompt: PendingPrompt }> {
   if (!isJarvisChat(windowId)) return parkedAskersFor(windowId);
-  return [..._pendingPrompts].map(([askerId, prompt]) => ({ askerId, prompt }));
+  return [..._pendingPrompts].filter(([, prompt]) => inPageScope(prompt.payload)).map(([askerId, prompt]) => ({ askerId, prompt }));
 }
 
 /** The asker whose parked slot holds the prompt `id`, if any. */

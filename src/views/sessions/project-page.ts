@@ -14,8 +14,8 @@ import { cwdToProjectName } from "./sessions-helpers";
 import { chatHome } from "./chats-by-project-model";
 import { state } from "./state";
 
-/** Fired on `window` when the scoped project changes, so the open Jarvis dashboard redraws. */
-export const PROJECT_PAGE_EVENT = "cc-project-page";
+import { PROJECT_PAGE_EVENT } from "./project-page-event";
+export { PROJECT_PAGE_EVENT };
 
 function notify(): void {
   window.dispatchEvent(new Event(PROJECT_PAGE_EVENT));
