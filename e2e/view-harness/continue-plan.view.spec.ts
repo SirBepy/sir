@@ -511,11 +511,11 @@ test.describe("view-harness / the project dashboard's Open main chat door", () =
     expect(await calls(page, "reopen_main_chat")).toEqual([]);
   });
 
-  // Ctrl+O's chip: with no main chat the door starts one (Joe, 2026-12-29), so it is always there.
+  // With no main chat the door starts one (Joe, 2026-12-29), so it is always there.
   test("a project with no main chat gets the door, which starts one", async ({ page }) => {
     await openPage(page, [OTHER], null);
     await expect(page.locator(".pd-qa-host.is-page [data-pd-new-chat]")).toBeVisible();
-    await expect(door(page)).toHaveAttribute("title", "Starts this project's own main chat, not sent to Jarvis (Ctrl+O)");
+    await expect(door(page)).toHaveAttribute("title", "Starts this project's own main chat, not sent to Jarvis");
   });
 });
 

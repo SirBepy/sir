@@ -1,4 +1,4 @@
-// Ctrl+O and the project page's "Open main chat": the main chat of the project on screen, a new one
+// Ctrl+O (after the project picker) and the project page's "Open main chat": a project's main chat, a new one
 // when it has none. Jarvis is the one main chat, so an ordinary new chat in a project goes to Jarvis;
 // this is the way to talk to a project directly, in its own folder with its own account and API
 // services. A new one's draft carries `newMainChat`, which keeps it from routing (draft-subchats.ts).
@@ -14,7 +14,7 @@ export interface MainChatHome {
   name: string;
 }
 
-/** The project Ctrl+O opens the main chat of: the project page on screen (`page`), else the open
+/** The project the palette's New chat starts a main chat in: the project page on screen (`page`), else the open
  *  chat's or draft's project. Null on Jarvis, a paired machine's chat, the "No project" folder and
  *  an empty pane, which have no project. */
 export function newMainChatTarget(page: { cwd: string; projectId: string | null } | null): MainChatHome | null {

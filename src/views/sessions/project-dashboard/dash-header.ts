@@ -56,10 +56,10 @@ export function quickActions(c: DashCtx, withNewChat: boolean): TemplateResult |
   const lead = withNewChat ? html`<button type="button" class="pd-chip" data-pd-new-chat
       @click=${(e: Event) => c.act.runCommand(e.currentTarget as HTMLElement)}>+ New chat</button>` : nothing;
   // The door to the project's own main chat (live or put away), or a new one when it has none: the
-  // phone's Ctrl+O. Jarvis is the one main chat, so "+ New chat" goes to it; a draft is already
-  // starting a chat, so it has no door.
+  // phone's Ctrl+O, here for the project on screen. Jarvis is the one main chat, so "+ New chat" goes
+  // to it; a draft is already starting a chat, so it has no door.
   const main = withNewChat ? c.act.mainChat() : null;
-  const doorTitle = !main ? "Starts this project's own main chat, not sent to Jarvis (Ctrl+O)"
+  const doorTitle = !main ? "Starts this project's own main chat, not sent to Jarvis"
     : main.putAway ? `Reopens ${main.title}${main.paused ? `: paused, ${main.paused} ${main.paused === 1 ? "sub" : "subs"}` : ""}` : `Open ${main.title}`;
   const door = withNewChat ? html`<button type="button" class="pd-chip" data-pd-open-main data-put-away=${main?.putAway ? "1" : "0"}
       title=${doorTitle}

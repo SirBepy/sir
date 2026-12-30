@@ -21,7 +21,7 @@ let handle: DashboardHandle | null = null;
 /** The chat (or draft) that had the pane when the page opened; back returns to it. */
 let resumeId: string | null = null;
 let openSeq = 0;
-/** The repo the open page was asked for; Ctrl+O opens its project's main chat. */
+/** The repo the open page was asked for; the palette's New chat starts a main chat in its project. */
 let pageRepo: { cwd: string; projectId: string | null } | null = null;
 
 /** The repo the page on screen was opened for, or null while no page is open. */

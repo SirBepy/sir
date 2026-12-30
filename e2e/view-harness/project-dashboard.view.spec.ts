@@ -293,7 +293,7 @@ test.describe("view-harness / project dashboard", () => {
     await capture(page, "dashboard-page-zirtue");
   });
 
-  test("Ctrl+O on a group's page and its Open main chat chip open a main chat draft in the group's home repo", async ({ page }) => {
+  test("a group's page Open main chat chip opens a main chat draft in the group's home repo", async ({ page }) => {
     // The page names its repos; the project list and the group's home repo come from their own reads.
     await mountWithDashboard(page, {
       list_projects: ZIRTUE_CWDS.map((cwd, i) => ({ id: `p-z${i}`, path: cwd, name: cwd.split("/").pop(), main_chat_id: null })),
@@ -308,18 +308,13 @@ test.describe("view-harness / project dashboard", () => {
       return p ? { path: p.projectPath, name: p.projectName, newMainChat: p.config.newMainChat === true } : null;
     });
 
-    await page.keyboard.press("Control+o");
+    await page.locator(".pd-qa-host.is-page [data-pd-open-main]").click();
     await expect.poll(pending).toEqual({ path: "C:/Projects/zng-app", name: "Zirtue", newMainChat: true });
     await expect(page.locator(".pd-root.is-page")).toHaveCount(0);
     await expect(page.locator(".pd-root.is-draft .pd-reports")).toBeVisible();
     // The draft's cards arrive in one fade; the picture waits for it to end.
     await page.waitForTimeout(1200);
     await capture(page, "dashboard-ctrl-n-main-chat-draft");
-
-    await openPageFrom(page, "z-w");
-    await page.evaluate(async () => { (await import("/views/sessions/state.ts")).state.pendingNewSession = null; });
-    await page.locator(".pd-qa-host.is-page [data-pd-open-main]").click();
-    await expect.poll(pending).toEqual({ path: "C:/Projects/zng-app", name: "Zirtue", newMainChat: true });
   });
 
   test("a new-chat draft shows the dashboard with no header and its chips right above the message box", async ({ page }) => {

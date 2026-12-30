@@ -195,7 +195,13 @@ async function resolveConfigAndLaunch(pane: HTMLElement, project: PickedProject)
   await launchNewSession(pane, project, config);
 }
 
-export async function startNewSession(pane: HTMLElement): Promise<void> {
+/** Opens the project picker and hands the pick to `onPicked` (a new chat's draft by default; Ctrl+O
+ *  passes its own, which opens the project's main chat). Shares the in-flight guard, so no second
+ *  picker stacks on the modal slot whichever shortcut asked. */
+export async function startNewSession(
+  pane: HTMLElement,
+  onPicked: (pane: HTMLElement, project: PickedProject) => Promise<void> = resolveConfigAndLaunch,
+): Promise<void> {
   if (inFlight) return;
   inFlight = true;
   // Blur the composer behind the popup now, before pickProject()'s fetch
@@ -206,7 +212,7 @@ export async function startNewSession(pane: HTMLElement): Promise<void> {
     const project = await pickProject();
     if (!project) return;
     if (state.mountId !== myMount) return;
-    await resolveConfigAndLaunch(pane, project);
+    await onPicked(pane, project);
   } finally {
     inFlight = false;
     unlockBackgroundInputIfClosed();

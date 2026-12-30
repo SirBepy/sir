@@ -19,8 +19,7 @@ import type { SessionConfig } from "../../shared/effort-presets";
 import { projectDashboardOpener } from "./session-header";
 import { dashboardPageRepo, leaveDashboardPage } from "./project-dashboard/dashboard-page";
 import { openProjectPage } from "./project-page";
-import { newMainChatTarget, startNewMainChat } from "./new-main-chat";
-import { backToMain } from "./subchat-view";
+import { newMainChatTarget, startNewMainChat } from "./new-main-chat";import { backToMain } from "./subchat-view";
 import { isSubchat } from "./sessions-helpers";
 
 // ── Shared pane + pending state ───────────────────────────────────────────────
@@ -28,6 +27,7 @@ import { isSubchat } from "./sessions-helpers";
 
 let _pane: HTMLElement | null = null;
 let _pendingOpenPicker = false;
+let _pendingOpenMainPicker = false;
 let _pendingFavoriteSlot: number | null = null;
 let _pendingHistoryResume: string | null = null;
 let _pendingNewChat: { project: { path: string; name: string }; config: SessionConfig } | null = null;
@@ -50,6 +50,12 @@ export function hasQueuedOpen(): boolean {
 export function consumePendingOpenPicker(): boolean {
   const v = _pendingOpenPicker;
   _pendingOpenPicker = false;
+  return v;
+}
+
+export function consumePendingOpenMainPicker(): boolean {
+  const v = _pendingOpenMainPicker;
+  _pendingOpenMainPicker = false;
   return v;
 }
 
@@ -204,21 +210,35 @@ export function triggerNewSessionGlobal(): void {
   }
 }
 
-/** Ctrl+O: the main chat of the project on screen (its page, or the open chat's project), a new
- *  one when it has none. Jarvis, the "No project" folder and an empty pane have no project. */
+/** Ctrl+O, what Ctrl+N was before Jarvis became the one main chat (Joe, 2026-12-30: "it was meant to
+ *  open up a project... a main chat of a project"): the project picker from anywhere, then the picked
+ *  project's main chat, a new one when it has none. */
 export function triggerOpenMainChatGlobal(): void {
-  const pane = _pane;
-  const home = pane ? newMainChatTarget(dashboardPageRepo()) : null;
-  if (!pane || !home) {
-    showToast("Open a project first: Ctrl+O opens its main chat");
-    return;
+  if (_pane) {
+    void openMainChatViaPicker(_pane);
+  } else {
+    _pendingOpenMainPicker = true;
+    showView("sessions");
   }
-  const leave = (): void => { if (state.dashboardOpen) leaveDashboardPage(false); };
-  void openProjectMainChat(home, async (id) => {
-    leave();
-    await selectSession(id, pane);
-    updateThinkingBar();
-  }, leave);
+}
+
+/** The picker, then the pick's main chat. A pick on another machine is refused: its main chat is not
+ *  in this PC's list, and a draft here would start one on this PC in a folder that is not there. */
+export function openMainChatViaPicker(pane: HTMLElement): Promise<void> {
+  return startNewSession(pane, async (_p, picked) => {
+    if (picked.machineId) {
+      showToast("That project lives on another machine: open it from there.");
+      return;
+    }
+    // The project's own folder, not the worktree or start folder the picker's location step chose.
+    const home = { path: picked.rootPath ?? picked.path, name: picked.name };
+    const leave = (): void => { if (state.dashboardOpen) leaveDashboardPage(false); };
+    await openProjectMainChat(home, async (id) => {
+      leave();
+      await selectSession(id, pane);
+      updateThinkingBar();
+    }, leave);
+  });
 }
 
 /** Ctrl+Shift+1..9 global shortcut: same pane-not-mounted fallback as

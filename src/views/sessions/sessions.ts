@@ -48,6 +48,8 @@ import {
   setPaneRef,
   setPaneReady,
   consumePendingOpenPicker,
+  consumePendingOpenMainPicker,
+  openMainChatViaPicker,
   consumePendingFavoriteSlot,
 } from "./session-controls";
 import {
@@ -218,6 +220,9 @@ export async function renderSessionsView(root: HTMLElement): Promise<() => void>
 
   if (consumePendingOpenPicker()) {
     void startNewSession(pane);
+  }
+  if (consumePendingOpenMainPicker()) {
+    void openMainChatViaPicker(pane);
   }
   const pendingFavoriteSlot = consumePendingFavoriteSlot();
   if (pendingFavoriteSlot !== null) {

@@ -17,9 +17,9 @@ export interface ShortcutDef {
 const SHORTCUT_DEFS: ShortcutDef[] = [
   // Global
   // No default keys since Jarvis is the one main chat (Joe, 2026-12-29: "remove ctrl + n
-  // completely"); Ctrl+O opens a project's main chat instead. Still in the palette, rebindable.
+  // completely"); Ctrl+O picks a project and opens its main chat instead. Still in the palette, rebindable.
   { id: "new-chat",   defaultKeys: "",             label: "New chat",       description: "Start a new main chat in the open project; on Jarvis, open the project picker",   context: "sessions", suppressInInput: false },
-  { id: "open-main-chat", defaultKeys: "ctrl+o",   label: "Open main chat", description: "Open the main chat of the project on screen, starting one if it has none", context: "sessions", suppressInInput: false },
+  { id: "open-main-chat", defaultKeys: "ctrl+o",   label: "Open main chat", description: "Pick a project and open its main chat, starting one if it has none", context: "sessions", suppressInInput: false },
   { id: "go-home",    defaultKeys: "ctrl+shift+h",  label: "Go to Jarvis",   description: "Open Jarvis, the home",              suppressInInput: true },
   { id: "go-chats",   defaultKeys: "ctrl+shift+c",  label: "Go to Chats",    description: "Navigate to the Chats view",             suppressInInput: true },
   { id: "command-palette", defaultKeys: "ctrl+shift+p", label: "Command palette", description: "Search every action, chat, project and setting", suppressInInput: false },
