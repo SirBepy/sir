@@ -45,6 +45,11 @@ static WATCH: Mutex<Option<HashMap<String, Seen>>> = Mutex::new(None);
 /// Subs the main chat was already woken for in their current stall episode.
 static EPISODE: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
+/// Whether the main chat was already woken for this sub's current stall episode.
+pub(crate) fn episode_woken(sub_id: &str) -> bool {
+    EPISODE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|set| set.contains(sub_id))
+}
+
 /// A message was sent to the sub: what it does next is a new round, so its next
 /// stall wakes the main chat again.
 pub fn new_round(sub_id: &str) {
@@ -127,6 +132,9 @@ fn cause_of(state: &DaemonState, kind: &str, sub_id: &str) -> Option<Cause> {
 /// while it slept, so his time counts from the resume.
 pub(crate) async fn tick_at(state: &Arc<DaemonState>, now: DateTime<Utc>, resumed_at: Option<DateTime<Utc>>) -> Vec<String> {
     let open = open_stall_cards(state).await;
+    // `stranded` may have told the main chat about a stop already (one wake per stall). Read before
+    // the guards below: it is file IO.
+    let told_by_stranded: HashSet<String> = open.iter().filter(|(_, _, sub)| super::stranded::woken(sub)).map(|(_, _, sub)| sub.clone()).collect();
     let mut due: Vec<(String, Cause, i64)> = Vec::new();
     {
         let mut guard = WATCH.lock().unwrap_or_else(|e| e.into_inner());
@@ -151,7 +159,7 @@ pub(crate) async fn tick_at(state: &Arc<DaemonState>, now: DateTime<Utc>, resume
             if !seen.woken && waited >= WAKE_AFTER {
                 seen.woken = true;
                 // The card is spent either way; only the first of an episode wakes.
-                if episode.insert(sub.clone()) {
+                if !told_by_stranded.contains(sub) && episode.insert(sub.clone()) {
                     due.push((sub.clone(), cause, waited.num_minutes()));
                 }
             }
@@ -274,6 +282,41 @@ mod tests {
         assert_eq!(told.len(), 1);
         let event: crate::daemon::subchats::remote::events::Event = serde_json::from_value(told[0].params["event"].clone()).unwrap();
         assert_eq!(event, crate::daemon::subchats::remote::events::Event::Notice { notice: Notice::CardUnanswered { cause: Cause::Dead, minutes: 10 } });
+    }
+
+    /// One wake per stall, whichever watcher sees it first: `stranded` (an idle sub with its plan
+    /// open) and this watch (the stall card unanswered) both look at the same stop.
+    async fn stranded_tick(st: &Arc<DaemonState>, main: &str, sub: &str, now: DateTime<Utc>) -> super::super::stranded::Due {
+        super::super::store_sub_brief(sub, main);
+        let steps = vec![crate::types::PlanStepSnapshot { text: "step 1".into(), status: "active".into() }];
+        st.registry.set_plan(sub, Some(steps));
+        let last = move |_: &crate::types::Instance| Some(now - chrono::Duration::minutes(11));
+        super::super::stranded::tick_with(st, now, &last, &|_| true).await
+    }
+
+    #[tokio::test]
+    async fn a_stop_the_stranded_watch_already_told_the_main_chat_about_is_not_told_again_by_its_card() {
+        let _d = super::super::TempDataDir::new();
+        let (st, main, sub) = state_with_sub("cw-after-stranded");
+        let t0 = Utc::now();
+        assert_eq!(stranded_tick(&st, &main, &sub, t0).await.wake, [sub.clone()]);
+        stall::raise_noted(&st, &sub, Stall::Unfinished, Some("gone")).await.expect("raised");
+        tick_at(&st, t0, None).await;
+        assert!(tick_at(&st, t0 + WAKE_AFTER, None).await.is_empty(), "already told");
+        assert_eq!(wakes_for(&st, &main).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_stop_the_card_watch_already_told_the_main_chat_about_is_not_told_again_by_the_stranded_watch() {
+        let _d = super::super::TempDataDir::new();
+        let (st, main, sub) = state_with_sub("cw-before-stranded");
+        stall::raise_noted(&st, &sub, Stall::Unfinished, Some("gone")).await.expect("raised");
+        let t0 = Utc::now();
+        tick_at(&st, t0, None).await;
+        assert_eq!(tick_at(&st, t0 + WAKE_AFTER, None).await, vec![sub.clone()]);
+        let due = stranded_tick(&st, &main, &sub, t0 + WAKE_AFTER).await;
+        assert!(due.wake.is_empty(), "{due:?}");
+        assert_eq!(wakes_for(&st, &main).len(), 1);
     }
 
     #[tokio::test]

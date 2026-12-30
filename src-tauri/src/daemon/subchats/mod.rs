@@ -51,6 +51,7 @@ pub mod promote;
 pub mod put_away;
 pub mod idle_freeze;
 pub(crate) mod jsonfile;
+pub(crate) mod lost_ask;
 pub mod lost_hold;
 mod reply;
 pub mod joe_log;

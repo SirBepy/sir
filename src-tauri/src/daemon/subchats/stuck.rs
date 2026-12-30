@@ -223,6 +223,10 @@ pub async fn sweep_now(state: &Arc<DaemonState>, now: DateTime<Utc>, resumed_at:
     // Last, after every pass that could have started it: a sub still waiting
     // with nothing in its way is told to its main chat.
     super::queue_watch::tick(state, now);
+    // A sub whose last act was a question card that is gone: the card comes back.
+    for id in super::lost_ask::sweep(state).await {
+        log::warn!("subchats: sub {id} was waiting on a question card that was gone, raised it again");
+    }
     // A sub that stopped unfinished and that nothing wakes: its main chat first, Joe's card later.
     super::stranded::tick(state, now, &|inst| file_mtime(state, inst)).await;
 }

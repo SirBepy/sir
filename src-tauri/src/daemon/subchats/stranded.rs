@@ -8,6 +8,12 @@
 //! old, none of them in `held.json`, drawn "queued" because the lists called every open chat that
 //! was not running by that word).
 //!
+//! A sub that stopped with its own plan still open (`write_plan` steps pending or active) is
+//! judged after [`PLAN_STRANDED_AFTER`] instead, and a live idle child does not excuse it: it
+//! stopped mid-job (2026-12-27, sub fx-a idle at step 1 of 8 for hours while its main chat
+//! waited for it, pc-2087). A question card it waits on, a declared wait, background work and
+//! the writer slot's queue all still exempt it.
+//!
 //! After [`STRANDED_AFTER`] of silence the main chat is woken once per sub with the facts, so it
 //! can send the sub on or end it (Joe 2026-12-23: the main chat decides, a card is the fallback).
 //! A sub still stranded [`FALLBACK_SECS`] later gets the usual "Sub stopped" card, quietly, and
@@ -29,6 +35,10 @@ use std::sync::{Arc, Mutex};
 /// How long an unfinished, idle sub may sit before its main chat is told. Longer than any wait a
 /// sub does on purpose without saying so (a build it watches, a message it expects).
 pub const STRANDED_AFTER: chrono::Duration = chrono::Duration::hours(6);
+
+/// The same for a sub whose own plan still has steps open: it stopped mid-job, so the main chat
+/// hears within the ten minutes the stall card's wake gives (`card_watch::WAKE_AFTER`).
+pub const PLAN_STRANDED_AFTER: chrono::Duration = chrono::Duration::minutes(10);
 
 /// How long the main chat has to send the sub on or end it before Joe's card.
 pub(crate) const FALLBACK_SECS: i64 = 30 * 60;
@@ -56,6 +66,12 @@ static FILE_LOCK: Mutex<()> = Mutex::new(());
 fn file_path() -> Option<PathBuf> {
     let suffix = crate::daemon::instance::instance_suffix();
     crate::settings::paths::data_dir().ok().map(|d| d.join("subchats").join(format!("stranded-subs{suffix}.json")))
+}
+
+/// Whether the main chat was already woken for this sub's current stop.
+pub(crate) fn woken(sub_id: &str) -> bool {
+    let _g = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    read_unlocked().get(sub_id).is_some_and(|e| e.woken_at != 0)
 }
 
 fn read_unlocked() -> Store {
@@ -86,7 +102,19 @@ pub(crate) fn is_stranded(
     if !super::is_sub(inst) || inst.ended_at.is_some() || inst.end_reason.is_some() || inst.subchat_finished || inst.subchat_moving {
         return false;
     }
-    if inst.busy || inst.local_task_running || state.sessions.contains_key(id) || inst.progress.declared_wait.is_some() {
+    let open_plan = has_open_plan(inst);
+    // An idle child is no reason to wait for a sub whose own plan is unfinished: the Stop hook's
+    // block, nudge and card have all had their turn by now, and the child being alive is exactly
+    // how the 2026-12-27 sub sat at step 1 of 8 for hours with its main chat never told (pc-2087).
+    let has_child = state.sessions.contains_key(id) && !open_plan;
+    if inst.busy || inst.local_task_running || has_child || inst.progress.declared_wait.is_some() {
+        return false;
+    }
+    if open_plan
+        && (crate::daemon::subchats::finish::has_background_work(state.registry.turn_activity(id))
+            || super::writers::waiting_behind(state, id).is_some()
+            || super::asks::is_answering(id))
+    {
         return false;
     }
     if inst.awaiting.as_deref() == Some("question") || held.iter().any(|h| h.sub_id == id) || held::launching(id) {
@@ -104,7 +132,14 @@ pub(crate) fn is_stranded(
     if !held::chat_live(state, main) {
         return false;
     }
-    last_active(inst).is_some_and(|at| now.signed_duration_since(at) >= STRANDED_AFTER)
+    let limit = if open_plan { PLAN_STRANDED_AFTER } else { STRANDED_AFTER };
+    last_active(inst).is_some_and(|at| now.signed_duration_since(at) >= limit)
+}
+
+/// Whether the plan the sub wrote this turn (`write_plan`, kept on its row until its next turn
+/// opens) still has a step to do: a sub that stops there did not run out of work, it stopped.
+fn has_open_plan(inst: &Instance) -> bool {
+    inst.progress.plan.as_ref().is_some_and(|steps| steps.iter().any(|s| s.is_open()))
 }
 
 /// One stranded sub, for the line to its main chat.
@@ -112,7 +147,24 @@ pub(crate) struct Stranded {
     pub main_id: String,
     pub sub_id: String,
     pub name: String,
-    pub idle_hours: i64,
+    pub idle_minutes: i64,
+    /// Plan steps still to do and all steps, when the sub's own plan is unfinished.
+    pub open_steps: Option<(usize, usize)>,
+}
+
+fn open_steps(inst: &Instance) -> Option<(usize, usize)> {
+    let steps = inst.progress.plan.as_ref()?;
+    let open = steps.iter().filter(|s| s.is_open()).count();
+    (open > 0).then_some((open, steps.len()))
+}
+
+/// "12 min" under two hours, "7 h" after: a sub idle ten minutes and one idle a day read differently.
+fn idle_words(minutes: i64) -> String {
+    if minutes < 120 {
+        format!("{minutes} min")
+    } else {
+        format!("{} h", minutes / 60)
+    }
 }
 
 /// The line itself: fixed words plus ids and plain-character names, since it is `is_meta` text.
@@ -122,7 +174,8 @@ pub(crate) fn notice(subs: &[&Stranded]) -> String {
         .take(NAMED_CAP)
         .map(|s| {
             let (short, shown) = super::wake::short_and_shown(&s.name, &s.sub_id);
-            format!("\"{shown}\" (id {short}, idle {} h)", s.idle_hours)
+            let plan = s.open_steps.map(|(open, all)| format!(", {open} of {all} plan steps still open")).unwrap_or_default();
+            format!("\"{shown}\" (id {short}, idle {}{plan})", idle_words(s.idle_minutes))
         })
         .collect();
     let more = subs.len().saturating_sub(NAMED_CAP);
@@ -179,17 +232,21 @@ pub(crate) async fn tick_with(
         .into_iter()
         .filter(|i| is_stranded(state, i, &held, now, last_active, has_transcript))
         .filter_map(|i| {
-            let idle = now.signed_duration_since(last_active(&i)?).num_hours();
+            let idle = now.signed_duration_since(last_active(&i)?).num_minutes();
             Some(Stranded {
                 main_id: i.subchat_of.clone()?,
                 sub_id: i.session_id.clone(),
                 name: i.name.clone().unwrap_or_default(),
-                idle_hours: idle,
+                idle_minutes: idle,
+                open_steps: open_steps(&i),
             })
         })
         .collect();
     let ids: Vec<String> = found.iter().map(|s| s.sub_id.clone()).collect();
-    let due = plan(&ids, now.timestamp());
+    let mut due = plan(&ids, now.timestamp());
+    // The stall card's watch may have told the main chat about this very stop already: one wake
+    // per stall, whichever saw it first (`card_watch::tick_at` checks the other way round).
+    due.wake.retain(|id| !super::card_watch::episode_woken(id));
     let mut mains: Vec<&str> = due.wake.iter().filter_map(|id| found.iter().find(|s| &s.sub_id == id)).map(|s| s.main_id.as_str()).collect();
     mains.sort_unstable();
     mains.dedup();
@@ -198,7 +255,7 @@ pub(crate) async fn tick_with(
         super::wake::wake_main_chat(state, main, notice(&mine));
     }
     for id in &due.card {
-        let note = format!("It has been idle for hours and nothing will wake it. Its main chat was told at least {} minutes ago.", FALLBACK_SECS / 60);
+        let note = format!("It has been idle and nothing will wake it. Its main chat was told at least {} minutes ago.", FALLBACK_SECS / 60);
         super::stall::raise_noted_quietly(state, id, super::stall::Stall::Unfinished, Some(&note)).await;
     }
     due

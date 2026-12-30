@@ -147,7 +147,7 @@ fn transcript_names_answer(transcript: &Path, id: &str) -> Option<bool> {
 
 /// Puts the card back as it was asked: the open record (persisted, being durable),
 /// Input Needed on the chat, the card frame for every window and a push.
-async fn reraise(state: &Arc<DaemonState>, record: Value) {
+pub(crate) async fn reraise(state: &Arc<DaemonState>, record: Value) {
     let (Some(id), Some(sid)) = (record["id"].as_str(), record["payload"]["session_id"].as_str()) else { return };
     let (id, sid) = (id.to_string(), sid.to_string());
     log::warn!("question card {id} of {sid}: its answer never reached the chat, so the card is shown again");

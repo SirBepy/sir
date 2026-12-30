@@ -178,6 +178,16 @@ impl DaemonState {
         }
     }
 
+    /// Whether Joe skipped card `id` of `session_id` (a mark in `companion.db`): a skip is final,
+    /// so nothing may raise that card again.
+    pub(crate) fn card_was_skipped(&self, session_id: &str, id: &str) -> bool {
+        self.db.as_ref().is_some_and(|db| {
+            let mgr = db.lock().unwrap_or_else(|p| p.into_inner());
+            crate::storage::skipped_question_store::get_skips(mgr.conn(), session_id)
+                .is_ok_and(|marks| marks.iter().any(|m| m.question_id.as_deref() == Some(id)))
+        })
+    }
+
     /// Drops the restored cards that were settled behind the daemon's back (see
     /// [`settled_card_ids`]): a card the screen would otherwise list under "Waiting
     /// on you" until someone opened its chat. The file reads run off the async
