@@ -23,6 +23,7 @@ import { installSubchatRequestListeners, syncSubchatChrome, viewedSubsMainId } f
 import { chatDashboardSessionsChanged } from "./chat-dashboard/chat-dashboard";
 import { loadProjectMainChats, onProjectMainChatsChange } from "./project-main-chats";
 import { resyncOpenDraft } from "./draft-subchats";
+import { perfSync } from "../../shared/perf";
 
 /** Ambient Tauri event API surface, as declared on `Window.__TAURI__` in
  * shared/ipc.ts. Threaded through the wiring helpers below instead of each
@@ -237,7 +238,7 @@ export async function wireInstancesChangedListener(
     const viewedSubMain = viewedSubsMainId();
     const refreshed = await refreshSessions();
     if (state.mountId !== myMount) return;
-    reconcileEndedSessions(previousIds, refreshed);
+    perfSync("instances-sync reconcile-ended", () => reconcileEndedSessions(previousIds, refreshed));
 
     // A respawn replaces this chat with a fresh-context successor. Move the
     // open pane across before anything else repaints, so the user never sees
@@ -273,13 +274,13 @@ export async function wireInstancesChangedListener(
       if (state.mountId !== myMount) return;
     }
 
-    syncChats();
+    perfSync("instances-sync sync-chats", syncChats);
     // A rename or close of the project's main chat changes the open draft's "Goes to" line.
-    resyncOpenDraft();
-    updateThinkingBar();
-    rateLimitBanner.update(state.sessions);
+    perfSync("instances-sync draft", resyncOpenDraft);
+    perfSync("instances-sync thinking-bar", updateThinkingBar);
+    perfSync("instances-sync rate-limit-banner", () => rateLimitBanner.update(state.sessions));
     // The dashboard's sub lines read the same list the sidebar just drew.
-    chatDashboardSessionsChanged();
+    perfSync("instances-sync dashboard", chatDashboardSessionsChanged);
     // If the initial mount's session restore failed (daemon not yet connected),
     // restore now on the first instances-changed that populates the list.
     // Desktop-only (see the initial-mount restore above for why mobile skips this).
@@ -302,16 +303,18 @@ export async function wireInstancesChangedListener(
         await selectSession(sess.session_id, pane);
         if (state.mountId !== myMount) return;
       } else if (sess) {
-        const headerEl = pane.querySelector<HTMLElement>(".session-header");
-        if (headerEl) syncHeaderName(headerEl, sess);
-        updateHeaderAvatarStatus(pane, sess);
-        pane.classList.toggle("is-rate-limited", isBlocked(sess));
-        refreshFrozenLimitStrip(pane, sess.session_id, selectSession);
-        state.composer?.refreshBlockedState();
-        state.composer?.refreshOfflineState();
-        // The registry moves a chat's model and effort without this bar's help
-        // (turning "Use subchats" on picks Opus high), so the header label follows it.
-        state.statusbar?.syncModelEffort(sess.model, sess.effort);
+        perfSync("instances-sync open-chat-chrome", () => {
+          const headerEl = pane.querySelector<HTMLElement>(".session-header");
+          if (headerEl) syncHeaderName(headerEl, sess);
+          updateHeaderAvatarStatus(pane, sess);
+          pane.classList.toggle("is-rate-limited", isBlocked(sess));
+          refreshFrozenLimitStrip(pane, sess.session_id, selectSession);
+          state.composer?.refreshBlockedState();
+          state.composer?.refreshOfflineState();
+          // The registry moves a chat's model and effort without this bar's help
+          // (turning "Use subchats" on picks Opus high), so the header label follows it.
+          state.statusbar?.syncModelEffort(sess.model, sess.effort);
+        });
       }
     }
     // If the previously-selected session vanished (e.g. takeover renamed it,

@@ -20,6 +20,7 @@ import { supersededPredecessors } from "./successor-follow";
 import { saveCachedInstances } from "./instances-cache";
 import { prefetchRecentChats } from "../../shared/chat/history-prefetch";
 import { pruneLiveQuestionProgress } from "./question-progress";
+import { perfPhase } from "../../shared/perf";
 
 export function isLive(i: Instance): boolean {
   return !i.ended_at && (i.kind === "interactive" || i.kind === "external" || i.kind === "automated");
@@ -35,12 +36,15 @@ export function isLive(i: Instance): boolean {
  * every cached background transcript. Existing callers ignore the return.
  */
 export async function refreshSessions(background = true): Promise<boolean> {
+  // Closed in the catch too; it opens only once the list has arrived, so the IPC wait is not named as work.
+  let doneApply = () => {};
   try {
     // A refresh runs on every instances-changed frame and after chat actions:
     // nobody waits on it, so a slow one never raises the phone's "Waiting for
     // your PC" strip. Only the first load of the list passes `false`.
     const listing = invoke<Instance[]>("list_instances", undefined, { background });
     const [all, putAway] = await Promise.all([listing, readPutAway(background, listing)]);
+    doneApply = perfPhase("sessions-refresh apply");
     const next = (all || []).filter(isLive);
     // The link answers again, so a message it seemed to swallow may be on the PC.
     // One that is frees its chat's held list, which only a refresh sends.
@@ -133,8 +137,10 @@ export async function refreshSessions(background = true): Promise<boolean> {
     }
     // The badge counts chats the user can open, so subs stay out of it.
     updateFaviconBadge(next.filter((s) => !isSubchat(s)), unread);
+    doneApply();
     return true;
   } catch (err) {
+    doneApply();
     console.error("[sessions] list_instances failed", err);
     // The phone keeps its last-known list through a tunnel blip instead of
     // blanking it; the next successful refresh replaces it.

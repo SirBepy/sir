@@ -13,6 +13,7 @@
 // can reference it without an import.
 
 import { HttpTransport } from "./http-transport";
+import { trackSync } from "./perf-phases";
 
 export type Unlisten = () => void;
 
@@ -44,7 +45,9 @@ class TauriTransport implements Transport {
   async listen<T>(event: string, cb: (payload: T) => void): Promise<Unlisten> {
     const ev = window.__TAURI__?.event;
     if (!ev?.listen) return () => {};
-    return ev.listen<T>(event, (e) => cb(e.payload));
+    // Each handler runs as a named phase so a long main-thread block names the event behind it
+    // (perf.ts) instead of reporting "no phase open".
+    return ev.listen<T>(event, (e) => trackSync(`event ${event}`, () => cb(e.payload)));
   }
 }
 

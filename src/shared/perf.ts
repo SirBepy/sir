@@ -8,13 +8,16 @@
 import { invoke } from "./ipc";
 import { isRemote } from "./transport";
 import { note } from "./link-journal";
+import { beginPhase, phasesBetween } from "./perf-phases";
 
 /** Phase slower than this logs on its own, even without a longtask entry. */
 const SLOW_PHASE_MS = 250;
 /** Browser longtask entries below this are normal render churn, not freezes. */
 const LONG_TASK_MS = 200;
 
-const openPhases = new Map<string, number>();
+/** A block names at most this many phases; the rest collapse to "+N more". */
+const MAX_NAMED = 6;
+
 let observerArmed = false;
 
 /** Console AND the app log file: release builds have no devtools, so a slow
@@ -48,7 +51,12 @@ function armObserver(): void {
     const obs = new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) {
         if (entry.duration < LONG_TASK_MS) continue;
-        const during = openPhases.size ? [...openPhases.keys()].join(" > ") : "(no chat phase open)";
+        // The entry arrives after the block ended, so name every phase that ran inside
+        // [startTime, end], not only the ones still open now.
+        const names = phasesBetween(entry.startTime, entry.startTime + entry.duration);
+        const shown = names.slice(0, MAX_NAMED).join(" > ");
+        const more = names.length > MAX_NAMED ? ` (+${names.length - MAX_NAMED} more)` : "";
+        const during = names.length ? shown + more : "(no phase open)";
         report(`[perf] blocked main thread ${Math.round(entry.duration)}ms during ${during}`);
       }
     });
@@ -62,17 +70,26 @@ function armObserver(): void {
  *  `detail` is appended to the log line (event counts, session id, ...). */
 export function perfPhase(label: string, detail?: () => string): () => void {
   armObserver();
-  const started = performance.now();
-  openPhases.set(label, started);
+  const end = beginPhase(label);
   let closed = false;
   return () => {
     if (closed) return;
     closed = true;
-    openPhases.delete(label);
-    const ms = performance.now() - started;
+    const ms = end();
     if (ms >= SLOW_PHASE_MS) {
       const extra = detail ? ` ${detail()}` : "";
       report(`[perf] ${label} took ${Math.round(ms)}ms${extra}`);
     }
   };
+}
+
+/** Runs `fn` inside a phase, closing it even when `fn` throws. For the sync stretches of an
+ *  event handler, where an await inside a phase would name work that never blocked. */
+export function perfSync<T>(label: string, fn: () => T): T {
+  const done = perfPhase(label);
+  try {
+    return fn();
+  } finally {
+    done();
+  }
 }
