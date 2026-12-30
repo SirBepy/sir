@@ -23,7 +23,7 @@ vi.mock("../src/shared/ipc", () => ({
 }));
 
 const { PreviewSelection } = await import("../src/views/sessions/preview-panel-selection.ts");
-const { previewsOfSession, togglePvPicker, closePvHistory } = await import("../src/views/sessions/preview-panel-history.ts");
+const { previewsOfSession, togglePvPicker, closePvHistory, groupByProject } = await import("../src/views/sessions/preview-panel-history.ts");
 const { projectTagOf, scopeArg, isHubScope } = await import("../src/views/sessions/shared-mockup-scope.ts");
 const { renderKindTag } = await import("../src/views/sessions/shared-mockup-bar.ts");
 const { previewOfRow } = await import("../src/views/sessions/chat-dashboard/feed-html.ts");
@@ -102,28 +102,49 @@ describe("a page says which project and chat pushed it", () => {
     expect(projectTagOf(null)).toBeNull();
   });
 
-  it("the picker's rows carry the project and chat of each page in the Jarvis panel only", () => {
+  it("groupByProject puts a project's chats and subs in one group, newest project first, and a closed chat's page in the last", () => {
+    const groups = groupByProject([...store.slice(0, 3), meta("old", "gone-chat"), meta("hub-main-page", "hub-main")]);
+    expect(groups.map((g) => g.tag?.project ?? null)).toEqual(["zng-app", "hubbub", "jarvis", null]);
+    expect(groups[1].pages.map((p) => p.id)).toEqual(["hub-page", "hub-main-page"]);
+  });
+
+  it("the Jarvis picker asks for the project first, then lists that project's pages with their chats", () => {
     const anchor = document.createElement("button");
     document.body.appendChild(anchor);
     const snaps = store.slice(0, 3);
-    const open = (scope) => {
-      togglePvPicker("previews", anchor, { getScope: () => scope, getSnapshots: () => snaps, getSelectedId: () => undefined, getSelectedVersion: () => null, onSelectPreview() {}, onSelectVersion() {} });
-      const rows = [...document.querySelectorAll(".pv-snap")].map((r) => r.textContent.replace(/\s+/g, " ").trim());
-      closePvHistory();
-      return rows;
-    };
-    const rows = open("jarvis");
-    expect(rows[0]).toContain("zng-page");
-    expect(rows[0]).toContain("zng-app");
-    expect(rows[0]).toContain("Earnin compare");
-    expect(rows[1]).toContain("hubbub");
-    expect(rows[1]).toContain("Live run");
-    // Jarvis's own page needs no project tag.
-    expect(document.querySelectorAll(".pv-snap-hub").length).toBe(0);
-    const again = open("jarvis");
-    expect(again.length).toBe(3);
-    const other = open("zng-main");
-    expect(other[0]).not.toContain("zng-app");
+    const picked = [];
+    const text = () => [...document.querySelectorAll(".pv-history-popover button")].map((r) => r.textContent.replace(/\s+/g, " ").trim());
+    togglePvPicker("previews", anchor, { getScope: () => "jarvis", getSnapshots: () => snaps, getSelectedId: () => undefined, getSelectedVersion: () => null, onSelectPreview: (id) => picked.push(id), onSelectVersion() {} });
+    // Step one: a row per project, no page yet.
+    const projects = text();
+    expect(projects).toHaveLength(3);
+    expect(projects[0]).toContain("zng-app");
+    expect(projects[0]).toContain("1 page");
+    expect(document.querySelectorAll(".pv-proj").length).toBe(3);
+    expect(document.querySelector("[data-id]")).toBeNull();
+    // Step two: the project's pages under a back row; the popover stays open.
+    document.querySelectorAll(".pv-proj")[1].click();
+    expect(document.querySelector(".pv-history-popover")).not.toBeNull();
+    const pages = text();
+    expect(pages[0]).toContain("hubbub");
+    expect(pages[1]).toContain("hub-page");
+    expect(pages[1]).toContain("Live run");
+    // Back returns to the projects.
+    document.querySelector(".pv-hub-back").click();
+    expect(document.querySelectorAll(".pv-proj").length).toBe(3);
+    document.querySelectorAll(".pv-proj")[0].click();
+    document.querySelector(".pv-snap[data-id]").click();
+    expect(picked).toEqual(["zng-page"]);
+    expect(document.querySelector(".pv-history-popover")).toBeNull();
+  });
+
+  it("a project chat's picker is still one flat list of its own pages", () => {
+    const anchor = document.createElement("button");
+    document.body.appendChild(anchor);
+    togglePvPicker("previews", anchor, { getScope: () => "zng-main", getSnapshots: () => [store[0]], getSelectedId: () => undefined, getSelectedVersion: () => null, onSelectPreview() {}, onSelectVersion() {} });
+    expect(document.querySelectorAll(".pv-proj").length).toBe(0);
+    expect(document.querySelectorAll(".pv-snap[data-id]").length).toBe(1);
+    closePvHistory();
   });
 
   it("the header chip names the project and chat for another project's page, and nothing for Jarvis's own", () => {

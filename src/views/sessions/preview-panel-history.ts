@@ -9,7 +9,7 @@ import { formatRelativeMinutes } from "../../shared/formatters";
 import { PopoverShell } from "./statusbar-popover-shell";
 import type { PreviewMeta } from "../../types/ipc.generated";
 import { hydrateProjectTechIcons } from "../../shared/projects";
-import { inFamily, isHubScope, onScopeHost, ownerTag, projectFaceHtml, projectTagOf } from "./shared-mockup-scope";
+import { inFamily, isHubScope, onScopeHost, ownerTag, projectFaceHtml, projectTagOf, type ProjectTag } from "./shared-mockup-scope";
 
 export interface PvPickerDeps {
   /** The chat the panel is scoped to. */
@@ -62,22 +62,61 @@ export function closePvHistory(): void {
   shell.close();
 }
 
+/** One project's pages in the Jarvis panel's picker, newest first; `tag` is null for pages whose chat is no longer listed. */
+export interface ProjectGroup {
+  key: string;
+  tag: ProjectTag | null;
+  pages: PreviewMeta[];
+}
+
+/** The Jarvis panel's pages grouped by the project that pushed them, the project with the newest page first. */
+export function groupByProject(snapshots: readonly PreviewMeta[]): ProjectGroup[] {
+  const groups = new Map<string, ProjectGroup>();
+  for (const s of snapshots) {
+    const tag = projectTagOf(s.session_id);
+    const key = tag ? `${tag.machineId ?? ""}|${tag.cwd}` : "";
+    const group = groups.get(key) ?? { key, tag, pages: [] };
+    group.pages.push(s);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
+function pagesWord(n: number): string {
+  return `${n} ${n === 1 ? "page" : "pages"}`;
+}
+
+/** The Jarvis panel picks the project first (`projectKey` null), then one of its pages (Joe, 2026-12-30). */
+function hubPreviewsHtml(deps: PvPickerDeps, projectKey: string | null): string {
+  const selectedId = deps.getSelectedId();
+  const groups = groupByProject(deps.getSnapshots());
+  const group = projectKey === null ? undefined : groups.find((g) => g.key === projectKey);
+  if (!group) {
+    return `<div class="pv-hist-lbl">Projects</div>${groups.map((g) => {
+      const sel = g.pages.some((p) => p.id === selectedId) ? " sel" : "";
+      const face = g.tag ? projectFaceHtml(g.tag) : `<span class="proj-face pvh-face"><i class="ph ph-folder"></i></span>`;
+      return `<button type="button" class="pv-snap pv-proj${sel}" data-project="${escapeHtml(g.key)}">${face}`
+        + `<div class="pv-proj-body"><div class="pv-snap-title">${escapeHtml(g.tag?.project ?? "Closed chats")}</div>`
+        + `<div class="pv-snap-meta"><span class="pvh-from">${pagesWord(g.pages.length)}</span><span class="pvh-ago">${agoText(g.pages[0]!.created_at)}</span></div></div></button>`;
+    }).join("")}`;
+  }
+  const back = `<button type="button" class="pv-hub-back" data-back><i class="ph ph-caret-left"></i>${escapeHtml(group.tag?.project ?? "Closed chats")}</button>`;
+  return back + group.pages.map((s) => {
+    const from = projectTagOf(s.session_id);
+    const sel = selectedId === s.id ? " sel" : "";
+    return `<button type="button" class="pv-snap${sel}" data-id="${escapeHtml(s.id)}">
+      <div class="pv-snap-title">${escapeHtml(s.title || s.slug)}</div>
+      <div class="pv-snap-meta"${chatMenuAttr(from?.chatId)}><span class="pvh-from">${escapeHtml(from?.chat ?? "Closed chat")}</span><span class="pvh-ago">${agoText(s.created_at)}</span></div>
+    </button>`;
+  }).join("");
+}
+
 function previewsHtml(deps: PvPickerDeps): string {
   const selectedId = deps.getSelectedId();
   const snapshots = deps.getSnapshots();
-  const scope = deps.getScope();
-  const hub = isHubScope(scope);
   const row = (s: PreviewMeta): string => {
     const sel = selectedId === s.id ? " sel" : "";
     // A sub's dedicated page says whose it is; the main chat's own needs no tag.
-    // The Jarvis panel lists every project's pages: each row says which project and chat pushed it.
-    const from = hub && s.session_id !== scope ? projectTagOf(s.session_id) : null;
-    if (from) {
-      return `<button type="button" class="pv-snap pv-snap-hub${sel}" data-id="${escapeHtml(s.id)}">
-      <div class="pv-snap-title">${escapeHtml(s.title || s.slug)}</div>
-      <div class="pv-snap-meta"${chatMenuAttr(from.chatId)}>${projectFaceHtml(from)}<span class="pvh-from"><b>${escapeHtml(from.project)}</b> ${escapeHtml(from.chat)}</span><span class="pvh-ago">${agoText(s.created_at)}</span></div>
-    </button>`;
-    }
     const tag = s.shared ? null : ownerTag(s.session_id);
     const icon = s.shared ? `<i class="ph ph-tree-structure"></i> ` : tag ? `<i class="ph ph-lock-simple"></i> ` : "";
     const meta = tag
@@ -89,7 +128,7 @@ function previewsHtml(deps: PvPickerDeps): string {
     </button>`;
   };
   // With no shared mockup the list keeps its single "Previews" heading.
-  if (hub || !snapshots.some((s) => s.shared)) return `<div class="pv-hist-lbl">Previews</div>${snapshots.map(row).join("")}`;
+  if (!snapshots.some((s) => s.shared)) return `<div class="pv-hist-lbl">Previews</div>${snapshots.map(row).join("")}`;
   const dedicated = snapshots.filter((s) => !s.shared);
   return `<div class="pv-hist-lbl">Shared</div>${snapshots.filter((s) => s.shared).map(row).join("")}`
     + (dedicated.length ? `<div class="pv-hist-lbl">Dedicated</div>${dedicated.map(row).join("")}` : "");
@@ -117,13 +156,27 @@ export function togglePvPicker(kind: PickerKind, anchor: HTMLElement, deps: PvPi
     return;
   }
   openKind = kind;
-  shell.open(anchor, kind === "previews" ? previewsHtml(deps) : versionsHtml(deps), {
+  // The Jarvis panel's list is two steps in one popover: the project, then its pages.
+  const hub = kind === "previews" && isHubScope(deps.getScope());
+  shell.open(anchor, kind === "previews" ? (hub ? hubPreviewsHtml(deps, null) : previewsHtml(deps)) : versionsHtml(deps), {
     className: "pv-history-popover",
     onClose: () => { openKind = null; },
     wire: (el) => {
       void hydrateProjectTechIcons(el);
       el.addEventListener("click", (e) => {
-        const snap = (e.target as HTMLElement).closest<HTMLElement>(".pv-snap");
+        const target = e.target as HTMLElement;
+        const step = hub ? target.closest<HTMLElement>(".pv-proj, .pv-hub-back") : null;
+        if (step) {
+          // The rebuilt list replaces the clicked row, so the outside-click listener must not see it as a click outside.
+          e.stopPropagation();
+          el.innerHTML = hubPreviewsHtml(deps, step.dataset.project ?? null);
+          // A new step starts at its top, not where the last list was scrolled to.
+          el.scrollTop = 0;
+          void hydrateProjectTechIcons(el);
+          shell.reanchor();
+          return;
+        }
+        const snap = target.closest<HTMLElement>(".pv-snap");
         if (!snap) return;
         if (kind === "previews") {
           if (!snap.dataset.id) return;

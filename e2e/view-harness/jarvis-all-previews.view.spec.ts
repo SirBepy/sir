@@ -55,19 +55,26 @@ test.describe("view-harness / the Jarvis panel lists every project's previews", 
     await expect(kind).toContainText("Earnin compare");
     await capture(page.locator(`${PANEL} .pv-head`), "jarvis-previews-header");
 
+    // The picker asks for the project first.
     await page.locator(`${PANEL} .pv-pick-name`).click();
-    const rows = page.locator(".pv-history-popover .pv-snap");
-    await expect(rows).toHaveCount(3);
-    await expect(rows.nth(0)).toContainText("zng-app");
-    await expect(rows.nth(1)).toContainText("hubbub");
-    await expect(rows.nth(1)).toContainText("Besties live run");
-    // Jarvis's own page needs no project tag.
-    await expect(rows.nth(2).locator(".pvh-face")).toHaveCount(0);
-    await expect(rows.nth(0).locator(".pvh-face")).toHaveCount(1);
+    const projects = page.locator(".pv-history-popover .pv-proj");
+    await expect(projects).toHaveCount(3);
+    await expect(projects.nth(0)).toContainText("zng-app");
+    await expect(projects.nth(0)).toContainText("1 page");
+    await expect(projects.nth(1)).toContainText("hubbub");
+    await expect(page.locator(".pv-history-popover .pv-snap[data-id]")).toHaveCount(0);
+    await capture(page.locator(".pv-history-popover"), "jarvis-previews-projects");
+
+    // Then that project's pages, each with the chat that pushed it.
+    await projects.nth(1).click();
+    const rows = page.locator(".pv-history-popover .pv-snap[data-id]");
+    await expect(rows).toHaveCount(1);
+    await expect(rows.nth(0)).toContainText("Besties live run");
+    await expect(page.locator(".pv-history-popover .pv-hub-back")).toContainText("hubbub");
     await capture(page.locator(".pv-history-popover"), "jarvis-previews-picker");
 
     // Picking another project's page asks the daemon for that page, naming no chat (the mock answers one fixed page).
-    await rows.nth(1).click();
+    await rows.nth(0).click();
     await expect.poll(() => page.evaluate(() => (window as unknown as { __ccInvokeCalls: Array<{ cmd: string; args?: { id?: string; sessionId?: string | null } }> })
       .__ccInvokeCalls.some((c) => c.cmd === "get_preview" && c.args?.id === "besties-live-run" && c.args.sessionId === null))).toBe(true);
   });
@@ -79,9 +86,12 @@ test.describe("view-harness / the Jarvis panel lists every project's previews", 
     await expect(kind).toBeVisible();
     await expect(kind).toContainText("zng-app");
     await page.locator(`${PANEL} .pv-pick-name`).click();
-    const rows = page.locator(".pv-history-popover .pv-snap");
-    await expect(rows).toHaveCount(3);
-    await expect(rows.nth(1)).toContainText("hubbub");
+    const projects = page.locator(".pv-history-popover .pv-proj");
+    await expect(projects).toHaveCount(3);
+    await expect(projects.nth(1)).toContainText("hubbub");
+    await capture(page, "jarvis-previews-phone-projects");
+    await projects.nth(1).click();
+    await expect(page.locator(".pv-history-popover .pv-snap[data-id]")).toHaveCount(1);
     await capture(page, "jarvis-previews-phone");
   });
 

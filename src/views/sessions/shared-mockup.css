@@ -131,23 +131,57 @@
 .pv-kind .pvh-chat {
   min-width: 0;
 }
-.pv-snap-hub .pv-snap-meta {
-  gap: 6px;
-}
-.pv-snap-hub .pvh-from {
+/* The picker's two steps: a row per project, then the project's pages under a back row. */
+.pv-history-popover .pvh-from {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.pv-snap-hub .pvh-from b {
-  color: var(--color-text);
-  font-weight: 600;
-}
-.pv-snap-hub .pvh-ago {
+.pv-history-popover .pvh-ago {
   flex: 0 0 auto;
   font-variant-numeric: tabular-nums;
+}
+.pv-proj {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.pv-proj .pvh-face {
+  flex-basis: 24px;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  font-size: 14px;
+}
+.pv-proj .pvh-face.is-monogram {
+  font-size: 10px;
+}
+.pv-proj-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.pv-hub-back {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 3px 4px;
+  border: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 6px;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.pv-hub-back:hover {
+  color: var(--color-text);
+  background: var(--color-surface-alt);
 }
 
 /* ── Controls popover ─────────────────────────────────────────────────── */
