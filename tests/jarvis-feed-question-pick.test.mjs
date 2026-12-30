@@ -148,6 +148,18 @@ describe("TinySource sends a button's answer to the asking chat", () => {
     src.dispose();
   }, 30_000);
 
+  it("a failure marking the window's own card answered still sends the answer and does not bring the card back", async () => {
+    answeredMock.mockImplementationOnce(() => { throw new Error("gating"); });
+    const unsent = vi.fn();
+    const { src } = make(unsent);
+    src.answerPick(pick, "Navy");
+    await vi.advanceTimersByTimeAsync(TINY_UNDO_MS + 1);
+    vi.useRealTimers();
+    await vi.waitFor(() => expect(calls("send_message")).toHaveLength(1), { timeout: 25_000 });
+    expect(unsent).not.toHaveBeenCalled();
+    src.dispose();
+  }, 30_000);
+
   it("an answer the model already has in-band sends no second message", async () => {
     invokeMock.mockImplementation(async (m) => (m === "respond_question" ? true : []));
     const { src } = make();

@@ -122,7 +122,7 @@ export class TinySource {
     this.chat = sid;
     this.open = [];
     this.picks = [];
-    this.hidden.clear();
+    // `hidden` survives a chat switch: switching back before the daemon drops an answered ask must not redraw its card with live buttons.
     this.answered.clear();
     this.firstSeen.clear();
     this.readAt = 0;
@@ -259,8 +259,13 @@ export class TinySource {
         id, sessionId: p.ref.asker, answers: { [p.question]: p.text }, skipped: false, requireOpen: true,
       })) === true;
       // The floating card of the Jarvis window, if it is up, must not come back from a snapshot read before this answer.
-      const { markPendingPromptAnswered } = await import("../permission-modal/gating");
-      markPendingPromptAnswered(p.ref.asker, id);
+      // Its own try: a failed import must not turn an answer the daemon already took into a restored card with no message sent.
+      try {
+        const { markPendingPromptAnswered } = await import("../permission-modal/gating");
+        markPendingPromptAnswered(p.ref.asker, id);
+      } catch (err) {
+        console.warn("[feed] could not mark the answered prompt", err);
+      }
       if (!delivered) await this.tell(p);
     } catch (err) {
       if (isPromptClosedError(err)) {
