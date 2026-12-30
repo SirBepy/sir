@@ -316,7 +316,7 @@ for (const [label, size] of [["desktop", { width: 1200, height: 900 }], ["phone"
       });
       await openChat(page, "s-q");
       // The header's project name opens the merged project page (Jarvis scoped to it); the stats page with the settings rail is
-      // its menu's "Project stats" row, opened here directly.
+      // the phone's page now, opened here directly.
       await page.evaluate(async (cwd) => {
         await (await import("/views/sessions/project-dashboard/dashboard-page.ts")).openDashboardPage(cwd, null);
       }, CONDUCTOR_CWD);

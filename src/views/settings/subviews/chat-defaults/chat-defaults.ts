@@ -21,6 +21,9 @@ const DASHBOARD_SECTIONS: ReadonlyArray<{ id: string; label: string; tooltip: st
   { id: "todos", label: "Todos chart", tooltip: "On a project's page: how many todos are open and claimed, with a chart of how many were created, done and left per day. Only shows for a project with a .claude/todos folder." },
   { id: "previews", label: "Previews card", tooltip: "On a project's page: a live miniature of each page the project's chats pushed, newest first, opening the preview panel. Only shows for a project with a preview." },
   { id: "ship", label: "Ship card", tooltip: "On a project's page: each repo's branch and what it has not shipped (unpushed commits, changed files, behind), with the newest commit of a single repo under it. Only shows for a project with git state." },
+  { id: "due", label: "Due card", tooltip: "On a project's page: the todos with a due date as five day counts and a pill for the missed, with a button that starts a chat to do everything owed now. Only shows while something is due soon or missed." },
+  { id: "nextUp", label: "Next up card", tooltip: "On a project's page: the first items of the project's PLAN.md, then its scheduled prompts. Only shows for a project with a plan or a scheduled item." },
+  { id: "running", label: "Running card", tooltip: "On a project's page: the dev servers listening on a port in the project's folder, each opening its page. Only shows while one runs." },
   { id: "cards", label: "Chat-made cards", tooltip: "On a project's page: the cards chats made for the project (stats, lists or their own HTML), each its own card that refreshes itself when stale. Only shows for a project with an enabled card." },
   { id: "changes", label: "Changes", tooltip: "The files the chat edited since your last message. Off unless you turn it on." },
 ];

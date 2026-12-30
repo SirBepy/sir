@@ -1343,10 +1343,23 @@ const JARVIS_CC_CARDS = [
     result: jvCardResult(3 * 3_600_000, { stats: [{ label: "Last run", value: "failed 3h ago" }] }) },
   { config: jvCardConfig("c-off", "Switched off", { kind: "stats", items: [] }, { enabled: false }), result: jvCardResult(MIN, { stats: [{ label: "x", value: "y" }] }) },
 ];
-const jvSnap = (ship: ReturnType<typeof jvShip>, open_now: number, claimed_now: number, days: unknown[] = [], cards: unknown[] = []) =>
-  ({ ship: [ship], todo_stats: { days, open_now, claimed_now }, cards });
+const jvSnap = (ship: ReturnType<typeof jvShip>, open_now: number, claimed_now: number, days: unknown[] = [], cards: unknown[] = [], lists: Record<string, unknown> = {}) =>
+  ({ ship: [ship], todo_stats: { days, open_now, claimed_now }, cards, ...lists });
+/** Conductor's page lists (the Due, Next up and Running cards): two todos due today, one due on the 3rd day and one missed, a
+ *  plan, two scheduled prompts and the dev server. Every other project has none, so its page draws none of the three. */
+const jvDueDay = (offset: number, ids: string[]) => ({ date: new Date(NOW + offset * 86_400_000).toISOString().slice(0, 10), count: ids.length, ids: ids.map((id) => ({ id, repo_cwd: CC })) });
+const JARVIS_CC_LISTS = {
+  due: { days: [jvDueDay(0, ["pc-2101", "pc-2102"]), jvDueDay(1, []), jvDueDay(2, ["pc-2103"]), jvDueDay(3, []), jvDueDay(4, [])], missed_ids: [{ id: "pc-2000", repo_cwd: CC }] },
+  plan: [
+    { id: "pc-2099", text: "Place the old project stats cards on the merged project page. The long prose follows.", section: "Priorities", priority: true, repo_cwd: CC },
+    { id: "pc-2113", text: "Project-page cards chosen by the AI", section: "Priorities", priority: false, repo_cwd: CC },
+    { id: null, text: "Release 0.2.189", section: "Later", priority: false, repo_cwd: CC },
+  ],
+  scheduled: [{ id: "sc1", label: "/loop-todos cycle", fire_at_ms: NOW + 5 * 3_600_000, repo_cwd: CC }],
+  servers: [{ name: "vite dev server", port: 1420, repo_cwd: CC }, { name: "daemon", port: 27183, repo_cwd: CC }],
+};
 const JARVIS_SNAPSHOTS: Record<string, unknown> = {
-  [CC]: jvSnap(jvShip(CC, "master", 11, 0, true, [{ short_sha: "69cf976", message: "FEAT: Jarvis's answer about a project wears its face", timestamp_ms: NOW - 38 * MIN, pushed: false }]), 43, 4, jvDays(45), JARVIS_CC_CARDS),
+  [CC]: jvSnap(jvShip(CC, "master", 11, 0, true, [{ short_sha: "69cf976", message: "FEAT: Jarvis's answer about a project wears its face", timestamp_ms: NOW - 38 * MIN, pushed: false }]), 43, 4, jvDays(45), JARVIS_CC_CARDS, JARVIS_CC_LISTS),
   [SITE]: jvSnap(jvShip(SITE, "main", 0, 0, false), 0, 0),
   [RODGE]: jvSnap(jvShip(RODGE, "develop", 3, 1, true), 25, 0),
   [REC]: jvSnap(jvShip(REC, "main", 0, 0, true), 11, 0),

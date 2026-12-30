@@ -24,6 +24,7 @@ const { ProjectStatsSource } = await import("../src/views/sessions/chat-dashboar
 const { CustomCardsCard, CARD_STALE_CHECK_MS } = await import("../src/views/sessions/chat-dashboard/custom-cards-card.ts");
 const { renderZone } = await import("../src/views/sessions/chat-dashboard/dashboard-zones.ts");
 
+const NO_LISTS = { servers: [], plan: [], scheduled: [], due: null };
 const NOW = new Date(2026, 11, 30, 15, 0, 0).getTime();
 const scope = { key: "project:x", cwd: "C:/work/a", projectId: "p-a", machineId: null, name: "a", chatIds: new Set(["sub-a"]) };
 const result = (over = {}) => ({ fetched_at_ms: Date.now(), error: null, stats: [], rows: [], headline: null, headline_tone: null, progress: null, segments: null, ...over });
@@ -35,13 +36,13 @@ const input = (over = {}) => ({
   messages: [], plans: [], now: NOW, sessionId: "jarvis-1", mainChat: true,
   jarvis: { asks: [], projects: [], faces: {}, look: "p1" }, projectScope: scope, ...over,
 });
-const stats = (cards) => ({ todoStats: null, ship: [], cards });
+const stats = (cards) => ({ ...NO_LISTS, todoStats: null, ship: [], cards });
 const rightIds = (d) => d.right.map((z) => z.id);
 
 describe("the Chat-made cards zone", () => {
   it("sits in the right column under the Ship card and over the Attachments card, with the enabled cards in order", () => {
     const repo = { cwd: "C:/work/a", name: "a", branch: "master", ahead: 0, behind: 0, has_upstream: true, dirty_count: 0, recent_commits: [] };
-    const d = deriveDashboard(input({ projectStats: { todoStats: null, ship: [repo], cards: [card("c1", "One"), card("c2", "Two", { enabled: false }), card("c3", "Three")] } }));
+    const d = deriveDashboard(input({ projectStats: { ...NO_LISTS, todoStats: null, ship: [repo], cards: [card("c1", "One"), card("c2", "Two", { enabled: false }), card("c3", "Three")] } }));
     const ids = rightIds(d);
     expect(ids.indexOf("cards")).toBeGreaterThan(ids.indexOf("ship"));
     expect(d.right.find((z) => z.id === "cards").state.cards.map((v) => v.config.id)).toEqual(["c1", "c3"]);
@@ -74,7 +75,7 @@ describe("ProjectStatsSource cards", () => {
     invoke.mockResolvedValue({});
     src.side("C:/work/b");
     await vi.waitFor(() => expect(src.side("C:/work/b")).toBeDefined());
-    expect(src.side("C:/work/b")).toEqual({ todoStats: null, ship: [], cards: [] });
+    expect(src.side("C:/work/b")).toEqual({ ...NO_LISTS, todoStats: null, ship: [], cards: [] });
   });
 });
 

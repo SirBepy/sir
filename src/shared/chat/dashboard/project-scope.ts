@@ -3,7 +3,7 @@
 // Feed already holds; this file says which of them belong to the project. Pure: no DOM, no daemon.
 
 import type { FeedCandidate } from "./feed-model";
-import type { CardView, RepoShip, TodoStats } from "../../../types/ipc.generated";
+import type { CardView, DueSummary, PlanItem, RepoShip, ScheduledRow, ServerRow, TodoStats } from "../../../types/ipc.generated";
 
 export interface ProjectScope {
   /** The project's row key in `chatsByProject` (a main chat's id, or `project:<machine>:<id>`): where its other chats list. */
@@ -18,12 +18,18 @@ export interface ProjectScope {
 
 /** What a project's page reads off the daemon's dashboard snapshot of the project (project-scope-source.ts). The side is absent
  *  from the input until the first read lands; `todoStats` is null for a project with no todos folder or a read that failed, and
- *  `ship` and `cards` are empty for a project with no git state or card, or a read that failed. */
+ *  `ship`, `cards`, `servers`, `plan` and `scheduled` are empty for a project with none, or a read that failed, and `due` is
+ *  null for a read that failed (a project with nothing due carries five zero days). */
 export interface ProjectStatsSide {
   todoStats: TodoStats | null;
   ship: RepoShip[];
   /** The cards chats made for the project, enabled or not (the zone drops the disabled). */
   cards: CardView[];
+  servers: ServerRow[];
+  /** The PLAN.md items, in plan order. */
+  plan: PlanItem[];
+  scheduled: ScheduledRow[];
+  due: DueSummary | null;
 }
 
 /** The ids of the chats `homed` says list under the project. The caller passes `homedIn` (chats-by-project-model.ts), which

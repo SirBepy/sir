@@ -5,6 +5,7 @@
 // Reviewed 2026-12-30 (a project page narrows the Jarvis window's question cards to the project's own, permission-modal/gating.ts and page-scope.ts, project-page.ts's event constant moved): nothing this spec asserts changed; it opens no project page with another project's card waiting.
 // asserts: src/views/sessions/chat-dashboard/ship-card.ts, src/views/sessions/chat-dashboard/todos-card.ts, src/views/sessions/chat-dashboard/dashboard-zones.ts, src/views/sessions/project-dashboard/dash-todo-chart.ts
 // asserts: src/views/sessions/chat-dashboard/custom-cards-card.ts, src/views/sessions/project-dashboard/dash-cards.ts, src/views/sessions/project-dashboard/dash-html-card.ts
+// asserts: src/views/sessions/chat-dashboard/project-list-cards.ts, src/views/sessions/project-dashboard/dash-sections.ts, src/views/sessions/project-dashboard/paging.ts
 import { test, expect, type Page } from "@playwright/test";
 import { openJarvis } from "./visual-review-scenes";
 import { openChat } from "./harness";
@@ -58,6 +59,8 @@ test("desktop: the Todos chart sits under the Plan card with the open count, and
   await expect(card.locator("[data-line-chart]")).toHaveAttribute("data-n", "45");
   await card.locator('[data-pd-range="30d"]').click();
   // Hover draws the crosshair and the day's tooltip, and leaves the card's box alone.
+  // The Due and Next up cards above push this one below the fold, and a hover scrolls it into view: measure after that scroll.
+  await card.scrollIntoViewIfNeeded();
   const before = await card.boundingBox();
   await card.locator(".pd-line-chart").hover();
   await expect(card.locator(".pd-line-tip")).toBeVisible();
@@ -186,6 +189,59 @@ test("desktop: the chat-made cards sit under the Ship card, a stale one re-runs 
   await page.screenshot({ path: ".for_bepy/screenshots/project-page/cards-desktop.png" });
 });
 
+// Joe, 2026-12-30 (mock "Project page additions", last of the six cards): the old page's Due, Next up and Running cards come back in the
+// right column, the first two under the Plan card and Running under the Ship card, each with the old page's own rows.
+test("desktop: the Due card counts the days, a day or the missed pill lights the Backlog, and Do all due is offered", async ({ page }) => {
+  await openCc(page);
+  const pane = page.locator("#session-pane");
+  const card = pane.locator('[data-zone="due"]');
+  await expect(card.locator(".cdash-h-t")).toHaveText("Due");
+  await expect(card.locator(".pd-due-day")).toHaveCount(5);
+  await expect(card.locator(".pd-due-day.is-today .pd-due-n")).toHaveText("2");
+  await expect(card.locator("[data-pd-due-missed]")).toHaveText("1 missed");
+  await expect(card.locator("[data-pd-due-all]")).toContainText("Do all due");
+  const [plan, due] = await Promise.all([pane.locator('[data-zone="plan"]').boundingBox(), card.boundingBox()]);
+  expect(due!.y).toBeGreaterThan(plan!.y + plan!.height - 1);
+  expect(Math.abs(due!.x - plan!.x)).toBeLessThan(1);
+  await card.locator("[data-pd-due-missed]").click();
+  await expect(card.locator("[data-pd-due-missed]")).toHaveClass(/\bon\b/);
+  await card.locator("[data-pd-due-missed]").click();
+  await expect(card.locator("[data-pd-due-missed]")).not.toHaveClass(/\bon\b/);
+  await page.screenshot({ path: ".for_bepy/screenshots/project-page/lists-desktop.png" });
+});
+
+test("desktop: the Next up card lists the plan's first items and the scheduled prompt, and Running lists the dev servers under Ship", async ({ page }) => {
+  await openCc(page);
+  const pane = page.locator("#session-pane");
+  const next = pane.locator('[data-zone="nextUp"]');
+  await expect(next.locator(".cdash-h-t")).toHaveText("Next up");
+  await expect(next).toContainText("#pc-2099 Place the old project stats cards on the merged project page");
+  await expect(next).toContainText("Release 0.2.189");
+  await expect(next).toContainText("/loop-todos cycle");
+  await expect(next.locator(".pd-link")).toHaveText("PLAN.md");
+  const running = pane.locator('[data-zone="running"]');
+  await expect(running.locator(".cdash-h-t")).toHaveText("Running");
+  await expect(running).toContainText("vite dev server");
+  await expect(running).toContainText("1420");
+  await expect(running).toContainText("daemon");
+  const [ship, run, cards] = await Promise.all([pane.locator('[data-zone="ship"]').boundingBox(), running.boundingBox(), pane.locator('[data-zone="cards"]').boundingBox()]);
+  expect(run!.y).toBeGreaterThan(ship!.y + ship!.height - 1);
+  expect(cards!.y).toBeGreaterThan(run!.y + run!.height - 1);
+  expect(Math.abs(run!.x - ship!.x)).toBeLessThan(1);
+  await next.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: ".for_bepy/screenshots/project-page/lists-next-running.png" });
+});
+
+test("desktop: a project with no due todos, plan, schedule or servers draws none of the three cards", async ({ page }) => {
+  await openJarvis(page, "desktop", { inChats: true });
+  await page.evaluate(async () => {
+    await (await import("/views/sessions/project-page.ts")).openProjectPage("C:/Projects/sir-site", "p-site");
+  });
+  await page.locator("#session-pane .cdash-scope:not([hidden])").waitFor();
+  await expect(page.locator('#session-pane [data-zone="plan"]')).toHaveCount(1);
+  await expect(page.locator('#session-pane [data-zone="due"], #session-pane [data-zone="nextUp"], #session-pane [data-zone="running"]')).toHaveCount(0);
+});
+
 test("desktop: a project with no todo files draws no Todos card", async ({ page }) => {
   await openJarvis(page, "desktop", { inChats: true });
   await page.evaluate(async () => {
@@ -211,6 +267,8 @@ test("desktop: the menu holds the project settings, and the back arrow returns t
   await pane.locator('[data-scope-btn="menu"]').click();
   const items = page.locator(".session-more-menu .smore-item");
   await expect(items.first()).toContainText("Project settings");
+  // The old stats page is the phone's only; its cards live on this page now.
+  await expect(items.filter({ hasText: "Project stats" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await pane.locator('[data-scope-btn="back"]').click();
   await expect(pane.locator(".cdash-scope")).toBeHidden();

@@ -87,6 +87,7 @@ import { hydrateProjectTechIcons } from "../../../shared/projects";
 import { ProjectStatsSource, scopeOf } from "./project-scope-source";
 import { TodosCard } from "./todos-card";
 import { CustomCardsCard } from "./custom-cards-card";
+import { ProjectListCards, type ListKind } from "./project-list-cards";
 import { renderScopeHead } from "./project-scope-head";
 import { leaveProjectPage, PROJECT_PAGE_EVENT } from "../project-page";
 import type { ProjectScope } from "../../../shared/chat/dashboard/project-scope";
@@ -167,6 +168,8 @@ export class ChatDashboard {
   private projectStats: ProjectStatsSource | null = null;
   private readonly todos = new TodosCard();
   private readonly customCards = new CustomCardsCard();
+  /** The old stats page's Due, Next up and Running cards, each a zone of its own (project-list-cards.ts). */
+  private readonly listCards = new ProjectListCards();
   /** A main chat's feature lines in the Plan card (features-card.ts), the finished subs the daemon still
    *  knows (done-history.ts) and the kinds it stored on the subs. */
   private readonly features: FeaturesCard;
@@ -638,7 +641,7 @@ export class ChatDashboard {
     const messages = this.liveness.apply(rows.messages, AUQ_SKIPPED_TEXT, now);
     // A project's page: Jarvis's dashboard showing only that project's cards (project-scope.ts). The phone keeps Jarvis's own screen.
     const scope = this.projectScope();
-    renderScopeHead(this.scopeEl, scope, { back: leaveProjectPage, stats: () => this.openStats() });
+    renderScopeHead(this.scopeEl, scope, { back: leaveProjectPage });
     const subItems = scope
       ? scopedSubItems(state.sessions, scope.chatIds, this.renderer.sessionId ?? "", this.finishedAt)
       : collectSubItems(this.renderer.sessionId ?? "", state.sessions, this.finishedAt);
@@ -730,6 +733,7 @@ export class ChatDashboard {
     this.renderUsage(derived);
     this.renderTodos(derived, scope);
     this.renderCustomCards(derived, scope);
+    for (const kind of ["due", "nextUp", "running"] as const) this.renderListCard(derived, scope, kind);
     this.renderFeatures(derived);
     // The status icon replaces the status line above the box and the Plan card's foot, on the phone
     // too: the open sheet carries the line at its foot.
@@ -780,11 +784,11 @@ export class ChatDashboard {
     else this.customCards.detach();
   }
 
-  /** The old project page, kept for the todos, ship state, usage and charts that have no place on the new one yet. */
-  private openStats(): void {
-    const page = state.projectPage;
-    if (!page) return;
-    void import("../project-dashboard/dashboard-page").then((m) => m.openDashboardPage(page.cwd, page.projectId));
+  private renderListCard(derived: DashboardState, scope: ProjectScope | null, kind: ListKind): void {
+    const zone = derived.right.find((z) => z.id === kind);
+    const host = this.zoneEls.get(kind)?.el.querySelector<HTMLElement>(".plc-host") ?? null;
+    if (zone && host && scope) this.listCards.update(kind, host, zone.state as never, scope.cwd, scope.name);
+    else this.listCards.detach(kind);
   }
 
   /** The open question cards a click cannot bring back: reopening rebuilds a card from the
@@ -1269,6 +1273,7 @@ export class ChatDashboard {
     this.usage.detach();
     this.todos.detach();
     this.customCards.detach();
+    for (const kind of ["due", "nextUp", "running"] as const) this.listCards.detach(kind);
     this.projectStats?.dispose();
     this.features.dispose();
     this.jarvis?.dispose();

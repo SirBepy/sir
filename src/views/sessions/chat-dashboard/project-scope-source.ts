@@ -2,7 +2,7 @@
 // (shared/chat/dashboard/project-scope.ts holds the pure rules). A project's chats are the ones `chatsByProject` lists under
 // it: its own chats and the subs Jarvis ran there, a group's member repo under the group's home repo.
 
-import type { CardView, Instance, RepoShip, TodoStats } from "../../../types/ipc.generated";
+import type { CardView, DueSummary, Instance, PlanItem, RepoShip, ScheduledRow, ServerRow, TodoStats } from "../../../types/ipc.generated";
 import { invoke } from "../../../shared/ipc";
 import { chatIdsHomedIn, type ProjectScope, type ProjectStatsSide } from "../../../shared/chat/dashboard/project-scope";
 import { groupOfProject, listCachedRepoGroups } from "../../../shared/repo-groups";
@@ -34,6 +34,21 @@ export function scopeOf(ref: ProjectPageRef, sessions: readonly Instance[], hidd
   };
 }
 
+interface SnapshotFigures {
+  todo_stats: TodoStats;
+  ship: RepoShip[];
+  cards: CardView[];
+  servers: ServerRow[];
+  plan: PlanItem[];
+  scheduled: ScheduledRow[];
+  due: DueSummary;
+}
+
+/** The page's figures without the read's own bookkeeping (its stamp), so a changed-or-not comparison sees only the figures. */
+function figuresOf(v: ProjectStatsSide): ProjectStatsSide {
+  return { todoStats: v.todoStats, ship: v.ship, cards: v.cards, servers: v.servers, plan: v.plan, scheduled: v.scheduled, due: v.due };
+}
+
 /** The page's figures are read again once the last read is this old. */
 export const STATS_TTL_MS = 120_000;
 /** A read that has not answered by then counts as failed (the chips' read, jarvis-facts.ts, uses the same bound). */
@@ -45,7 +60,7 @@ export const STATS_TIMEOUT_MS = 15_000;
 export class ProjectStatsSource {
   // Keyed by project: a read that lands after Joe moved to another project's page fills its own slot and cannot clobber the
   // page's figures or clear the in-flight mark of the read that page started.
-  private got = new Map<string, { at: number; todoStats: TodoStats | null; ship: RepoShip[]; cards: CardView[] }>();
+  private got = new Map<string, { at: number } & ProjectStatsSide>();
   private reading = new Set<string>();
   private disposed = false;
 
@@ -55,37 +70,35 @@ export class ProjectStatsSource {
   side(cwd: string, now: number = Date.now()): ProjectStatsSide | undefined {
     const had = this.got.get(cwd);
     if (!had || now - had.at >= STATS_TTL_MS) void this.read(cwd);
-    return had ? { todoStats: had.todoStats, ship: had.ship, cards: had.cards } : undefined;
+    return had ? figuresOf(had) : undefined;
   }
 
   private async read(cwd: string): Promise<void> {
     if (this.disposed || this.reading.has(cwd)) return;
     this.reading.add(cwd);
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let todoStats: TodoStats | null;
-    let ship: RepoShip[];
-    let cards: CardView[];
+    let next: ProjectStatsSide;
     try {
       const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("dashboard_snapshot timed out")), STATS_TIMEOUT_MS); });
-      const snap = await Promise.race([invoke<{ todo_stats?: TodoStats; ship?: RepoShip[]; cards?: CardView[] } | null>("dashboard_snapshot", { target: { kind: "project", id: cwd } }, { background: true }), late]);
-      todoStats = snap?.todo_stats ?? null;
-      ship = snap?.ship ?? [];
-      cards = snap?.cards ?? [];
+      const snap = await Promise.race([invoke<Partial<SnapshotFigures> | null>("dashboard_snapshot", { target: { kind: "project", id: cwd } }, { background: true }), late]);
+      next = {
+        todoStats: snap?.todo_stats ?? null, ship: snap?.ship ?? [], cards: snap?.cards ?? [],
+        servers: snap?.servers ?? [], plan: snap?.plan ?? [], scheduled: snap?.scheduled ?? [], due: snap?.due ?? null,
+      };
     } catch {
       // A failed read keeps the figures it had and tries again after the gap.
-      todoStats = this.got.get(cwd)?.todoStats ?? null;
-      ship = this.got.get(cwd)?.ship ?? [];
-      cards = this.got.get(cwd)?.cards ?? [];
+      const had = this.got.get(cwd);
+      next = had ? figuresOf(had) : { todoStats: null, ship: [], cards: [], servers: [], plan: [], scheduled: [], due: null };
     } finally {
       clearTimeout(timer);
       this.reading.delete(cwd);
     }
     if (this.disposed) return;
     const prev = this.got.get(cwd);
-    const figures = (v: { todoStats: TodoStats | null; ship: RepoShip[]; cards: CardView[] }): string => JSON.stringify([v.todoStats, v.ship, v.cards]);
+    const figures = (v: ProjectStatsSide): string => JSON.stringify(figuresOf(v));
     const before = prev ? figures(prev) : undefined;
-    this.got.set(cwd, { at: Date.now(), todoStats, ship, cards });
-    if (before !== figures({ todoStats, ship, cards })) this.onChange();
+    this.got.set(cwd, { at: Date.now(), ...next });
+    if (before !== figures(next)) this.onChange();
   }
 
   dispose(): void {

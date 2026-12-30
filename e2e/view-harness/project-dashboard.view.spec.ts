@@ -120,7 +120,7 @@ async function mountWithDashboard(page: Page, invoke: Record<string, unknown> = 
 const card = (page: Page, id: string) => page.locator(`.pd-root [data-pd-card="${id}"]`);
 
 /** Opens a chat, then its project's stats page. The header's project name and Ctrl+Shift+D open the merged project page now
- *  (project-page.view.spec.ts); this page is that page's "Project stats" row and the phone's, so it opens directly. */
+ *  (project-page.view.spec.ts); this page is the phone's only (the menu's Project stats row is gone), so it opens directly. */
 async function openPageFrom(page: Page, sessionId: string): Promise<void> {
   await openChat(page, sessionId);
   const cwd = SESSIONS.find((s) => s.session_id === sessionId)!.cwd as string;

@@ -19,6 +19,7 @@ const { ProjectStatsSource } = await import("../src/views/sessions/chat-dashboar
 const { renderZone } = await import("../src/views/sessions/chat-dashboard/dashboard-zones.ts");
 const { shipStatus, lastCommit } = await import("../src/views/sessions/chat-dashboard/ship-card.ts");
 
+const NO_LISTS = { servers: [], plan: [], scheduled: [], due: null };
 const NOW = new Date(2026, 11, 30, 15, 0, 0).getTime();
 const scope = { key: "project:x", cwd: "C:/work/a", projectId: "p-a", machineId: null, name: "a", chatIds: new Set(["sub-a"]) };
 const commit = (sha, message, at) => ({ short_sha: sha, message, timestamp_ms: at, pushed: false });
@@ -35,7 +36,7 @@ const html = (state) => { const el = document.createElement("div"); el.innerHTML
 
 describe("the Ship zone", () => {
   it("sits in the right column under the Previews card on a project's page", () => {
-    const d = deriveDashboard(input({ projectStats: { todoStats: null, ship: [repo()] }, previews: [{ id: "p", slug: "s", title: "t", source: "chat", session_id: "sub-a", version: 1, created_at: "2026-12-30T10:00:00Z", published: null, versions: [], shared: false }] }));
+    const d = deriveDashboard(input({ projectStats: { ...NO_LISTS, todoStats: null, ship: [repo()] }, previews: [{ id: "p", slug: "s", title: "t", source: "chat", session_id: "sub-a", version: 1, created_at: "2026-12-30T10:00:00Z", published: null, versions: [], shared: false }] }));
     const ids = rightIds(d);
     expect(ids.indexOf("ship")).toBeGreaterThan(ids.indexOf("previews"));
     expect(d.right.find((z) => z.id === "ship").state.repos).toHaveLength(1);
@@ -46,9 +47,9 @@ describe("the Ship zone", () => {
   });
 
   it("is not drawn off a project's page, for a project with no git state, or when Joe switched it off", () => {
-    expect(rightIds(deriveDashboard(input({ projectScope: undefined, projectStats: { todoStats: null, ship: [repo()] } })))).not.toContain("ship");
-    expect(rightIds(deriveDashboard(input({ projectStats: { todoStats: null, ship: [] } })))).not.toContain("ship");
-    expect(rightIds(deriveDashboard(input({ projectStats: { todoStats: null, ship: [repo()] }, sections: { ship: false } })))).not.toContain("ship");
+    expect(rightIds(deriveDashboard(input({ projectScope: undefined, projectStats: { ...NO_LISTS, todoStats: null, ship: [repo()] } })))).not.toContain("ship");
+    expect(rightIds(deriveDashboard(input({ projectStats: { ...NO_LISTS, todoStats: null, ship: [] } })))).not.toContain("ship");
+    expect(rightIds(deriveDashboard(input({ projectStats: { ...NO_LISTS, todoStats: null, ship: [repo()] }, sections: { ship: false } })))).not.toContain("ship");
   });
 
   it("is on by default in Settings' section switches", () => {
@@ -69,7 +70,7 @@ describe("ProjectStatsSource ship figures", () => {
     invoke.mockResolvedValue({});
     src.side("C:/work/b");
     await vi.waitFor(() => expect(src.side("C:/work/b")).toBeDefined());
-    expect(src.side("C:/work/b")).toEqual({ todoStats: null, ship: [], cards: [] });
+    expect(src.side("C:/work/b")).toEqual({ ...NO_LISTS, todoStats: null, ship: [], cards: [] });
   });
 });
 

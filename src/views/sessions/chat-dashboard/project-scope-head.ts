@@ -30,9 +30,8 @@ const menu = createMoreMenu<[Item[]]>({
   },
 });
 
-/** What the menu offers: the project's settings first, then its folder's openers, then the old stats page (its todos, ship
- *  state, usage and charts have no place on the new page yet). */
-export function scopeMenuItems(scope: ProjectScope, onStats: () => void): Item[] {
+/** What the menu offers: the project's settings first, then its folder's openers. */
+export function scopeMenuItems(scope: ProjectScope): Item[] {
   const open = (kind: keyof typeof OPEN_COMMANDS): void => {
     void invoke<void>(OPEN_COMMANDS[kind], { path: scope.cwd }).catch((err) => showToast(`Could not open ${scope.name}: ${String(err)}`));
   };
@@ -43,13 +42,11 @@ export function scopeMenuItems(scope: ProjectScope, onStats: () => void): Item[]
     { icon: "code", label: "Open in VS Code", run: () => open("vscode") },
     { icon: "terminal-window", label: "Open a terminal here", run: () => open("terminal") },
     { icon: "folder-open", label: "Show in Explorer", run: () => open("explorer") },
-    { icon: "chart-bar", label: "Project stats", run: onStats },
   ];
 }
 
 export interface ScopeHeadDeps {
   back(): void;
-  stats(): void;
 }
 
 /** Fills `el` for `scope`, or hides it for none. Redrawn only when the project changes, so an open menu is never rebuilt. */
@@ -66,7 +63,7 @@ export function renderScopeHead(el: HTMLElement, scope: ProjectScope | null, dep
   el.querySelector(".cds-name")!.textContent = scope.name;
   el.querySelector<HTMLButtonElement>("[data-scope-btn='back']")!.onclick = () => deps.back();
   el.querySelector<HTMLButtonElement>("[data-scope-btn='menu']")!.onclick = (e) => {
-    menu.toggle(e.currentTarget as HTMLElement, scopeMenuItems(scope, deps.stats));
+    menu.toggle(e.currentTarget as HTMLElement, scopeMenuItems(scope));
   };
   void hydrateProjectTechIcons(el);
 }

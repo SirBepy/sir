@@ -331,6 +331,12 @@ function renderCustomCards(): string {
   return `<div class="cc-host"></div>`;
 }
 
+/** A fixed host like the Todos card's: the old stats page's Due, Next up and Running cards (project-list-cards.ts) draw their
+ *  heading and rows inside `.plc-host` and patch them in place, so a click or a re-read never rebuilds a card under the pointer. */
+function renderListCard(): string {
+  return `<section class="cdash-zone cdash-card cdash-plc"><div class="plc-host"></div></section>`;
+}
+
 /** A fixed host like the Feed's: the Usage card (usage-card.ts) draws its dials inside `.ug-host` and patches them in
  *  place, so a re-derive never rebuilds a dial under the pointer. The chart button opens the Dashboard view. */
 function renderUsage(): string {
@@ -341,6 +347,9 @@ function renderUsage(): string {
 
 export const ZONE_VIEWS: { [K in ZoneId]: (state: ZoneState<K>, ctx: ZoneCtx) => string } = {
   usage: renderUsage,
+  due: renderListCard,
+  nextUp: renderListCard,
+  running: renderListCard,
   jarvisProjects: (s, ctx) => renderJarvisProjects(s, ctx.ui.jvOpen),
   feed: renderFeed,
   picks: renderPicks,

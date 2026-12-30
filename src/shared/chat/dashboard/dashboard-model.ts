@@ -14,7 +14,7 @@
 import type { RenderedMessage } from "../chat-classifiers";
 import { headlineOf } from "../chat-message-kinds";
 import { isOwnMessage, isReport, messageKindOf, stepFinished, type DashboardPlan, type PlanStep } from "./plan-record";
-import type { CardView, PreviewMeta, RepoShip, TodoStats } from "../../../types/ipc.generated";
+import type { CardView, DueSummary, PlanItem, PreviewMeta, RepoShip, ScheduledRow, ServerRow, TodoStats } from "../../../types/ipc.generated";
 import { plainUserText } from "./answers-model";
 import { type SubCardItem } from "./subs-model";
 import { buildDoneFeatures, buildFeatures, type DoneSubRecord, type FeatureSource, type FeaturesState } from "./features-model";
@@ -41,7 +41,7 @@ export {
 /** Zones Joe can switch off or on in Settings. The value is the default when he
  *  has not chosen: Changes is off for him ("i know i wont be caring about
  *  them", 2026-11-10), the others are on. Any other zone always draws. */
-export const SECTION_DEFAULTS: Readonly<Record<string, boolean>> = { links: true, preview: true, images: true, picks: true, tests: true, todos: true, previews: true, ship: true, cards: true, changes: false };
+export const SECTION_DEFAULTS: Readonly<Record<string, boolean>> = { links: true, preview: true, images: true, picks: true, tests: true, todos: true, previews: true, ship: true, cards: true, due: true, nextUp: true, running: true, changes: false };
 
 export function sectionOn(sections: Readonly<Record<string, boolean>> | undefined, id: string): boolean {
   return sections?.[id] ?? SECTION_DEFAULTS[id] ?? true;
@@ -562,6 +562,46 @@ export function deriveCustomCards({ input }: DeriveCtx): CustomCardsState | null
   return cards.length > 0 ? { cards } : null;
 }
 
+/** A project's Due card: the todos with a due date, five day counts and the missed. */
+export interface DueState {
+  due: DueSummary;
+}
+
+/** Due: only on a project's page, as the old page's Due card (Joe, 2026-12-30, Project page additions: Due and Next up). Nothing
+ *  draws until the project's first read lands or while nothing is due soon or missed: a quiet project gains no empty card. */
+export function deriveDue({ input }: DeriveCtx): DueState | null {
+  if (!input.projectScope || !sectionOn(input.sections, "due")) return null;
+  const due = input.projectStats?.due;
+  // The same rule as the old page's `dueVisible` (project-dashboard/due-model.ts), which a shared file cannot import.
+  return due && due.missed_ids.length + due.days.reduce((n, d) => n + d.count, 0) > 0 ? { due } : null;
+}
+
+/** A project's Next up card: what PLAN.md says is next, then the scheduled items. */
+export interface NextUpState {
+  plan: PlanItem[];
+  scheduled: ScheduledRow[];
+}
+
+/** Next up: only on a project's page, as the old page's Next up card. No card until the first read lands or when the project has
+ *  neither a plan nor a scheduled item. */
+export function deriveNextUp({ input }: DeriveCtx): NextUpState | null {
+  if (!input.projectScope || !sectionOn(input.sections, "nextUp")) return null;
+  const side = input.projectStats;
+  return side && (side.plan.length > 0 || side.scheduled.length > 0) ? { plan: side.plan, scheduled: side.scheduled } : null;
+}
+
+/** A project's Running card: the dev servers listening on a port in the project's folder. */
+export interface RunningState {
+  servers: ServerRow[];
+}
+
+/** Running: only on a project's page, as the old page's Running card. No card until the first read lands or while nothing runs. */
+export function deriveRunning({ input }: DeriveCtx): RunningState | null {
+  if (!input.projectScope || !sectionOn(input.sections, "running")) return null;
+  const servers = input.projectStats?.servers ?? [];
+  return servers.length > 0 ? { servers } : null;
+}
+
 export type Column = "left" | "right";
 
 interface ZoneDef<T> {
@@ -595,10 +635,13 @@ export const ZONES = {
   picks: zone({ column: "left", order: 22, derive: unscoped(derivePicksZone) }),
   // The Jarvis chat draws no Plan card: its Projects card shows what every project runs. A project's page draws its own.
   plan: zone({ column: "right", order: 10, derive: (ctx) => (ctx.input.projectScope ? scopedPlan(ctx) : ctx.input.jarvis ? null : derivePlan(ctx)) }),
+  due: zone({ column: "right", order: 11, derive: deriveDue }),
   tests: zone({ column: "right", order: 12, derive: unscoped(deriveTests) }),
+  nextUp: zone({ column: "right", order: 13, derive: deriveNextUp }),
   todos: zone({ column: "right", order: 14, derive: deriveTodos }),
   previews: zone({ column: "right", order: 16, derive: deriveProjectPreviews }),
   ship: zone({ column: "right", order: 18, derive: deriveShip }),
+  running: zone({ column: "right", order: 19, derive: deriveRunning }),
   cards: zone({ column: "right", order: 20, derive: deriveCustomCards }),
   links: zone({ column: "right", order: 40, derive: unscoped(deriveLinks) }),
   changes: zone({ column: "right", order: 50, derive: unscoped(deriveChanges) }),

@@ -21,6 +21,7 @@ const { ProjectStatsSource, STATS_TTL_MS } = await import("../src/views/sessions
 const { TodosCard } = await import("../src/views/sessions/chat-dashboard/todos-card.ts");
 const { renderZone } = await import("../src/views/sessions/chat-dashboard/dashboard-zones.ts");
 
+const NO_LISTS = { servers: [], plan: [], scheduled: [], due: null };
 const NOW = new Date(2026, 11, 30, 15, 0, 0).getTime();
 const scope = { key: "project:x", cwd: "C:/work/a", projectId: "p-a", machineId: null, name: "a", chatIds: new Set(["sub-a"]) };
 const days = (n) => Array.from({ length: n }, (_, i) => ({ date: `2026-11-${String(i + 1).padStart(2, "0")}`, created: 1, done: i % 2, open: 10 + i }));
@@ -33,7 +34,7 @@ const rightIds = (d) => d.right.map((z) => z.id);
 
 describe("the Todos zone", () => {
   it("sits in the right column under the Plan card on a project's page", () => {
-    const d = deriveDashboard(input({ projectStats: { ship: [], todoStats: stats() } }));
+    const d = deriveDashboard(input({ projectStats: { ...NO_LISTS, ship: [], todoStats: stats() } }));
     const ids = rightIds(d);
     expect(ids).toContain("todos");
     expect(ids.indexOf("todos")).toBeGreaterThan(ids.indexOf("plan"));
@@ -46,10 +47,10 @@ describe("the Todos zone", () => {
   });
 
   it("is not drawn off a project's page, for a project with no todo files, or when Joe switched it off", () => {
-    expect(rightIds(deriveDashboard(input({ projectScope: undefined, projectStats: { ship: [], todoStats: stats() } })))).not.toContain("todos");
-    expect(rightIds(deriveDashboard(input({ projectStats: { ship: [], todoStats: null } })))).not.toContain("todos");
-    expect(rightIds(deriveDashboard(input({ projectStats: { ship: [], todoStats: { days: [], open_now: 0, claimed_now: 0 } } })))).not.toContain("todos");
-    expect(rightIds(deriveDashboard(input({ projectStats: { ship: [], todoStats: stats() }, sections: { todos: false } })))).not.toContain("todos");
+    expect(rightIds(deriveDashboard(input({ projectScope: undefined, projectStats: { ...NO_LISTS, ship: [], todoStats: stats() } })))).not.toContain("todos");
+    expect(rightIds(deriveDashboard(input({ projectStats: { ...NO_LISTS, ship: [], todoStats: null } })))).not.toContain("todos");
+    expect(rightIds(deriveDashboard(input({ projectStats: { ...NO_LISTS, ship: [], todoStats: { days: [], open_now: 0, claimed_now: 0 } } })))).not.toContain("todos");
+    expect(rightIds(deriveDashboard(input({ projectStats: { ...NO_LISTS, ship: [], todoStats: stats() }, sections: { todos: false } })))).not.toContain("todos");
   });
 
   it("is on by default in Settings' section switches", () => {
@@ -110,7 +111,7 @@ describe("ProjectStatsSource", () => {
     const src = new ProjectStatsSource(changed);
     expect(src.side("C:/work/a")).toBeUndefined();
     await new Promise((r) => setTimeout(r, 100));
-    expect(src.side("C:/work/a")).toEqual({ todoStats: null, ship: [], cards: [] });
+    expect(src.side("C:/work/a")).toEqual({ ...NO_LISTS, todoStats: null, ship: [], cards: [] });
     expect(changed).toHaveBeenCalledTimes(1);
   });
 });

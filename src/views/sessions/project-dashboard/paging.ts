@@ -2,7 +2,13 @@
 // the card header, never an "N more" row. The page lives in the dashboard
 // context so a repaint (every live event) keeps the reader where they were.
 import { html, nothing, type TemplateResult } from "lit-html";
-import type { CardBodyCtx } from "./dash-parts";
+import type { DashActions } from "./dash-parts";
+
+/** What paging needs from a host: the page memory and the one action that moves it (CardBodyCtx and DashCtx both fit). */
+export interface PageCtx {
+  pages: Map<string, number>;
+  act: Pick<DashActions, "setPage">;
+}
 
 export const PAGE_ROWS = 4;
 
@@ -12,7 +18,7 @@ export interface Paged<T> {
   pager: TemplateResult | typeof nothing;
 }
 
-export function pageSlice<T>(c: CardBodyCtx, key: string, items: T[], size: number = PAGE_ROWS): Paged<T> {
+export function pageSlice<T>(c: PageCtx, key: string, items: T[], size: number = PAGE_ROWS): Paged<T> {
   const pages = Math.max(1, Math.ceil(items.length / size));
   // A narrower repo filter or a finished chat can leave the stored page past the end.
   const page = Math.min(c.pages.get(key) ?? 0, pages - 1);
