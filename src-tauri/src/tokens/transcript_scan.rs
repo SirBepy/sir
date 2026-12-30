@@ -30,6 +30,7 @@ pub fn scan_transcript(path: &Path, max_chars: usize) -> TranscriptScan {
     let Ok(file) = std::fs::File::open(path) else { return out };
     let reader = BufReader::new(file);
 
+    let journal = crate::chat_core::journal_fmt::is_journal_path(path);
     let mut turn = 0usize;
     // Stays false through a leading daemon-meta turn, which counts in `turn` for
     // the title freeze but is not the prompt the fallback label comes from.
@@ -80,8 +81,9 @@ pub fn scan_transcript(path: &Path, max_chars: usize) -> TranscriptScan {
             continue;
         }
         // Same turn>0 gate as ai_milestone_title: a record before the first
-        // user turn belongs to no turn and never titles the chat.
-        if turn > 0 && frozen_title.is_none() {
+        // user turn belongs to no turn and never titles the chat, except in a
+        // driver journal, where it is the first turn's own (see ai_milestone_title).
+        if (turn > 0 || journal) && frozen_title.is_none() {
             if let Some(t) = ai_title_record(&v) { latest_marker = Some(t); }
         }
         if let Some(text) = assistant_text(&v) {

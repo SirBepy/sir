@@ -347,6 +347,7 @@ pub(crate) fn ai_title_record(v: &serde_json::Value) -> Option<String> {
 pub fn ai_milestone_title(path: &Path, max_chars: usize) -> Option<String> {
     let file = std::fs::File::open(path).ok()?;
     let reader = BufReader::new(file);
+    let journal = crate::chat_core::journal_fmt::is_journal_path(path);
     let mut turn = 0usize;
     let mut latest: Option<String> = None;
     for line in reader.lines().map_while(|r| r.ok()) {
@@ -358,7 +359,15 @@ pub fn ai_milestone_title(path: &Path, max_chars: usize) -> Option<String> {
             turn += 1;
             continue;
         }
-        if turn == 0 { continue; }
+        if turn == 0 {
+            // A journal's writer buffers a turn until its end, but the Stop hook appends the
+            // `ai-title` straight to the file, so the title of a turn lands BEFORE that turn's
+            // own events. A title ahead of the first turn is that turn's (live proof, pc-2065).
+            if journal {
+                if let Some(t) = ai_title_record(&v) { latest = Some(t); }
+            }
+            continue;
+        }
         if let Some(t) = ai_title_record(&v) {
             latest = Some(t);
         } else if let Some(text) = assistant_text(&v) {
@@ -1060,6 +1069,27 @@ mod tests {
         std::fs::write(&woken, journal_user_line(0, "scheduled wake", true) + "\n").unwrap();
         append_ai_title_record(&woken, "Nightly check").unwrap();
         assert_eq!(curated_or_ai_title(&woken, 60).as_deref(), Some("Nightly check"));
+    }
+
+    /// The live order of a core chat's journal: the journal writer holds a turn until its end while
+    /// the Stop hook appends the `ai-title` straight away, so the title of a turn sits ahead of that
+    /// turn's own lines (a Stop on turn 2 saw no title and blocked again, rig run 2026-12-30).
+    #[test]
+    fn a_journal_title_written_ahead_of_its_turns_buffered_lines_still_titles_the_chat() {
+        let dir = tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("journal")).unwrap();
+        let path = dir.path().join("journal").join("049cf0d5.jsonl");
+        std::fs::write(&path, ai_title_line("Secret word lookup") + "\n").unwrap();
+        let mut more = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+        writeln!(more, "{}", journal_user_line(0, "read notes.txt", false)).unwrap();
+        drop(more);
+        assert_eq!(curated_or_ai_title(&path, 60).as_deref(), Some("Secret word lookup"));
+        assert_eq!(crate::tokens::scan_transcript(&path, 60).title.as_deref(), Some("Secret word lookup"));
+
+        // A Claude transcript keeps its rule: a record before the first user turn titles nothing.
+        let claude = dir.path().join("claude.jsonl");
+        std::fs::write(&claude, [ai_title_line("Stray"), user_line("hello")].join("\n") + "\n").unwrap();
+        assert_eq!(curated_or_ai_title(&claude, 60), None);
     }
 
     #[test]
