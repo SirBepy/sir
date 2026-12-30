@@ -1,3 +1,4 @@
+// Reviewed 2026-12-30 (a project page's Ship card, `ship` zone in dashboard-model.ts and dashboard-zones.ts, `ship` figures in project-scope-source.ts, shipPending in dash-sections.ts, a Settings switch in chat-defaults.ts): nothing this spec asserts changed; the zone draws only on a project's page; ran after the change, and failures that remain (chat-dashboard:176, jarvis-screen:20) reproduce on pristine HEAD.
 // asserts: src/views/sessions/chat-dashboard/feed-swipe.ts, src/views/sessions/chat-dashboard/feed-menu.css, src/views/sessions/chat-dashboard/feed-card.css, e2e/view-harness/visual-review-scenes.ts
 // Reviewed 2026-12-26 (Jarvis home R2: visual-review-scenes.ts gains bootChatsWindow, sceneFor is untouched): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-28 (visual-review-scenes.ts gains an opt-in `icons` fixture for the Projects card): the Feed scenes this spec reads are unchanged.

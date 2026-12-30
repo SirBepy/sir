@@ -3,7 +3,7 @@
 // asserts: src/views/sessions/chat-dashboard/chat-dashboard.ts, src/shared/chat/dashboard/project-scope.ts, src/shared/chat/dashboard/dashboard-model.ts
 // asserts: src/views/sessions/active-session-composer.ts, src/views/sessions/state.ts
 // Reviewed 2026-12-30 (a project page narrows the Jarvis window's question cards to the project's own, permission-modal/gating.ts and page-scope.ts, project-page.ts's event constant moved): nothing this spec asserts changed; it opens no project page with another project's card waiting.
-// asserts: src/views/sessions/chat-dashboard/todos-card.ts, src/views/sessions/chat-dashboard/dashboard-zones.ts, src/views/sessions/project-dashboard/dash-todo-chart.ts
+// asserts: src/views/sessions/chat-dashboard/ship-card.ts, src/views/sessions/chat-dashboard/todos-card.ts, src/views/sessions/chat-dashboard/dashboard-zones.ts, src/views/sessions/project-dashboard/dash-todo-chart.ts
 import { test, expect, type Page } from "@playwright/test";
 import { openJarvis } from "./visual-review-scenes";
 import { openChat } from "./harness";
@@ -133,6 +133,23 @@ test("desktop: a project whose chats pushed no page draws no Previews card", asy
   await openCc(page, { ...PREVIEWS, list_previews: [pvMeta("p9", "rg1", "Triage import", "2026-12-30T13:30:00Z")] });
   await expect(page.locator('#session-pane [data-zone="plan"]')).toHaveCount(1);
   await expect(page.locator('#session-pane [data-zone="previews"]')).toHaveCount(0);
+});
+
+// Joe, 2026-12-30 (mock "Project page additions"): a compact Ship card under the Todos card says the branch, what it has not
+// shipped and the newest commit, from the project's own daemon snapshot.
+test("desktop: the Ship card says the branch, the unpushed count and the newest commit, under the Todos card", async ({ page }) => {
+  await openCc(page);
+  const pane = page.locator("#session-pane");
+  const card = pane.locator('[data-zone="ship"]');
+  await expect(card.locator(".cdash-h-t")).toHaveText("Ship");
+  await expect(card.locator(".shp-b")).toHaveText("master");
+  await expect(card.locator(".shp-s")).toHaveText("11 unpushed");
+  await expect(card.locator(".shp-s")).toHaveClass(/is-warn/);
+  await expect(card.locator(".shp-last")).toContainText("Last: FEAT: Jarvis's answer about a project");
+  const [todos, ship] = await Promise.all([pane.locator('[data-zone="todos"]').boundingBox(), card.boundingBox()]);
+  expect(ship!.y).toBeGreaterThan(todos!.y + todos!.height - 1);
+  expect(Math.abs(ship!.x - todos!.x)).toBeLessThan(1);
+  await page.screenshot({ path: ".for_bepy/screenshots/project-page/ship-desktop.png" });
 });
 
 test("desktop: a project with no todo files draws no Todos card", async ({ page }) => {

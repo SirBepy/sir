@@ -1,3 +1,4 @@
+// Reviewed 2026-12-30 (a project page's Ship card, `ship` zone in dashboard-model.ts and dashboard-zones.ts, `ship` figures in project-scope-source.ts, shipPending in dash-sections.ts, a Settings switch in chat-defaults.ts): nothing this spec asserts changed; the zone draws only on a project's page; ran after the change, and failures that remain (chat-dashboard:176, jarvis-screen:20) reproduce on pristine HEAD.
 // Reviewed 2026-12-25 (Settings S3): Chat defaults lost its default model, effort and offered-models fields to Models & effort; the compaction fields asserted here are untouched.
 // Reviewed 2026-12-15 (a session review switch was added to Chat defaults): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-15 (a vault sync switch was added to Chat defaults): what this spec asserts is unchanged, run after it and passing.

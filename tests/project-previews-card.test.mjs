@@ -26,7 +26,7 @@ const rightIds = (d) => d.right.map((z) => z.id);
 
 describe("the project Previews zone", () => {
   it("keeps only the pages the project's chats pushed, newest first as the list gives them, under the Todos card", () => {
-    const d = deriveDashboard(input({ projectStats: { todoStats: { days: [{ date: "2026-12-01", created: 1, done: 0, open: 1 }], open_now: 1, claimed_now: 0 } },
+    const d = deriveDashboard(input({ projectStats: { ship: [], todoStats: { days: [{ date: "2026-12-01", created: 1, done: 0, open: 1 }], open_now: 1, claimed_now: 0 } },
       previews: [pv("a", "sub-a"), pv("x", "other-project-chat"), pv("b", "main-a"), pv("n", null)] }));
     const z = d.right.find((r) => r.id === "previews");
     expect(z.state.items.map((m) => m.id)).toEqual(["a", "b"]);

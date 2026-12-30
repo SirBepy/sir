@@ -1,3 +1,4 @@
+// Reviewed 2026-12-30 (a project page's Ship card, `ship` zone in dashboard-model.ts and dashboard-zones.ts, `ship` figures in project-scope-source.ts, shipPending in dash-sections.ts, a Settings switch in chat-defaults.ts): nothing this spec asserts changed; the zone draws only on a project's page; ran after the change, and failures that remain (chat-dashboard:176, jarvis-screen:20) reproduce on pristine HEAD.
 // asserts: src/shared/chat/dashboard/dashboard-model.ts, src/shared/chat/dashboard/features-model.ts, src/views/sessions/chat-dashboard/features-html.ts
 import { test, expect, type Locator } from "@playwright/test";
 import { capture } from "./harness";

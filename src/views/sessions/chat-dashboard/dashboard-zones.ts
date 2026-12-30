@@ -17,6 +17,7 @@ import type { LinkItem } from "../../../shared/chat/dashboard/links-model";
 import type { PreviewMeta } from "../../../types/ipc.generated";
 import { trackerOfUrl, trackerSvg } from "../../../shared/tracker-icons";
 import { renderJarvisProjects } from "./jarvis-zones";
+import { shipBodyHtml } from "./ship-card";
 
 /** The quick-view buttons in the Attachments card. */
 export const QUICK_VIEWS = [
@@ -319,6 +320,11 @@ function renderProjectPreviews(s: ZoneState<"previews">, ctx: ZoneCtx): string {
     + `<div class="pvc-grid">${s.items.slice(0, PV_CARD_MAX).map((m) => projectPreviewTile(m, ctx)).join("")}</div>${more}</section>`;
 }
 
+/** The project page's Ship card (agreed mock "Project page additions"): small and static, so no host of its own. */
+function renderShip(s: ZoneState<"ship">): string {
+  return `<section class="cdash-zone cdash-card cdash-ship">${head("ph-git-branch", "Ship")}${shipBodyHtml(s)}</section>`;
+}
+
 /** A fixed host like the Feed's: the Usage card (usage-card.ts) draws its dials inside `.ug-host` and patches them in
  *  place, so a re-derive never rebuilds a dial under the pointer. The chart button opens the Dashboard view. */
 function renderUsage(): string {
@@ -336,6 +342,7 @@ export const ZONE_VIEWS: { [K in ZoneId]: (state: ZoneState<K>, ctx: ZoneCtx) =>
   tests: renderTests,
   todos: renderTodos,
   previews: renderProjectPreviews,
+  ship: renderShip,
   links: renderLinks,
   changes: renderChanges,
 };

@@ -1312,8 +1312,8 @@ const JARVIS_MORE_ROWS = ["alpha", "bravo", "charlie", "delta", "echo"].map((n, 
 /** Each project's dashboard snapshot, by folder (the desktop row's git and todos chips read it): Conductor has 11
  *  commits to push and 43 todos, Sir site no upstream and no todos, rodge 3 to push and 1 to pull, Recorder is level
  *  with its upstream (no git chip) and has 11 todos. */
-const jvShip = (cwd: string, branch: string, ahead: number, behind: number, has_upstream: boolean) =>
-  ({ cwd, name: cwd.split("/").pop(), branch, ahead, behind, has_upstream, dirty_count: 0, recent_commits: [] });
+const jvShip = (cwd: string, branch: string, ahead: number, behind: number, has_upstream: boolean, recent_commits: unknown[] = []) =>
+  ({ cwd, name: cwd.split("/").pop(), branch, ahead, behind, has_upstream, dirty_count: 0, recent_commits });
 /** `n` days ending at the scenes' fixed day, with a backlog that grows and drains, so a project's Todos chart has a shape. */
 const jvDays = (n: number) => Array.from({ length: n }, (_, i) => {
   const d = new Date(NOW - (n - 1 - i) * 86_400_000);
@@ -1324,7 +1324,7 @@ const jvDays = (n: number) => Array.from({ length: n }, (_, i) => {
 const jvSnap = (ship: ReturnType<typeof jvShip>, open_now: number, claimed_now: number, days: unknown[] = []) =>
   ({ ship: [ship], todo_stats: { days, open_now, claimed_now } });
 const JARVIS_SNAPSHOTS: Record<string, unknown> = {
-  [CC]: jvSnap(jvShip(CC, "master", 11, 0, true), 43, 4, jvDays(45)),
+  [CC]: jvSnap(jvShip(CC, "master", 11, 0, true, [{ short_sha: "69cf976", message: "FEAT: Jarvis's answer about a project wears its face", timestamp_ms: NOW - 38 * MIN, pushed: false }]), 43, 4, jvDays(45)),
   [SITE]: jvSnap(jvShip(SITE, "main", 0, 0, false), 0, 0),
   [RODGE]: jvSnap(jvShip(RODGE, "develop", 3, 1, true), 25, 0),
   [REC]: jvSnap(jvShip(REC, "main", 0, 0, true), 11, 0),

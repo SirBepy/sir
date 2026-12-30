@@ -33,7 +33,7 @@ const rightIds = (d) => d.right.map((z) => z.id);
 
 describe("the Todos zone", () => {
   it("sits in the right column under the Plan card on a project's page", () => {
-    const d = deriveDashboard(input({ projectStats: { todoStats: stats() } }));
+    const d = deriveDashboard(input({ projectStats: { ship: [], todoStats: stats() } }));
     const ids = rightIds(d);
     expect(ids).toContain("todos");
     expect(ids.indexOf("todos")).toBeGreaterThan(ids.indexOf("plan"));
@@ -46,10 +46,10 @@ describe("the Todos zone", () => {
   });
 
   it("is not drawn off a project's page, for a project with no todo files, or when Joe switched it off", () => {
-    expect(rightIds(deriveDashboard(input({ projectScope: undefined, projectStats: { todoStats: stats() } })))).not.toContain("todos");
-    expect(rightIds(deriveDashboard(input({ projectStats: { todoStats: null } })))).not.toContain("todos");
-    expect(rightIds(deriveDashboard(input({ projectStats: { todoStats: { days: [], open_now: 0, claimed_now: 0 } } })))).not.toContain("todos");
-    expect(rightIds(deriveDashboard(input({ projectStats: { todoStats: stats() }, sections: { todos: false } })))).not.toContain("todos");
+    expect(rightIds(deriveDashboard(input({ projectScope: undefined, projectStats: { ship: [], todoStats: stats() } })))).not.toContain("todos");
+    expect(rightIds(deriveDashboard(input({ projectStats: { ship: [], todoStats: null } })))).not.toContain("todos");
+    expect(rightIds(deriveDashboard(input({ projectStats: { ship: [], todoStats: { days: [], open_now: 0, claimed_now: 0 } } })))).not.toContain("todos");
+    expect(rightIds(deriveDashboard(input({ projectStats: { ship: [], todoStats: stats() }, sections: { todos: false } })))).not.toContain("todos");
   });
 
   it("is on by default in Settings' section switches", () => {
@@ -110,7 +110,7 @@ describe("ProjectStatsSource", () => {
     const src = new ProjectStatsSource(changed);
     expect(src.side("C:/work/a")).toBeUndefined();
     await new Promise((r) => setTimeout(r, 100));
-    expect(src.side("C:/work/a")).toEqual({ todoStats: null });
+    expect(src.side("C:/work/a")).toEqual({ todoStats: null, ship: [] });
     expect(changed).toHaveBeenCalledTimes(1);
   });
 });

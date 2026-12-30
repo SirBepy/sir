@@ -14,7 +14,7 @@
 import type { RenderedMessage } from "../chat-classifiers";
 import { headlineOf } from "../chat-message-kinds";
 import { isOwnMessage, isReport, messageKindOf, stepFinished, type DashboardPlan, type PlanStep } from "./plan-record";
-import type { PreviewMeta, TodoStats } from "../../../types/ipc.generated";
+import type { PreviewMeta, RepoShip, TodoStats } from "../../../types/ipc.generated";
 import { plainUserText } from "./answers-model";
 import { type SubCardItem } from "./subs-model";
 import { buildDoneFeatures, buildFeatures, type DoneSubRecord, type FeatureSource, type FeaturesState } from "./features-model";
@@ -41,7 +41,7 @@ export {
 /** Zones Joe can switch off or on in Settings. The value is the default when he
  *  has not chosen: Changes is off for him ("i know i wont be caring about
  *  them", 2026-11-10), the others are on. Any other zone always draws. */
-export const SECTION_DEFAULTS: Readonly<Record<string, boolean>> = { links: true, preview: true, images: true, picks: true, tests: true, todos: true, previews: true, changes: false };
+export const SECTION_DEFAULTS: Readonly<Record<string, boolean>> = { links: true, preview: true, images: true, picks: true, tests: true, todos: true, previews: true, ship: true, changes: false };
 
 export function sectionOn(sections: Readonly<Record<string, boolean>> | undefined, id: string): boolean {
   return sections?.[id] ?? SECTION_DEFAULTS[id] ?? true;
@@ -534,6 +534,20 @@ export function deriveProjectPreviews({ input }: DeriveCtx): ProjectPreviewsStat
   return items.length > 0 ? { items } : null;
 }
 
+/** A project's Ship card: each repo's branch and what it has not shipped. `repos` is null while the first read is out. */
+export interface ShipState {
+  repos: RepoShip[] | null;
+}
+
+/** Ship: only on a project's page, as the old page's Ship state card in the mock's compact form (Joe, 2026-12-30). A placeholder
+ *  until the project's snapshot lands, no card for a project with no git state. Right column under the Previews card. */
+export function deriveShip({ input }: DeriveCtx): ShipState | null {
+  if (!input.projectScope || !sectionOn(input.sections, "ship")) return null;
+  const side = input.projectStats;
+  if (!side) return { repos: null };
+  return side.ship.length > 0 ? { repos: side.ship } : null;
+}
+
 export type Column = "left" | "right";
 
 interface ZoneDef<T> {
@@ -570,6 +584,7 @@ export const ZONES = {
   tests: zone({ column: "right", order: 12, derive: unscoped(deriveTests) }),
   todos: zone({ column: "right", order: 14, derive: deriveTodos }),
   previews: zone({ column: "right", order: 16, derive: deriveProjectPreviews }),
+  ship: zone({ column: "right", order: 18, derive: deriveShip }),
   links: zone({ column: "right", order: 40, derive: unscoped(deriveLinks) }),
   changes: zone({ column: "right", order: 50, derive: unscoped(deriveChanges) }),
 };

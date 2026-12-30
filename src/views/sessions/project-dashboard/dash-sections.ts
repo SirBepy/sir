@@ -107,13 +107,18 @@ function shipDetail(r: RepoShip, c: DashCtx): TemplateResult[] {
   return out;
 }
 
+/** What a repo has not shipped yet, as words ("41 unpushed, 2 changed"); empty when it is level and clean. */
+export function shipPending(r: RepoShip): string {
+  return [
+    !r.has_upstream ? "no upstream" : r.ahead > 0 ? `${r.ahead} unpushed` : "",
+    r.dirty_count > 0 ? `${r.dirty_count} changed` : "",
+  ].filter(Boolean).join(", ");
+}
+
 /** A group's repos, one row each: name, branch, and what is not shipped yet. */
 function shipRows(ship: RepoShip[]): TemplateResult[] {
   return ship.map((r) => {
-    const pending = [
-      !r.has_upstream ? "no upstream" : r.ahead > 0 ? `${r.ahead} unpushed` : "",
-      r.dirty_count > 0 ? `${r.dirty_count} changed` : "",
-    ].filter(Boolean).join(", ");
+    const pending = shipPending(r);
     return row(icon("git-branch"), html`${r.name} <code class="pd-branch">${r.branch}</code>`, {
       trailing: html`<span class="pd-m ${pending ? "warn" : ""}">${pending || "clean"}</span>`,
     });
