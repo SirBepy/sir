@@ -366,21 +366,24 @@ impl Session {
     }
 
     /// Switches the child's model and/or effort without a respawn, writing only what differs
-    /// from what it runs now, then records the pair. Nothing is recorded when a write fails,
-    /// so the chat reads as stale and the respawn path applies the pick.
+    /// from what it runs now, then records the pair. A failed write records only what already
+    /// reached the child, so the chat reads as stale and the respawn path applies the pick.
     pub async fn switch_live(&self, model: &str, effort: &str) -> io::Result<()> {
         let Transport::Child(stdin) = &self.transport else {
             return Err(io::Error::new(io::ErrorKind::Unsupported, "no stdin to switch through"));
         };
         let (live_model, live_effort) = self.launch_pair();
         let driver = ClaudeDriver::new(&self.session_id, stdin, self);
+        let record = |m: &str, e: &str| *self.live_pick.lock().unwrap_or_else(|x| x.into_inner()) = Some((m.to_string(), e.to_string()));
         if live_model != model {
             driver.set_model(model).await?;
+            // Recorded before the effort write: a failure there leaves the child on the new model.
+            record(model, &live_effort);
         }
         if live_effort != effort {
             driver.set_effort(effort).await?;
         }
-        *self.live_pick.lock().unwrap_or_else(|e| e.into_inner()) = Some((model.to_string(), effort.to_string()));
+        record(model, effort);
         Ok(())
     }
 
