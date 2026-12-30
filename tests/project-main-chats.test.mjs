@@ -7,7 +7,7 @@ const listProjects = vi.fn();
 vi.mock("../src/shared/api.ts", () => ({ api: { listProjects: (...a) => listProjects(...a) } }));
 
 const { adoptSubchatsOn } = await import("../src/views/sessions/permission-modal/gating.ts");
-const { loadProjectMainChats, mainChatFor, jarvisRouteFor, jarvisTag, listedAsProjectMain, setProjectMainChatsForTest, onProjectMainChatsChange } =
+const { loadProjectMainChats, mainChatFor, jarvisRouteFor, jarvisToStartFor, jarvisTag, listedAsProjectMain, setProjectMainChatsForTest, onProjectMainChatsChange } =
   await import("../src/views/sessions/project-main-chats.ts");
 const { draftRouteTarget, forceDraftPlain, mountDraftSubchats, unmountDraftSubchats } = await import("../src/views/sessions/draft-subchats.ts");
 const { state } = await import("../src/views/sessions/state.ts");
@@ -100,6 +100,29 @@ describe("draftRouteTarget", () => {
     expect(draftRouteTarget(config)?.chat.session_id).toBe("main");
   });
 
+  // pc-2100: with no Jarvis and no main chat to take the message the draft used to become a parentless plain
+  // chat, which the daemon refuses Jarvis; now the route says the send starts Jarvis (Joe, 2026-12-29: every
+  // chat in a project is a Jarvis sub).
+  it("with no Jarvis and no main chat the route says it starts Jarvis, never a plain chat", () => {
+    state.sessions = [];
+    const route = draftRouteTarget(config);
+    expect(route?.viaJarvis).toBe(true);
+    expect(route?.chat).toBeNull();
+    expect(route?.projectName).toBe("cv-site");
+    setProjectMainChatsForTest([{ ...PROJECT, mainChatId: null }]);
+    state.sessions = [inst({ session_id: "main" })];
+    expect(draftRouteTarget(config)?.chat).toBeNull();
+  });
+
+  it("starts nothing for a Ctrl+O main chat, Jarvis's own folder, an unknown folder or a card chat", () => {
+    state.sessions = [];
+    expect(draftRouteTarget({ ...config, newMainChat: true })).toBeNull();
+    expect(draftRouteTarget({ ...config, initialMessage: "/pickup" })).toBeNull();
+    expect(jarvisToStartFor("C:/Projects/elsewhere", [])).toBeNull();
+    setProjectMainChatsForTest([{ id: "p-jarvis", path: "C:/data/jarvis-home", name: "jarvis-home", mainChatId: null }]);
+    expect(jarvisToStartFor("C:/data/jarvis-home", [])).toBeNull();
+  });
+
   it("forceDraftPlain makes the open draft a plain chat (a card action typed into it)", () => {
     document.body.innerHTML = `<div id="session-pane"></div>`;
     expect(draftRouteTarget(config)?.chat.session_id).toBe("main");
@@ -127,10 +150,10 @@ describe("draftRouteTarget", () => {
     expect(draftRouteTarget({ ...config, initialMessage: "/pickup" })).toBeNull();
   });
 
-  it("goes nowhere with Plain chat instead on, for a chat on another machine, or without a main chat", () => {
+  it("goes nowhere with Plain chat instead on, for a chat on another machine, or in an unknown folder", () => {
     expect(draftRouteTarget({ ...config, plainChat: true })).toBeNull();
     expect(draftRouteTarget({ ...config, machineId: "peer" })).toBeNull();
-    state.sessions = [];
+    state.pendingNewSession.projectPath = "C:/Projects/elsewhere";
     expect(draftRouteTarget(config)).toBeNull();
   });
 });
@@ -166,8 +189,52 @@ describe("a draft goes to Jarvis, tagged with its project", () => {
   it("leaves Jarvis's own folder, an unknown folder, plain chats and other machines alone", () => {
     expect(jarvisRouteFor("C:/data/jarvis-home", state.sessions)).toBeNull();
     expect(jarvisRouteFor("C:/Projects/elsewhere", state.sessions)).toBeNull();
-    expect(draftRouteTarget({ ...config, plainChat: true })).toBeNull();
+    expect(draftRouteTarget({ ...config, plainChat: true, plainLocked: true })).toBeNull();
     expect(draftRouteTarget({ ...config, machineId: "peer" })).toBeNull();
+  });
+
+  // pc-2106: the switch is gone from a Jarvis-bound draft, so a draft saved before that with plain chat on
+  // must go to Jarvis again, not stay a parentless plain chat with nothing to undo it.
+  it("an old saved draft with plain chat on goes to Jarvis again, and the repaint clears the mark", () => {
+    const old = { ...config, plainChat: true };
+    state.pendingNewSession.config = old;
+    expect(draftRouteTarget(old)?.chat.session_id).toBe("jv");
+    document.body.innerHTML = `<div id="session-pane"><div class="composer-shell"></div></div>`;
+    const pane = document.getElementById("session-pane");
+    mountDraftSubchats(pane, old);
+    expect(old.plainChat).toBe(false);
+    const route = pane.querySelector(".draft-main-route");
+    expect(route.querySelector(".dmr-line").textContent).toBe("Goes to Jarvis, for cv-site");
+    expect(route.querySelector(".switch").hidden).toBe(true);
+    unmountDraftSubchats(pane);
+  });
+
+  it("the same old draft with no Jarvis running and no main chat starts Jarvis too", () => {
+    setProjectMainChatsForTest([{ ...PROJECT, mainChatId: null }]);
+    state.sessions = [];
+    const old = { ...config, plainChat: true };
+    state.pendingNewSession.config = old;
+    expect(draftRouteTarget(old)?.chat).toBeNull();
+    expect(draftRouteTarget(old)?.viaJarvis).toBe(true);
+    document.body.innerHTML = `<div id="session-pane"><div class="composer-shell"></div></div>`;
+    const pane = document.getElementById("session-pane");
+    mountDraftSubchats(pane, old);
+    expect(old.plainChat).toBe(false);
+    expect(pane.querySelector(".draft-main-route .dmr-line").textContent).toBe("Goes to Jarvis, for cv-site");
+    unmountDraftSubchats(pane);
+  });
+
+  // A card action forces a plain chat because its text is third-party: the repaint must not hand it to Jarvis.
+  it("keeps a forced plain draft plain through a repaint", () => {
+    document.body.innerHTML = `<div id="session-pane"><div class="composer-shell"></div></div>`;
+    const pane = document.getElementById("session-pane");
+    mountDraftSubchats(pane, state.pendingNewSession.config);
+    forceDraftPlain();
+    expect(state.pendingNewSession.config.plainChat).toBe(true);
+    mountDraftSubchats(pane, state.pendingNewSession.config);
+    expect(state.pendingNewSession.config.plainChat).toBe(true);
+    expect(draftRouteTarget(state.pendingNewSession.config)).toBeNull();
+    unmountDraftSubchats(pane);
   });
 
   // Joe, 2026-12-29: every chat in a project is a Jarvis sub, so the draft offers no
@@ -185,6 +252,12 @@ describe("a draft goes to Jarvis, tagged with its project", () => {
     state.sessions = [inst({ session_id: "main", name: "CV redesign" })];
     mountDraftSubchats(pane, state.pendingNewSession.config);
     expect(pane.querySelector(".draft-main-route .switch").hidden).toBe(false);
+    // No Jarvis and no main chat: the line still says Jarvis (the send starts it) and offers no way out.
+    setProjectMainChatsForTest([{ ...PROJECT, mainChatId: null }]);
+    state.sessions = [];
+    mountDraftSubchats(pane, state.pendingNewSession.config);
+    expect(pane.querySelector(".draft-main-route .dmr-line").textContent).toBe("Goes to Jarvis, for cv-site");
+    expect(pane.querySelector(".draft-main-route .switch").hidden).toBe(true);
     unmountDraftSubchats(pane);
   });
 

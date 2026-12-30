@@ -223,8 +223,17 @@ describe("a draft anywhere else", () => {
     expect(useRow().hidden).toBe(true);
   });
 
-  it("a project with no main chat keeps the Use subchats row and hides the route", () => {
+  // pc-2100: a known project with no main chat and no Jarvis running still goes to Jarvis, which the send starts.
+  it("a known project with no main chat says it goes to Jarvis, with no switch", () => {
     draft(OTHER, { subchatsOn: true });
+    expect(route().hidden).toBe(false);
+    expect(route().querySelector(".dmr-line").textContent).toBe("Goes to Jarvis, for cv-site");
+    expect(route().querySelector(".switch").hidden).toBe(true);
+    expect(useRow().hidden).toBe(true);
+  });
+
+  it("a folder that is no project keeps the Use subchats row and hides the route", () => {
+    draft("C:/Projects/not-a-project", { subchatsOn: true });
     expect(route().hidden).toBe(true);
     expect(useRow().hidden).toBe(false);
   });

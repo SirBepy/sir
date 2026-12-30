@@ -115,7 +115,7 @@ async function startCardChat(host: ActionHost, repo: RepoRef, message: string): 
   // auto-sending into the account gate.
   const launch = needsAccount ? { draftText: message } : { initialMessage: message };
   // Nor does it go into the project's main chat: a plain chat of its own, whichever way it starts.
-  state.launchNewChatCallback?.(project, { ...config, autoAccept: false, plainChat: true, subchatsOn: false, ...launch });
+  state.launchNewChatCallback?.(project, { ...config, autoAccept: false, plainChat: true, plainLocked: true, subchatsOn: false, ...launch });
 }
 
 function fillComposer(command: string): void {

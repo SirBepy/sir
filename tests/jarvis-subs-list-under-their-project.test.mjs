@@ -56,6 +56,16 @@ describe("Jarvis's subs list under the project they run in", () => {
     expect(list.find((p) => p.name === "claude_conductor").chats.find((c) => c.id === "cc-b").state).toBe("asking");
   });
 
+  // The project list may not know the repo (not loaded yet, a phone that cannot read it), so the chat's own folder
+  // stands in, less its worktree; a path whose `.Claude\Worktrees` casing differs must resolve the same way.
+  it("a sub's worktree folder maps back to its repo whatever the casing, when the project list lacks the repo", () => {
+    setProjectMainChatsForTest([]);
+    const lower = chatsByProject([jsub("w1", { project_id: "p-x", cwd: "C:/work/unknown/.claude/worktrees/s/tree", busy: true })], new Set());
+    const upper = chatsByProject([jsub("w2", { project_id: "p-x", cwd: "C:\\work\\unknown\\.Claude\\Worktrees\\s\\tree", busy: true })], new Set());
+    expect(lower.map((p) => p.cwd)).toEqual(["C:/work/unknown"]);
+    expect(upper.map((p) => p.cwd)).toEqual(["C:\\work\\unknown"]);
+  });
+
   it("the Jarvis screen's rows carry the project's id, so a group's row stands for the group", () => {
     const rows = jarvisProjects(sessions());
     expect(rows.map((p) => [p.name, p.projectId]).sort()).toEqual([["Zirtue", "p-zng"], ["claude_conductor", "p-cc"]]);

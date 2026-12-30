@@ -144,7 +144,9 @@ async function openRailDraft(page: Page, withMainChat = false): Promise<void> {
   const main = sessionInstance({ session_id: "main-1", pid: 202, name: "CV redesign", cwd: CONDUCTOR_CWD, project_id: "p-conductor", busy: false, awaiting: "done" });
   await mountSessionsList(page, [sessionInstance({ session_id: "s-w", pid: 201, name: "Loop todos: cycle 3", cwd: CONDUCTOR_CWD, busy: true, awaiting: "working" }), ...(withMainChat ? [main] : [])], {
     load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
-    list_projects: [{ id: "p-conductor", path: CONDUCTOR_CWD, name: "claude_usage_in_taskbar", default_model: "haiku", default_effort: null, main_chat_id: withMainChat ? "main-1" : null }],
+    // A known project with no main chat goes to Jarvis (pc-2100), so the "Use subchats" card shows only for a folder the
+    // project list does not know; the rail builds from the dashboard's own target list either way.
+    list_projects: withMainChat ? [{ id: "p-conductor", path: CONDUCTOR_CWD, name: "claude_usage_in_taskbar", default_model: "haiku", default_effort: null, main_chat_id: "main-1" }] : [],
     list_accounts: [],
     get_settings: { theme: "void", defaultModel: "sonnet", defaultEffort: "high" },
     update_project: null,
@@ -369,3 +371,4 @@ for (const [label, size] of [["desktop", { width: 1280, height: 800 }], ["phone"
 
 // Reviewed 2026-12-30 (a sub's back control is the arrow and its project's face in one pill, subchat-view.ts): what this spec asserts is unchanged, run after the change and passing.
 // Reviewed 2026-12-30 (openChatById switches in place on Chats, a new-chat draft's header leads with the arrow to Jarvis, the phone's back leaves a project page and a draft): nothing this spec asserts changed; run after the change and it passes (changelog-assets was not run: it rewrites its pictures).
+// Reviewed 2026-12-30 (pc-2100: a known project with no main chat goes to Jarvis, so the rail card tests draft in a folder the project list does not know): run after the change and passing.

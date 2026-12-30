@@ -20,6 +20,9 @@ export interface SessionConfig {
    *  folder it is the other way round: a draft there is plain (true) unless its "Make this a
    *  main chat" switch sets it to false, which makes that one chat a main chat of its own. */
   plainChat?: boolean;
+  /** A card action forced `plainChat` because its message embeds third-party text: the draft never goes to Jarvis
+   *  or the project's main chat, and the repaint of a Jarvis-bound draft does not clear it. */
+  plainLocked?: boolean;
   /** Ctrl+O's pick or the project page's "Open main chat" with none open: this draft starts a main chat of its own in
    *  its project, never a message into Jarvis or into the project's existing main chat. */
   newMainChat?: boolean;

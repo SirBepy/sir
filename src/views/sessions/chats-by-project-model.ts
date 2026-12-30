@@ -13,6 +13,7 @@ import { groupOfMainChat, listedAsProjectMain, mainChatTitle, projectPathOf } fr
 import { cwdToProjectName, sessionSubtitle } from "./sessions-helpers";
 import { isNoProjectPath } from "../../shared/no-project";
 import { groupOfProject, listCachedRepoGroups } from "../../shared/repo-groups";
+import { repoOfFolder } from "../../shared/repo-of-folder";
 
 /** Fired on `document` by every sidebar render, so an open list follows the chats without the
  *  sidebar importing it. */
@@ -122,7 +123,7 @@ export function chatHome(s: Instance): ChatHome {
   const group = machine ? null : groupOfProject(listCachedRepoGroups(), s.project_id);
   const projectId = group?.home_repo_id ?? s.project_id;
   // Before the project list loads (or where it cannot be read) the chat's own folder stands in, less a sub's worktree.
-  const cwd = (machine ? null : projectPathOf(projectId)) ?? String(s.cwd ?? "").replace(/[\\/]\.claude[\\/]worktrees[\\/].*$/, "");
+  const cwd = (machine ? null : projectPathOf(projectId)) ?? repoOfFolder(String(s.cwd ?? ""));
   return { key: `project:${machine}:${projectId}`, projectId, name: group?.name ?? cwdToProjectName(cwd), cwd };
 }
 

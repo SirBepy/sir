@@ -55,6 +55,7 @@ function invoke(sessions: unknown[], on: string[], projects: unknown[] = PROJECT
       last_active_ms: 0, live_count: 0, question_count: 0, working_count: 0,
     }],
     start_session: "real-new",
+    ensure_jarvis_session: { session_id: "jarvis-1" },
     send_message: null,
     set_auto_accept: null,
     set_composer_draft: { updated_at: "2026-11-06T00:00:00.000Z" },
@@ -141,13 +142,31 @@ test.describe("view-harness / a new chat goes to the project's main chat", () =>
     expect(calls.find((c) => c.cmd === "start_session")!.args).toMatchObject({ subchatsOn: false });
   });
 
-  test("a project with no main chat keeps the Use subchats switch and starts its own chat", async ({ page }) => {
-    await openDraft(page, [PLAIN], [], [{ ...PROJECTS[0], main_chat_id: null }]);
+  test("a folder that is no project keeps the Use subchats switch and starts its own chat", async ({ page }) => {
+    await openDraft(page, [PLAIN], [], []);
     await expect(useRow(page)).toBeVisible();
     await expect(route(page)).toBeHidden();
     await send(page, "build the site");
     await expect.poll(async () => (await invokeCalls(page)).some((c) => c.cmd === "start_session")).toBe(true);
     expect((await invokeCalls(page)).some((c) => c.cmd === "send_message")).toBe(false);
+  });
+
+  // pc-2100: with no Jarvis and no main chat the draft used to become a parentless plain chat. It now says it goes
+  // to Jarvis, and the send starts Jarvis and messages it, tagged with the project.
+  test("a project with no main chat and no Jarvis goes to Jarvis: the send starts it and starts no chat of its own", async ({ page }) => {
+    await openDraft(page, [PLAIN], [], [{ ...PROJECTS[0], main_chat_id: null }]);
+    await expect(route(page).locator(".dmr-line")).toHaveText("Goes to Jarvis, for alpha");
+    await expect(route(page).locator(".switch")).toBeHidden();
+    await expect(useRow(page)).toBeHidden();
+    await send(page, "build the site");
+    await expect.poll(async () => (await invokeCalls(page)).some((c) => c.cmd === "send_message")).toBe(true);
+    const calls = await invokeCalls(page);
+    const cmds = calls.map((c) => c.cmd);
+    expect(cmds.indexOf("ensure_jarvis_session")).toBeGreaterThanOrEqual(0);
+    expect(cmds.indexOf("ensure_jarvis_session")).toBeLessThan(cmds.indexOf("send_message"));
+    expect(calls.some((c) => c.cmd === "start_session")).toBe(false);
+    expect(calls.find((c) => c.cmd === "send_message")!.args).toMatchObject({ sessionId: "jarvis-1" });
+    expect(JSON.stringify(calls.find((c) => c.cmd === "send_message")!.args)).toContain("For project alpha (C:/Projects/alpha):");
   });
 
   test("a draft opened with its own message (a card chat, /pickup) starts a fresh chat, not a message to the main chat", async ({ page }) => {
@@ -162,11 +181,11 @@ test.describe("view-harness / a new chat goes to the project's main chat", () =>
     expect((await invokeCalls(page)).some((c) => c.cmd === "send_message")).toBe(false);
   });
 
-  test("a pointer to a chat that closed is ignored", async ({ page }) => {
+  test("a pointer to a chat that closed is ignored: the draft goes to Jarvis instead", async ({ page }) => {
     const closed = { ...MAIN, ended_at: "2026-11-12T10:00:00Z" };
     await openDraft(page, [closed, PLAIN], ["main-1"]);
-    await expect(useRow(page)).toBeVisible();
-    await expect(route(page)).toBeHidden();
+    await expect(route(page).locator(".dmr-line")).toHaveText("Goes to Jarvis, for alpha");
+    await expect(useRow(page)).toBeHidden();
   });
 });
 
@@ -181,3 +200,4 @@ test.describe("view-harness / a new chat goes to the project's main chat", () =>
 // Reviewed 2026-12-29 (a project's page is Jarvis's dashboard scoped to the project, project-page.ts): what this spec asserts is unchanged, run after the change; failures that remain here reproduce without it.
 
 // Reviewed 2026-12-29 (Jarvis's box lists projects on @, a new project picker row in the caret popup): what this spec asserts is unchanged, run after the change.
+// Reviewed 2026-12-30 (pc-2100/2106/2097: a project draft with no Jarvis and no main chat goes to Jarvis, which the send starts; a stale plain-chat mark no longer keeps a Jarvis-bound draft plain): the no-main-chat and closed-pointer tests now assert that, run after the change and passing.

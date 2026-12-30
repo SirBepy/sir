@@ -265,3 +265,4 @@ test.describe("phone", () => {
 // Reviewed 2026-12-28 (the Jarvis chat's desktop dashboard is parked, not disposed, while another chat or a project page is open, and its transcript is pinned in the pane cache; any other chat's dashboard still goes with its pane): what this spec asserts is unchanged, run after it and passing (or red on pristine HEAD too).
 // Reviewed 2026-12-29 (a project's page is Jarvis's dashboard scoped to the project, project-page.ts): what this spec asserts is unchanged, run after the change; failures that remain here reproduce without it.
 // Reviewed 2026-12-29 (the phone Jarvis dashboard is kept while a project page has the pane, phone-pages.ts park/adopt): what this spec asserts is unchanged, run after the change.
+// Reviewed 2026-12-30 (pc-2097: one shared worktree-to-repo helper): nothing this spec asserts changed; its two failures (desktop Feed cards, phone Projects card) reproduce on pristine HEAD.

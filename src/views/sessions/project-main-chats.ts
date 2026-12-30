@@ -164,9 +164,23 @@ export interface ProjectMainChat {
   viaJarvis?: boolean;
 }
 
+/** A draft's route to Jarvis while no Jarvis runs: the send starts it (`ensure_jarvis_session` is get-or-spawn)
+ *  and then delivers the tagged message, so the chat still lands as a Jarvis sub and never as a parentless chat. */
+export interface JarvisToStart {
+  chat: null;
+  projectName: string;
+  viaJarvis: true;
+}
+
 /** The chat Jarvis is: the open chat flagged `jarvis`, or null while none runs. */
 function liveJarvis(sessions: readonly Instance[]): Instance | null {
   return sessions.find((s) => s.jarvis === true && isOpen(s) && !s.closing && !s.hidden_at) ?? null;
+}
+
+/** Jarvis's own folder, `<data-dir>/jarvis-home` (daemon `jarvis_home_dir`). With no Jarvis running there is no
+ *  chat to read it from, and a draft there must not route to a Jarvis it would start only to message itself. */
+function isJarvisHome(path: string): boolean {
+  return /(^|\/)jarvis-home$/i.test(path.replace(/\\/g, "/").replace(/\/+$/, ""));
 }
 
 /** Where a new chat in the project at `projectPath` goes while Jarvis runs: to Jarvis, which is the
@@ -179,6 +193,16 @@ export function jarvisRouteFor(projectPath: string, sessions: readonly Instance[
   const jarvis = liveJarvis(sessions);
   if (!jarvis || samePath(String(jarvis.cwd ?? ""), projectPath)) return null;
   return { chat: jarvis, projectName: row.name, viaJarvis: true };
+}
+
+/** The route of a draft in a project that has no Jarvis running, no live main chat of its own and none to reopen:
+ *  the send starts Jarvis and messages it, so the chat still lands as a Jarvis sub instead of a parentless plain
+ *  chat the daemon refuses Jarvis (Joe, 2026-12-29: every chat in a project is a Jarvis sub). Null for the
+ *  "No project" folder, an unknown folder and Jarvis's own home folder, whose drafts are what they always were. */
+export function jarvisToStartFor(projectPath: string, sessions: readonly Instance[]): JarvisToStart | null {
+  const row = rows.find((r) => samePath(r.path, projectPath));
+  if (!row || standsAlone(row.id) || isJarvisHome(row.path) || liveJarvis(sessions)) return null;
+  return { chat: null, projectName: row.name, viaJarvis: true };
 }
 
 /** The line that opens a message sent to Jarvis from a project's draft, so Jarvis starts the sub
@@ -277,8 +301,8 @@ export function isPointedMainChat(s: Instance, sessions: readonly Instance[]): b
 }
 
 /** The "Goes to ..." line's text, escaped for markup. */
-export function goesToLine(main: ProjectMainChat): { title: string; project: string } {
-  return { title: sessionSubtitle(main.chat), project: main.projectName };
+export function goesToLine(main: ProjectMainChat | JarvisToStart): { title: string; project: string } {
+  return { title: main.chat ? sessionSubtitle(main.chat) : "Jarvis", project: main.projectName };
 }
 
 /** Test seam: replaces the loaded pointers. */

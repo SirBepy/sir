@@ -24,7 +24,7 @@ import { rebuildSidebar } from "./pending-pane-mount";
 import { beginDraftSpawn, endDraftSpawn, moveSpawnedChat } from "./pending-pane-spawn";
 import { leaveDraftDashboard } from "./project-dashboard/draft-dashboard";
 import { draftReopenTarget, draftRouteTarget, lockDraftSubchats } from "./draft-subchats";
-import { jarvisTag } from "./project-main-chats";
+import { jarvisTag, type JarvisToStart, type ProjectMainChat } from "./project-main-chats";
 import { reopenMainChat } from "./reopen-main";
 import { syncSuggestionRows } from "./composer-typing";
 
@@ -32,6 +32,23 @@ import { syncSuggestionRows } from "./composer-typing";
  *  open empty; point at Settings instead. The toast itself is the link. */
 function noAccountsGuidance(): void {
   showToast("Add an account in Settings first", { onClick: () => showView("settings") });
+}
+
+/** The chat a draft's route sends to. A route to a Jarvis that is not running starts it first
+ *  (`ensure_jarvis_session` is get-or-spawn, the same call opening Jarvis makes) and refreshes the list so the
+ *  new chat can be opened. A failure toasts and throws, which hands the text back to the composer. */
+async function routeChat(route: ProjectMainChat | JarvisToStart): Promise<{ id: string; cwd: string | null }> {
+  if (route.chat) return { id: route.chat.session_id, cwd: route.chat.cwd ? String(route.chat.cwd) : null };
+  try {
+    const reply = await invoke<{ session_id?: string } | null>("ensure_jarvis_session");
+    if (!reply?.session_id) throw new Error("no Jarvis session id in the reply");
+    await refreshSessions();
+    const jarvis = state.sessions.find((s) => s.session_id === reply.session_id);
+    return { id: reply.session_id, cwd: jarvis?.cwd ? String(jarvis.cwd) : null };
+  } catch (err) {
+    showToast(`Couldn't start Jarvis: ${err instanceof Error ? err.message : String(err)}`);
+    throw err;
+  }
 }
 
 /** Sends a draft's first message to the project's main chat, opens that chat, and
@@ -166,7 +183,7 @@ export function wirePendingComposer(
       // same place its first message would go, not a new chat of its own.
       const startedId = state.pendingNewSession?.placeholderId === placeholderId ? state.pendingNewSession.realId : null;
       const route = startedId ? null : draftRouteTarget(config);
-      const realId = startedId ?? route?.chat.session_id ?? null;
+      const realId = startedId ?? (route ? (await routeChat(route)).id : null);
       // To Jarvis the ask names its project, as a send does.
       const prompt = route?.viaJarvis ? `${jarvisTag(route.projectName, project.path)}\n\n${text}` : text;
       // Same gate as the first send: a new chat with no account would only
@@ -245,8 +262,9 @@ export function wirePendingComposer(
         const sent: ContentBlock[] = route.viaJarvis
           ? [{ type: "text", text: `${jarvisTag(route.projectName, project.path)}\n\n` }, ...blocks]
           : blocks;
-        const cwd = route.viaJarvis ? String(route.chat.cwd ?? project.path) : project.path;
-        await sendToMainChat(pane, placeholderId, route.chat.session_id, cwd, sent);
+        const target = await routeChat(route);
+        const cwd = route.viaJarvis ? (target.cwd ?? project.path) : project.path;
+        await sendToMainChat(pane, placeholderId, target.id, cwd, sent);
         return;
       }
       // No live main chat but a put-away one: the send reopens it (the draft line says so).

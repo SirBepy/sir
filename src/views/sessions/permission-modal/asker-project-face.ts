@@ -7,13 +7,9 @@ import { escapeHtml } from "../../../shared/escape-html";
 import { hydrateProjectTechIcons } from "../../../shared/projects";
 import type { Instance } from "../../../types/ipc.generated";
 import { isNoProjectPath } from "../../../shared/no-project";
+import { repoOfFolder } from "../../../shared/repo-of-folder";
 import { cwdToProjectName } from "../sessions-helpers";
 import { state } from "../state";
-
-/** The repo a chat's folder belongs to: a writing sub runs in its own worktree, `<repo>/.claude/worktrees/<name>/tree`. */
-export function repoOfFolder(folder: string): string {
-  return folder.replace(/[\\/]\.claude[\\/]worktrees[\\/].*$/i, "");
-}
 
 /** A sub's name without a leading repo name ("claude_conductor-fix-header" or "Claude conductor fix header" for the
  *  claude_conductor repo reads "fix-header" / "Fix header"): the project icon in front of it already says the repo

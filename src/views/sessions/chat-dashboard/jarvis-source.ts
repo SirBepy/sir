@@ -7,6 +7,7 @@ import { invoke } from "../../../shared/ipc";
 import { isRemote } from "../../../shared/transport";
 import type { Instance, ProjectConfig, RepoGroup } from "../../../types/ipc.generated";
 import { refreshRepoGroups } from "../../../shared/repo-groups";
+import { repoOfFolder } from "../../../shared/repo-of-folder";
 import { groupOfRow } from "../../../shared/chat/dashboard/jarvis-group";
 import {
   FINISHED_KEEP_MS, sameQueue, type JarvisAsk, type JarvisAskKind, type JarvisChat, type JarvisFace, type JarvisProject, type JarvisSide, type JarvisSlot,
@@ -49,7 +50,7 @@ const SLOT_ORDER: readonly JarvisSlot[] = ["asking", "working", "queued", "finis
 
 /** The folder as one spelling: slashes, case and a sub's worktree suffix folded away. */
 const folderKey = (cwd: string): string =>
-  cwd.replace(/\\/g, "/").replace(/\/\.claude\/worktrees\/.*$/i, "").replace(/\/+$/, "").toLowerCase();
+  repoOfFolder(cwd).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 
 /** Two rows stand for one project: the same id on the same machine, or (a main chat with no project id) the same folder. */
 function sameProject(a: Pick<JarvisProject, "projectId" | "machineId" | "cwd">, b: Pick<JarvisProject, "projectId" | "machineId" | "cwd">): boolean {

@@ -50,6 +50,11 @@ describe("a question card's chips lead with the project icon, not the chat type 
     expect(chips.map((c) => c.querySelector(".prompt-asker__name")?.textContent)).toEqual(["Mic mode placement variants", "Fix header"]);
   });
 
+  it("a worktree folder whose .Claude\\Worktrees casing differs still stands for its repo", () => {
+    state.sessions = [row("sub-u", "Fix", "C:\\Projects\\alpha\\.Claude\\Worktrees\\sub-u\\tree", { subchat_of: "main-a" })];
+    expect(projectOfChat(state.sessions, "sub-u")).toEqual({ cwd: "C:\\Projects\\alpha", name: "alpha", machineId: null });
+  });
+
   it("keeps the name of a chat in no project, whose icon names no repo", () => {
     state.sessions = [row("np", "Conductor no project notes", "C:\\Users\\joe\\conductor-no-project")];
     expect(box(fromChipHtml({ id: "np", name: "Conductor no project notes" })).querySelector(".prompt-from__name")?.textContent).toBe("Conductor no project notes");

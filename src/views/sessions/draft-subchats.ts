@@ -7,7 +7,7 @@ import { state } from "./state";
 import { withPutAway } from "./put-away";
 import { savePendingSession } from "./pending-draft-storage";
 import { mainChatLaunch, subchatsBlockedReason } from "./subchats-gate";
-import { goesToLine, jarvisRouteFor, mainChatFor, reopenLine, reopenTargetFor, type ProjectMainChat, type ReopenTarget } from "./project-main-chats";
+import { goesToLine, jarvisRouteFor, jarvisToStartFor, mainChatFor, reopenLine, reopenTargetFor, type JarvisToStart, type ProjectMainChat, type ReopenTarget } from "./project-main-chats";
 import { escapeHtml } from "../../shared/escape-html";
 import { isNoProjectPath } from "../../shared/no-project";
 import "./draft-subchats.css";
@@ -83,11 +83,30 @@ function routeHostsOf(pane: ParentNode): HTMLElement[] {
  *  A draft opened with a message already in hand (`initialMessage`: the dashboard's
  *  card chats, `/pickup`) is a fresh chat by design, never a message into another chat:
  *  a card chat starts without auto-accept so text it embeds meets a permission prompt. */
-export function draftRouteTarget(config: SessionConfig): ProjectMainChat | null {
+export function draftRouteTarget(config: SessionConfig): ProjectMainChat | JarvisToStart | null {
   const path = state.pendingNewSession?.projectPath;
-  if (!path || config.plainChat === true || config.newMainChat === true || config.machineId || config.initialMessage) return null;
-  // Jarvis is the one main chat while it runs: the project's own main chat is the fallback.
-  return jarvisRouteFor(path, state.sessions) ?? mainChatFor(path, state.sessions);
+  if (!path || wantsPlain(config, path) || config.newMainChat === true || config.machineId || config.initialMessage) return null;
+  const r = routesOf(path);
+  return r.main ?? r.start;
+}
+
+/** Where a draft in `path` could go, before the config's exceptions: the live chat that takes the message (Jarvis,
+ *  else the project's own main chat), else the put-away main chat the send reopens, else Jarvis, which the send
+ *  starts (the last, so a draft never falls through to a parentless plain chat). */
+function routesOf(path: string): { main: ProjectMainChat | null; reopen: ReopenTarget | null; start: JarvisToStart | null } {
+  const main = jarvisRouteFor(path, state.sessions) ?? mainChatFor(path, state.sessions);
+  const reopen = main ? null : reopenTargetFor(path, withPutAway(state.sessions, state.putAway));
+  return { main, reopen, start: main || reopen ? null : jarvisToStartFor(path, state.sessions) };
+}
+
+/** Whether the draft is a plain chat the user (or a card action) asked for. A draft bound for Jarvis has no switch
+ *  to ask for one (Joe, 2026-12-29: every chat in a project is a Jarvis sub), so a `plainChat` it still carries
+ *  from before the switch went is stale and does not count, unless a card action forced it (`plainLocked`). */
+function wantsPlain(config: SessionConfig, path: string): boolean {
+  if (config.plainChat !== true) return false;
+  if (config.plainLocked === true) return true;
+  const r = routesOf(path);
+  return !(r.main?.viaJarvis === true || r.start);
 }
 
 /** "Plain chat instead" on: a chat of its own with no subchats, the project's model
@@ -126,15 +145,18 @@ const SCRATCH_SWITCH = "Make this a main chat";
  *  "Use subchats" slot it replaces is hidden then. A "No project" draft always shows this slot
  *  (its switch is the only way into the mode) and never the "Use subchats" one; it has no main
  *  chat to go to (`mainChatFor` and `reopenTargetFor` are null there), so it only says what it is. */
-function syncRoute(pane: ParentNode, config: SessionConfig): ProjectMainChat | null {
+function syncRoute(pane: ParentNode, config: SessionConfig): ProjectMainChat | JarvisToStart | null {
   const path = state.pendingNewSession?.projectPath;
   const scratch = isScratchDraft(config);
   // Same exceptions as `draftRouteTarget`, so the slot never promises a route the send will not take.
   const eligible = !!path && !config.machineId && !config.initialMessage && config.newMainChat !== true;
-  const main = eligible ? (jarvisRouteFor(path, state.sessions) ?? mainChatFor(path, state.sessions)) : null;
+  const routes = eligible ? routesOf(path) : null;
   // A put-away main chat is reopened by the send, so the line names that instead of a plain route.
-  const reopen = eligible && !main ? reopenTargetFor(path, withPutAway(state.sessions, state.putAway)) : null;
-  const shown = main ?? reopen;
+  const reopen = routes?.reopen ?? null;
+  const shown = routes ? (routes.main ?? routes.reopen ?? routes.start) : null;
+  // The switch is gone for a Jarvis-bound draft, so a draft saved before that with "plain chat" on would
+  // stay plain with no way to undo it (a parentless chat the daemon refuses Jarvis); only a card action's force stays.
+  if (shown?.viaJarvis === true && config.plainChat === true && config.plainLocked !== true) setPlain(config, false);
   // An account that refuses the mode leaves nothing to switch on: the draft would start plain
   // under a line that promises a main chat.
   const blocked = scratch ? subchatsBlockedReason(config.accountId) : null;
@@ -193,9 +215,8 @@ function syncRoute(pane: ParentNode, config: SessionConfig): ProjectMainChat | n
  *  `draftRouteTarget`, and null while the project has a live main chat (that one gets the message). */
 export function draftReopenTarget(config: SessionConfig): ReopenTarget | null {
   const path = state.pendingNewSession?.projectPath;
-  if (!path || config.plainChat === true || config.newMainChat === true || config.machineId || config.initialMessage) return null;
-  if (jarvisRouteFor(path, state.sessions) ?? mainChatFor(path, state.sessions)) return null;
-  return reopenTargetFor(path, withPutAway(state.sessions, state.putAway));
+  if (!path || wantsPlain(config, path) || config.newMainChat === true || config.machineId || config.initialMessage) return null;
+  return routesOf(path).reopen;
 }
 
 /** Repaints every copy of the switch from the config: its state, its tooltip, and
@@ -368,6 +389,7 @@ export function unmountDraftSubchats(pane: ParentNode): void {
 export function forceDraftPlain(): void {
   const pending = state.pendingNewSession;
   if (!pending || pending.firstMessageSent) return;
+  writeConfig(pending.config, { plainLocked: true });
   setPlain(pending.config, true);
   const pane = document.getElementById("session-pane");
   if (pane) syncDraftSubchats(pane, pending.config);
