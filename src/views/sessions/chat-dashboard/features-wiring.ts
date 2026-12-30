@@ -16,7 +16,8 @@ import type { FeaturesDeps } from "./features-card";
 import type { OpenSubAs } from "./chat-view-pref";
 
 export interface FeaturesWindow {
-  pane: HTMLElement;
+  /** A function: a kept Jarvis dashboard moves to a new pane when the Sessions view is rebuilt. */
+  pane(): HTMLElement;
   renderer: ChatRenderer;
   previews(): readonly PreviewMeta[];
   drawn(): void;
@@ -41,7 +42,7 @@ export function featuresDeps(w: FeaturesWindow): FeaturesDeps {
   const openChat = async (chat: FeatureChat): Promise<void> => {
     if (instance(chat.id)) {
       const { subchatNavFor } = await import("../active-session");
-      await subchatNavFor(w.pane).open(chat.id);
+      await subchatNavFor(w.pane()).open(chat.id);
       return;
     }
     // A chat that was closed since lives in History. Dynamic: history.ts reaches back into this view.

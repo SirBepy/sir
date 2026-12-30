@@ -103,6 +103,25 @@ test("desktop: a project page and back keeps the Jarvis dashboard too", async ({
   await expect.poll(() => dashIsKept(page)).toBe(true);
   expect(await page.evaluate(() => (window as unknown as Probe).__calls.attention_queue ?? 0)).toBe(0);
 });
+
+test("desktop: another screen (Schedule) and back puts the same Jarvis dashboard back, no queue read, no skeleton", async ({ page }) => {
+  await openKeptJarvis(page);
+  await page.evaluate(async () => (await import("/shared/navigation.ts")).showView("schedule"));
+  // The Sessions view was torn down and its pane left the document.
+  await expect(page.locator("#app .view-sessions")).toHaveCount(0);
+
+  await page.evaluate(() => { (window as unknown as Probe).__watchSkel = true; });
+  await page.evaluate(async () => (await import("/shared/navigation.ts")).showView("sessions"));
+  await expect.poll(() => dashIsKept(page)).toBe(true);
+  await expect(page.locator('#session-pane [data-zone="feed"] [data-fd-item]').first()).toBeVisible();
+  const back = await page.evaluate(() => ({ calls: (window as unknown as Probe).__calls, skel: (window as unknown as Probe).__skelSeen }));
+  expect(back.skel).toBe(false);
+  expect(back.calls.attention_queue ?? 0).toBe(0);
+  // Its chat pieces work in the new pane: opening a project chat from the new pane's dashboard parks it again.
+  await openChat(page, "cc");
+  await expect(page.locator("#session-pane .session-header")).toContainText("conductor", { ignoreCase: true });
+  await expect.poll(() => dashIsKept(page)).toBe(false);
+});
 // Reviewed 2026-12-29 (a project's page is Jarvis's dashboard scoped to the project, project-page.ts): what this spec asserts is unchanged, run after the change; failures that remain here reproduce without it.
 // Reviewed 2026-12-29 (the phone Jarvis dashboard is kept while a project page has the pane, phone-pages.ts park/adopt): what this spec asserts is unchanged, run after the change.
 // Reviewed 2026-12-30 (pc-2071: the chat heads' order RPC, the unused sidebar row-exit helpers and the hover card's row-fed state are gone; the open chat's header status class and a chat's card read one shared chat-status-class): what this spec asserts is unchanged, run after it and passing.

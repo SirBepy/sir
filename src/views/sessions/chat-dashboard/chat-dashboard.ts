@@ -288,7 +288,12 @@ export class ChatDashboard {
     }
   };
 
-  constructor(readonly pane: HTMLElement, readonly renderer: ChatRenderer, readonly layout: DashLayout = "desktop") {
+  /** The pane this dashboard draws into. A kept Jarvis dashboard moves to the new pane when the Sessions view is
+   *  rebuilt around it (adopt), so everything that needs the pane reads it from here, never a captured copy. */
+  pane: HTMLElement;
+
+  constructor(pane: HTMLElement, readonly renderer: ChatRenderer, readonly layout: DashLayout = "desktop") {
+    this.pane = pane;
     this.el = document.createElement("div");
     this.el.className = "cdash";
     this.el.innerHTML = `<div class="cdash-scope" hidden></div><div class="cdash-strip" hidden></div><div class="cdash-body"><div class="cdash-grid"><div class="cdash-col cdash-left"></div><div class="cdash-col cdash-right"></div></div></div>`;
@@ -319,7 +324,7 @@ export class ChatDashboard {
       projectId: () => state.sessions.find((s) => s.session_id === renderer.sessionId)?.project_id ?? null,
       jarvis: () => isJarvisChat(renderer.sessionId),
       parkedDrafts: {
-        open: (id) => void import("../pending-flow").then((m) => m.openParkedDraft(pane, id)),
+        open: (id) => void import("../pending-flow").then((m) => m.openParkedDraft(this.pane, id)),
         discard: (id) => void import("../pending-flow").then((m) => { m.discardParkedDraft(id); this.schedule(); }),
       },
       task: (id) => this.subKinds.tasks.get(id) ?? "",
@@ -333,7 +338,7 @@ export class ChatDashboard {
           return;
         }
         const { subchatNavFor } = await import("../active-session");
-        await subchatNavFor(pane).open(subId);
+        await subchatNavFor(this.pane).open(subId);
       },
       schedule: () => this.schedule(),
       decorate: (root) => this.decorate(root),
@@ -374,7 +379,7 @@ export class ChatDashboard {
     this.previews = new PreviewTiles({ sessionId: () => renderer.sessionId ?? null, schedule: () => this.schedule() });
     this.subKinds = new SubKinds(() => this.schedule());
     this.featureDeps = featuresDeps({
-      pane,
+      pane: () => this.pane,
       renderer,
       previews: () => this.previews.list,
       drawn: () => this.previews.mount(this.el),
@@ -575,10 +580,18 @@ export class ChatDashboard {
     watchKeptRendererDrops();
   }
 
-  /** Puts a parked dashboard back into its pane, whose chrome was just rebuilt for the chat. */
-  adopt(): void {
+  /** Whether this parked dashboard can be put into `pane`: its own pane, or (desktop only; the phone's pages hold
+   *  the old pane's body) a new one after the Sessions view was rebuilt and the old pane left the document. */
+  canAdoptInto(pane: HTMLElement): boolean {
+    return this.pane === pane || (this.phone === null && !this.pane.isConnected);
+  }
+
+  /** Puts a parked dashboard back into its pane, whose chrome was just rebuilt for the chat, or into the
+   *  `into` pane that replaced it (see canAdoptInto). */
+  adopt(into: HTMLElement = this.pane): void {
     if (!this.parked || this.disposed) return;
     this.parked = false;
+    this.pane = into;
     this.bar = this.pane.querySelector<HTMLElement>(".session-thinking");
     this.barHome = this.bar?.parentElement ?? null;
     this.observeBar();
@@ -1600,7 +1613,7 @@ export function detachChatDashboard(): void {
   current = null;
 }
 
-/** The Sessions view itself is torn down: nothing is coming back to a parked dashboard's pane. */
+/** A parked dashboard is let go for good (its transcript was dropped, or another chat replaced it). */
 export function disposeKeptChatDashboard(): void {
   kept?.dispose();
   kept = null;
@@ -1631,11 +1644,11 @@ export function attachChatDashboard(pane: HTMLElement, renderer: ChatRenderer, o
   const layout = layoutFor(current);
   // The way back to Jarvis: the same transcript in the same pane gets its parked dashboard back. A new
   // renderer (the transcript was reloaded, or a new Jarvis chat) or another view setting builds anew.
-  if (kept && kept.renderer === renderer && kept.pane === pane && kept.layout === layout) {
+  if (kept && kept.renderer === renderer && kept.canAdoptInto(pane) && kept.layout === layout) {
     const back = kept;
     kept = null;
     current.dash = back;
-    back.adopt();
+    back.adopt(pane);
     return back;
   }
   if (kept && (kept.renderer === renderer || isJarvisChat(renderer.sessionId ?? opts.sessionId))) disposeKeptChatDashboard();
