@@ -135,6 +135,12 @@ mod tests {
             .collect()
     }
 
+    /// The note is a const string, so the wait it names is checked against `STOP_WAIT` here.
+    #[test]
+    fn the_forced_note_names_the_real_stop_wait() {
+        assert!(FORCED_NOTE.contains(&format!("for {} seconds", STOP_WAIT.as_secs())), "{FORCED_NOTE}");
+    }
+
     #[tokio::test]
     async fn a_chat_still_busy_after_the_wait_is_killed_and_says_so() {
         let (state, session, mut child) = wedged("stopwatch-stuck").await;
