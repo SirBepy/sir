@@ -315,7 +315,7 @@ function projectPreviewTile(m: PreviewMeta, ctx: ZoneCtx): string {
 function renderProjectPreviews(s: ZoneState<"previews">, ctx: ZoneCtx): string {
   const rest = s.items.length - PV_CARD_MAX;
   const more = rest > 0
-    ? `<button type="button" class="cdash-lrow cdash-lmore pvc-more" data-act="open-preview" data-slug="${escapeHtml(s.items[PV_CARD_MAX]!.slug)}" title="Open the rest in the preview panel"><i class="ph ph-arrow-square-out"></i>${rest} more in the preview panel</button>` : "";
+    ? `<button type="button" class="cdash-lrow cdash-lmore pvc-more" data-act="open-preview" data-slug="${escapeHtml(s.items[PV_CARD_MAX]!.slug)}" data-id="${escapeHtml(s.items[PV_CARD_MAX]!.id)}" title="Open the rest in the preview panel"><i class="ph ph-arrow-square-out"></i>${rest} more in the preview panel</button>` : "";
   return `<section class="cdash-zone cdash-card cdash-pvcard">${head("ph-monitor-play", "Previews")}`
     + `<div class="pvc-grid">${s.items.slice(0, PV_CARD_MAX).map((m) => projectPreviewTile(m, ctx)).join("")}</div>${more}</section>`;
 }

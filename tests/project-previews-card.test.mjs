@@ -81,6 +81,8 @@ describe("the project Previews card", () => {
     const more = el.querySelector(".pvc-more");
     expect(more.textContent).toContain("2 more in the preview panel");
     expect(more.dataset.slug).toBe("slug-e");
+    // The id, not just the slug: another project's newer page of the same slug must not open instead.
+    expect(more.dataset.id).toBe("e");
     expect(draw(items.slice(0, 4)).querySelector(".pvc-more")).toBeNull();
   });
 
