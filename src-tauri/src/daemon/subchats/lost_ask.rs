@@ -60,12 +60,15 @@ fn card_id_in_ack(line: &str) -> Option<String> {
 /// A transcript line that is a user message with text in it, as opposed to a tool_result.
 fn is_plain_user_message(line: &str) -> bool {
     let Ok(v) = serde_json::from_str::<Value>(line) else { return false };
-    if v["type"].as_str() != Some("user") {
+    // Daemon wakes and nudges (`isMeta`) and the interrupt marker are not a reply: a sub poked on
+    // a lost card is exactly the case this sweep exists for.
+    if v["type"].as_str() != Some("user") || v["isMeta"].as_bool() == Some(true) {
         return false;
     }
+    let says = |t: &str| !t.trim().is_empty() && !t.starts_with("[Request interrupted");
     match &v["message"]["content"] {
-        Value::String(s) => !s.trim().is_empty(),
-        Value::Array(blocks) => blocks.iter().any(|b| b["type"].as_str() == Some("text")),
+        Value::String(s) => says(s),
+        Value::Array(blocks) => blocks.iter().any(|b| b["type"].as_str() == Some("text") && says(b["text"].as_str().unwrap_or_default())),
         _ => false,
     }
 }
@@ -289,6 +292,18 @@ mod tests {
         assert!(card["payload"]["final_stamp"]["facts"].is_object(), "the daemon recomputed the stamp's facts: {card}");
         assert_eq!(card["payload"]["questions"][0]["question"], "Are all three pages good to keep now?");
         assert_eq!(st.registry.get(&sub).unwrap().awaiting.as_deref(), Some("question"));
+    }
+
+    /// A daemon nudge or an interrupt marker after the ask is not a reply to it.
+    #[tokio::test]
+    async fn a_nudge_or_interrupt_after_the_ask_does_not_hide_a_lost_card() {
+        let _data = TempDataDir::new();
+        let dir = tempfile::tempdir().unwrap();
+        let (st, sub) = sub_state("la-nudge");
+        let nudge = json!({"type": "user", "isMeta": true, "message": {"content": "You stopped without finishing."}});
+        let interrupt = json!({"type": "user", "message": {"content": [{"type": "text", "text": "[Request interrupted by user]"}]}});
+        let path = write(dir.path(), &[stamp_ask("toolu_nu1"), result("toolu_nu1"), nudge, interrupt]);
+        assert_eq!(sweep_with(&st, later(), &|_| Some(path.clone())).await, [sub]);
     }
 
     #[tokio::test]
