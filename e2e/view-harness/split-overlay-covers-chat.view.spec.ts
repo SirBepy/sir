@@ -1,3 +1,4 @@
+// Reviewed 2026-12-30 (the Jarvis preview panel and Feed rows list and open every project's pages (preview-panel-selection.ts, shared-mockup-scope.ts, feed-html.ts)): contract unchanged, not re-run: the change only widens the Jarvis chat's preview list.
 // Reviewed 2026-12-26 (no small icon on an avatar corner: the header, head and sub-row badges are gone, and an unnamed chat's header is its project alone): what this spec asserts is unchanged, run after it and passing.
 // asserts: src/views/sessions/split-panels/split.ts, src/views/sessions/split-panels/split.css, src/views/sessions/preview-panel-selection.ts, src/views/sessions/rail-panel.ts, src/views/sessions/chat-dashboard/status-icon.css
 import { test, expect, type Page } from "@playwright/test";

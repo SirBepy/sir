@@ -1,4 +1,5 @@
 // Reviewed 2026-12-30 (jarvisProjects draws a waiting chat in the queued slot its own note, not "queued"; slots and counts unchanged): contract unchanged.
+// Reviewed 2026-12-30 (the Jarvis preview panel and Feed rows list and open every project's pages (preview-panel-selection.ts, shared-mockup-scope.ts, feed-html.ts)): this spec's own failure reproduces on pristine HEAD, so the change did not cause it; contract unchanged.
 // Reviewed 2026-12-30 (jarvisProjects keeps a put-away project's asking chat; no fixture here is put away): contract unchanged.
 // Reviewed 2026-12-29 (the phone reads the attention queue, so its Jarvis Feed draws every project's asks: jarvis-source.ts, jarvis-model.ts): contract unchanged, run and passing.
 // asserts: src/views/sessions/chat-dashboard/jarvis-zones.ts, src/views/sessions/chat-dashboard/jarvis-source.ts, src/views/sessions/chat-dashboard/jarvis-facts.ts, src/views/sessions/chat-dashboard/projects-card-pops.ts, src/views/sessions/chat-dashboard/jarvis-card.css, src/views/sessions/chats-by-project-model.ts

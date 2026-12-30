@@ -1,3 +1,4 @@
+// Reviewed 2026-12-30 (the Jarvis preview panel and Feed rows list and open every project's pages (preview-panel-selection.ts, shared-mockup-scope.ts, feed-html.ts)): contract unchanged, not re-run: the change only widens the Jarvis chat's preview list.
 // asserts: src/views/sessions/chat-dashboard/status-icon.ts, src/views/sessions/chat-dashboard/status-icon.css, src/views/sessions/chat-dashboard/chat-sheet-pref.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/shared/chat/status-line.ts, src/views/sessions/session-thinking-bar.ts
 import { test, expect, type Page } from "@playwright/test";
 import { capture, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";

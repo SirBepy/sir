@@ -263,10 +263,18 @@ function offersHtml(row: FeedRow, h: FeedHtmlCtx): string {
   return drafts || pages || links ? `<div class="fd-offers">${drafts}${pages}${links}</div>` : "";
 }
 
+/** The page a row names. On the Jarvis chat the list holds every project's pages, and two projects can push the same slug:
+ *  the row's own writer (a sub) or project chat wins, else the newest page of that slug. */
+export function previewOfRow(previews: readonly PreviewMeta[], row: Pick<FeedRow, "previewSlug" | "writer" | "ask">): PreviewMeta | undefined {
+  const same = previews.filter((p) => p.slug === row.previewSlug);
+  const owners = [row.writer?.id, row.ask?.chatId].filter((id): id is string => !!id);
+  return same.find((p) => p.session_id !== null && owners.includes(p.session_id)) ?? same[0];
+}
+
 function previewHtml(row: FeedRow, h: FeedHtmlCtx): string {
-  const m = h.previews.find((p) => p.slug === row.previewSlug);
+  const m = previewOfRow(h.previews, row);
   if (!m) return "";
-  return `<button type="button" class="fd-pv" data-act="open-preview" data-slug="${escapeHtml(m.slug)}" title="${escapeHtml(m.title)}: open in the preview panel">`
+  return `<button type="button" class="fd-pv" data-act="open-preview" data-slug="${escapeHtml(m.slug)}" data-id="${escapeHtml(m.id)}" title="${escapeHtml(m.title)}: open in the preview panel">`
     + `<span class="cdash-pv-tile is-thumb" data-pv-id="${escapeHtml(m.id)}" data-pv-version="${m.version}" style="--pv-w:1280px"><iframe class="cdash-pv-frame" sandbox="allow-scripts" tabindex="-1" aria-hidden="true"></iframe></span></button>`;
 }
 
@@ -275,9 +283,9 @@ function previewHtml(row: FeedRow, h: FeedHtmlCtx): string {
  *  a dead click. */
 export function openPreviewRowBtnHtml(row: FeedRow, h: FeedHtmlCtx): string {
   if (row.kind === "preview" || !row.previewSlug) return "";
-  const m = h.previews.find((p) => p.slug === row.previewSlug);
+  const m = previewOfRow(h.previews, row);
   if (!m) return "";
-  return `<button type="button" class="fd-open-drafts fd-open-pv" data-act="open-preview" data-slug="${escapeHtml(m.slug)}" title="${escapeHtml(m.title)}: open in the preview panel" aria-label="Open preview"><i class="ph ph-monitor-play"></i>Open preview</button>`;
+  return `<button type="button" class="fd-open-drafts fd-open-pv" data-act="open-preview" data-slug="${escapeHtml(m.slug)}" data-id="${escapeHtml(m.id)}" title="${escapeHtml(m.title)}: open in the preview panel" aria-label="Open preview"><i class="ph ph-monitor-play"></i>Open preview</button>`;
 }
 
 const DRILL_LINK = /<a(?:\s[^>]*)?\shref="#d:([^"]*)"[^>]*>([\s\S]*?)<\/a>/g;

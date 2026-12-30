@@ -1,3 +1,4 @@
+// Reviewed 2026-12-30 (the Jarvis preview panel and Feed rows list and open every project's pages (preview-panel-selection.ts, shared-mockup-scope.ts, feed-html.ts)): contract unchanged, run after the change and passing.
 // asserts: src/views/sessions/preview-panel-file.ts, src/views/sessions/preview-panel-more-menu.ts, src/views/sessions/preview-panel.ts
 
 import { test, expect } from "@playwright/test";

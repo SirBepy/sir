@@ -11,7 +11,7 @@ import { invoke } from "../../shared/ipc";
 import type { PreviewMeta, PreviewSnapshot } from "../../types/ipc.generated";
 import { PREVIEW_SOURCE_CHAT_CARD } from "../../shared/chat/chat-preview-card";
 import { previewsOfSession, versionsOf } from "./preview-panel-history";
-import { inFamily, onScopeHost, scopeRoot } from "./shared-mockup-scope";
+import { inFamily, isHubScope, onScopeHost, scopeArg } from "./shared-mockup-scope";
 import type { RailTabDeps } from "./rail-panel";
 
 /** What the selection asks the tab to draw. */
@@ -83,7 +83,7 @@ export class PreviewSelection {
     const pushSeq = this.pushSeq;
     let all: PreviewMeta[];
     try {
-      all = await invoke<PreviewMeta[]>("list_previews", { sessionId: scopeRoot(this.sessionId) });
+      all = await invoke<PreviewMeta[]>("list_previews", { sessionId: scopeArg(this.sessionId) });
     } catch (err) {
       console.error("[preview-panel] checkForUnseen failed", err);
       return;
@@ -95,7 +95,8 @@ export class PreviewSelection {
     scoped.forEach((m) => this.seenIds.add(m.id));
     // Same carve-out as onLivePush: a show_preview push is already on screen
     // as a card, so it must not force the rail open on the next focus either.
-    const mostRecentUnseen = unseen.filter((m) => m.source !== PREVIEW_SOURCE_CHAT_CARD).pop();
+    // The Jarvis panel lists every project's pages, but only its own push may raise it: another project's page waits in the list.
+    const mostRecentUnseen = unseen.filter((m) => m.source !== PREVIEW_SOURCE_CHAT_CARD && this.raisesPanel(m)).pop();
     if (opts.allowOpen && mostRecentUnseen && !this.deps.isOpen()) {
       this.deps.requestOpen(mostRecentUnseen.id);
     }
@@ -109,7 +110,7 @@ export class PreviewSelection {
     try {
       // The session id routes the read: a chat mirrored from a paired machine
       // keeps its previews on that machine, and the daemon forwards there.
-      const list = await invoke<PreviewMeta[]>("list_previews", { sessionId: scopeRoot(scope) });
+      const list = await invoke<PreviewMeta[]>("list_previews", { sessionId: scopeArg(scope) });
       if (this.sessionId !== scope) return;
       const all = Array.isArray(list) ? list : [];
       this.snapshots = previewsOfSession(all, this.sessionId);
@@ -173,7 +174,7 @@ export class PreviewSelection {
       try {
         next = await invoke<PreviewSnapshot>("get_preview", {
           id,
-          sessionId: scopeRoot(scope),
+          sessionId: scopeArg(scope),
           ...(version !== null ? { version } : {}),
         });
         if (this.sessionId !== scope) return;
@@ -204,13 +205,19 @@ export class PreviewSelection {
     }
   }
 
+  /** Whether a page of this chat's panel may open the closed panel. Every page may in a project chat's; the Jarvis panel
+   *  lists every project's, so it opens only for its own, never because some project far away pushed one. */
+  private raisesPanel(m: PreviewMeta): boolean {
+    return !isHubScope(this.sessionId) || m.session_id === this.sessionId;
+  }
+
   /** Asks the host whether a pushed page is in the active chat's family; it is
    *  handled as a family push when the host's list carries it. */
   private async confirmHostPush(meta: PreviewMeta): Promise<void> {
     const scope = this.sessionId;
     let all: unknown;
     try {
-      all = await invoke<PreviewMeta[]>("list_previews", { sessionId: scopeRoot(scope) });
+      all = await invoke<PreviewMeta[]>("list_previews", { sessionId: scopeArg(scope) });
     } catch (err) {
       console.error("[preview-panel] list_previews failed", err);
       // Same as an unplaceable owner before: the push still dots the chat it came from.
@@ -263,7 +270,7 @@ export class PreviewSelection {
     }
 
     if (!this.deps.isOpen()) {
-      if (meta.source !== PREVIEW_SOURCE_CHAT_CARD) this.deps.requestOpen(meta.id);
+      if (meta.source !== PREVIEW_SOURCE_CHAT_CARD && this.raisesPanel(meta)) this.deps.requestOpen(meta.id);
       return;
     }
     const following = !this.selected || (this.selected.id === meta.id && this.selectedVersion === null);

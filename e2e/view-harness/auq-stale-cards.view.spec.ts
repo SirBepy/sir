@@ -1,3 +1,4 @@
+// Reviewed 2026-12-30 (the Jarvis preview panel and Feed rows list and open every project's pages (preview-panel-selection.ts, shared-mockup-scope.ts, feed-html.ts)): contract unchanged, not re-run: the change only widens the Jarvis chat's preview list.
 // Reviewed 2026-12-23 (a missed question lapses after a week and a day-old line has a Dismiss): the fixtures' cards were stamped seconds after 1970, so they now carry a stamp a few days back; what this spec asserts is unchanged, and it passes.
 // Reviewed 2026-12-12 (a Feed-only tiny yes/no still counts as a card the daemon holds when dismissing open questions): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-10 (a question card draws a linked page only from that question's own preview_slug, never a card-wide guess, and the reply slide draws none): nothing this spec asserts changed, and it passes.

@@ -1,3 +1,4 @@
+// Reviewed 2026-12-30 (the Jarvis preview panel and Feed rows list and open every project's pages (preview-panel-selection.ts, shared-mockup-scope.ts, feed-html.ts)): contract unchanged, run after the change and passing.
 // Reviewed 2026-12-14 (round 15 deleted the Recap: its merged-card height test and act are gone with it, the legacy card is asserted in chat-dashboard-feed-blockers).
 // Reviewed 2026-12-11 (round 7: the header button is Clear all): the stagger test drives Clear all, the recap test starts the recap from a Try again button, the rest is unchanged.
 // Reviewed 2026-12-08 (Recap & dismiss puts its merged cards into the Feed, no pop-up): the stagger test still ends on the empty note and a new one checks the card opens, passing.

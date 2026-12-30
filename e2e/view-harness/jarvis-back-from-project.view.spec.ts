@@ -1,3 +1,4 @@
+// Reviewed 2026-12-30 (the Jarvis preview panel and Feed rows list and open every project's pages (preview-panel-selection.ts, shared-mockup-scope.ts, feed-html.ts)): contract unchanged, run after the change and passing.
 // asserts: src/views/sessions/chat-dashboard/chat-dashboard.ts, src/views/sessions/project-page.ts, src/views/sessions/project-dashboard/dashboard-page.ts, src/views/sessions/active-session.ts
 // Reviewed 2026-12-30 (a project page narrows the Jarvis window's question cards to the project's own, permission-modal/gating.ts and page-scope.ts): nothing this spec asserts changed; it opens no project page with another project's card waiting.
 import { test, expect, type Page } from "@playwright/test";

@@ -8,9 +8,12 @@ import { chatMenuAttr } from "../../shared/chat/chat-menu-target";
 import { formatRelativeMinutes } from "../../shared/formatters";
 import { PopoverShell } from "./statusbar-popover-shell";
 import type { PreviewMeta } from "../../types/ipc.generated";
-import { inFamily, onScopeHost, ownerTag } from "./shared-mockup-scope";
+import { hydrateProjectTechIcons } from "../../shared/projects";
+import { inFamily, isHubScope, onScopeHost, ownerTag, projectFaceHtml, projectTagOf } from "./shared-mockup-scope";
 
 export interface PvPickerDeps {
+  /** The chat the panel is scoped to. */
+  getScope: () => string | null;
   /** This chat's previews, newest first. */
   getSnapshots: () => PreviewMeta[];
   getSelectedId: () => string | undefined;
@@ -62,9 +65,19 @@ export function closePvHistory(): void {
 function previewsHtml(deps: PvPickerDeps): string {
   const selectedId = deps.getSelectedId();
   const snapshots = deps.getSnapshots();
+  const scope = deps.getScope();
+  const hub = isHubScope(scope);
   const row = (s: PreviewMeta): string => {
     const sel = selectedId === s.id ? " sel" : "";
     // A sub's dedicated page says whose it is; the main chat's own needs no tag.
+    // The Jarvis panel lists every project's pages: each row says which project and chat pushed it.
+    const from = hub && s.session_id !== scope ? projectTagOf(s.session_id) : null;
+    if (from) {
+      return `<button type="button" class="pv-snap pv-snap-hub${sel}" data-id="${escapeHtml(s.id)}">
+      <div class="pv-snap-title">${escapeHtml(s.title || s.slug)}</div>
+      <div class="pv-snap-meta"${chatMenuAttr(from.chatId)}>${projectFaceHtml(from)}<span class="pvh-from"><b>${escapeHtml(from.project)}</b> ${escapeHtml(from.chat)}</span><span class="pvh-ago">${agoText(s.created_at)}</span></div>
+    </button>`;
+    }
     const tag = s.shared ? null : ownerTag(s.session_id);
     const icon = s.shared ? `<i class="ph ph-tree-structure"></i> ` : tag ? `<i class="ph ph-lock-simple"></i> ` : "";
     const meta = tag
@@ -76,7 +89,7 @@ function previewsHtml(deps: PvPickerDeps): string {
     </button>`;
   };
   // With no shared mockup the list keeps its single "Previews" heading.
-  if (!snapshots.some((s) => s.shared)) return `<div class="pv-hist-lbl">Previews</div>${snapshots.map(row).join("")}`;
+  if (hub || !snapshots.some((s) => s.shared)) return `<div class="pv-hist-lbl">Previews</div>${snapshots.map(row).join("")}`;
   const dedicated = snapshots.filter((s) => !s.shared);
   return `<div class="pv-hist-lbl">Shared</div>${snapshots.filter((s) => s.shared).map(row).join("")}`
     + (dedicated.length ? `<div class="pv-hist-lbl">Dedicated</div>${dedicated.map(row).join("")}` : "");
@@ -108,6 +121,7 @@ export function togglePvPicker(kind: PickerKind, anchor: HTMLElement, deps: PvPi
     className: "pv-history-popover",
     onClose: () => { openKind = null; },
     wire: (el) => {
+      void hydrateProjectTechIcons(el);
       el.addEventListener("click", (e) => {
         const snap = (e.target as HTMLElement).closest<HTMLElement>(".pv-snap");
         if (!snap) return;

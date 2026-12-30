@@ -1,3 +1,4 @@
+// Reviewed 2026-12-30 (the Jarvis preview panel and Feed rows list and open every project's pages (preview-panel-selection.ts, shared-mockup-scope.ts, feed-html.ts)): contract unchanged, run after the change and passing.
 // Reviewed 2026-12-22 (ensureSelection leaves the open todo alone on the Archived lens): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-22 (the Archived lens keeps its rows after a search is cleared and says when the read failed): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-22 (the Backlog gained a lens row: All, Needs input, Rated low, Archived): what this spec asserts is unchanged, run after it and passing.

@@ -10,7 +10,8 @@ import "./shared-mockup.css";
 import { escapeHtml } from "../../shared/escape-html";
 import type { PreviewMeta, PreviewSnapshot } from "../../types/ipc.generated";
 import { clampPos, controlKey, controlValue, freshChips, ownerChips, parseStateKey, SHELL_ID, stateKey, type OwnerChip, type OwnerControl } from "./shared-mockup-model";
-import { familySubs, ownerTag } from "./shared-mockup-scope";
+import { familySubs, isHubScope, ownerTag, projectFaceHtml, projectTagOf } from "./shared-mockup-scope";
+import { hydrateProjectTechIcons } from "../../shared/projects";
 import { chatKindGlyphHtml } from "./chat-kind-glyph";
 import { chatMenuAttr, markChatMenu } from "../../shared/chat/chat-menu-target";
 
@@ -304,6 +305,17 @@ export function renderKindTag(root: HTMLElement, snap: PreviewSnapshot | null, h
   const back = root.querySelector<HTMLElement>(".pv-back");
   const kind = root.querySelector<HTMLElement>(".pv-kind");
   if (!back || !kind) return;
+  // The Jarvis panel names the project and chat a page came from, whatever kind of page it is.
+  const from = snap && isHubScope(scope) && snap.session_id !== scope ? projectTagOf(snap.session_id) : null;
+  if (from) {
+    back.hidden = true;
+    kind.hidden = false;
+    kind.className = "pv-kind from-project";
+    markChatMenu(kind, from.chatId);
+    kind.innerHTML = `${projectFaceHtml(from)}<b>${escapeHtml(from.project)}</b><span class="pvh-chat">${escapeHtml(from.chat)}</span>`;
+    void hydrateProjectTechIcons(kind);
+    return;
+  }
   if (snap?.shared) {
     back.hidden = true;
     kind.hidden = false;

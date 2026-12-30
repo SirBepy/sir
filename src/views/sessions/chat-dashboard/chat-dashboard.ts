@@ -1414,7 +1414,7 @@ export class ChatDashboard {
       return;
     }
     if (name === "open-preview") {
-      window.dispatchEvent(new CustomEvent(PREVIEW_OPEN_EVENT, { detail: { slug: t.dataset.slug ?? "" } }));
+      window.dispatchEvent(new CustomEvent(PREVIEW_OPEN_EVENT, { detail: { slug: t.dataset.slug ?? "", ...(t.dataset.id ? { id: t.dataset.id } : {}) } }));
       return;
     }
     switch (name) {

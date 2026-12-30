@@ -1,3 +1,4 @@
+// Reviewed 2026-12-30 (the Jarvis preview panel and Feed rows list and open every project's pages (preview-panel-selection.ts, shared-mockup-scope.ts, feed-html.ts)): contract unchanged, run after the change and passing.
 // asserts: src/shared/chat/mail-text-preview.ts, src/shared/chat/mail-html-preview.ts, src/views/sessions/chat-dashboard/feed-rodge-draft.ts, src/views/sessions/chat-dashboard/feed-rodge-draft.css, src/views/sessions/chat-dashboard/rodge-list.ts, src/shared/chat/dashboard/rodge-drafts-model.ts, src/views/sessions/drafts-rodge-editor.ts, src/views/sessions/drafts-rodge-send.ts, src/views/sessions/chat-dashboard/feed-draft-html.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts
 // Reviewed 2026-12-18 (a closed draft card has no Copy): what this spec asserts is unchanged, run after it and passing.
 import { test, expect, type Page } from "@playwright/test";

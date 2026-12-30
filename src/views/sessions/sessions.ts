@@ -4,6 +4,7 @@ import { invoke } from "../../shared/ipc";
 import type { PreviewMeta } from "../../types/ipc.generated";
 import { PREVIEW_OPEN_EVENT } from "../../shared/chat/chat-preview-card";
 import { pickPreview } from "./preview-pick";
+import { isHubScope } from "./shared-mockup-scope";
 import { isTodoRefClick } from "../../shared/chat/chat-click-handlers";
 import { inCardTranscript } from "./chat-dashboard/chat-card-transcript";
 import { BACKLOG_OPEN_EVENT } from "./backlog-panel/backlog-open-event";
@@ -180,8 +181,10 @@ export async function renderSessionsView(root: HTMLElement): Promise<() => void>
     // Tells a cancelable sender (the auto-open) that a view heard it, so it only
     // spends its once-per-card claim when this view was mounted to open the page.
     e.preventDefault();
+    // A row that knows the exact page (a Feed tile of another project's) names its id: a slug alone can match two projects' pages.
+    const named = (e as CustomEvent<{ id?: string }>).detail?.id;
     void (async () => {
-      let id: string | undefined;
+      let id: string | undefined = named || undefined;
       try {
         // Scoped to the chat in view so a mirrored chat's card resolves against
         // its host's store (the local one holds none of its previews).
@@ -189,7 +192,8 @@ export async function renderSessionsView(root: HTMLElement): Promise<() => void>
         // in place, but a stale entry can still be listed while the fresh one is written.
         const newest = (list: PreviewMeta[]): string | undefined => pickPreview(list, slug)?.id;
         const sid = getSelectedSessionId();
-        id = newest(await invoke<PreviewMeta[]>("list_previews", { sessionId: sid }));
+        // The Jarvis chat lists every project's pages, so its read names no chat.
+        if (!id) id = newest(await invoke<PreviewMeta[]>("list_previews", { sessionId: isHubScope(sid) ? null : sid }));
         // A card shown in a pane that is not the selected chat resolves
         // against this machine's whole store instead. A background open never
         // does: it would put another chat's page in this chat's panel, and a

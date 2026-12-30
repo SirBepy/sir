@@ -97,6 +97,59 @@
   color: var(--color-primary);
 }
 
+/* ── Jarvis panel: which project and chat a page came from ───────────── */
+
+/* The project's squircle, the Feed face's size at row scale (feed-card.css .fd-face). */
+.pvh-face {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--color-surface-alt, var(--color-border));
+  color: var(--color-text);
+  font-size: 11px;
+}
+.pvh-face img {
+  border-radius: 0;
+}
+.pvh-face.is-monogram {
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+}
+.pv-kind.from-project {
+  min-width: 0;
+  overflow: hidden;
+}
+.pv-kind.from-project b,
+.pv-kind .pvh-chat {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pv-kind .pvh-chat {
+  min-width: 0;
+}
+.pv-snap-hub .pv-snap-meta {
+  gap: 6px;
+}
+.pv-snap-hub .pvh-from {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pv-snap-hub .pvh-from b {
+  color: var(--color-text);
+  font-weight: 600;
+}
+.pv-snap-hub .pvh-ago {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ── Controls popover ─────────────────────────────────────────────────── */
 
 .pvs-pop {

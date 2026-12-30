@@ -238,6 +238,7 @@ class PreviewTab implements RailTabHandle {
 
   private pvPickerDeps(): PvPickerDeps {
     return {
+      getScope: () => this.sel.sessionId,
       getSnapshots: () => this.sel.snapshots,
       getSelectedId: () => this.sel.selected?.id,
       getSelectedVersion: () => this.sel.selectedVersion,

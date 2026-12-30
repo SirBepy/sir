@@ -1,3 +1,4 @@
+// Reviewed 2026-12-30 (the Jarvis preview panel and Feed rows list and open every project's pages (preview-panel-selection.ts, shared-mockup-scope.ts, feed-html.ts)): contract unchanged, not re-run: the change only widens the Jarvis chat's preview list.
 // asserts: src/index.html, src/shared/boot-splash.ts, src/router.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-card.css, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/shared/chat/dashboard/dashboard-feed.ts
 // asserts: src/views/sessions/chat-dashboard/plan-card.ts, src/views/sessions/chat-dashboard/features-card-lines.css, src/views/sessions/chat-dashboard/sub-kinds.ts
 import { test, expect, type Page, type Route } from "@playwright/test";

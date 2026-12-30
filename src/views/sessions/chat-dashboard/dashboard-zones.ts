@@ -199,7 +199,7 @@ function pvStamp(iso: string): string {
  *  title and a muted time. The row opens the preview panel on it. */
 function previewRow(m: PreviewMeta): string {
   const meta = m.created_at ? pvStamp(m.created_at) : "";
-  return `<button type="button" class="cdash-lrow cdash-prow" data-act="open-preview" data-slug="${escapeHtml(m.slug)}" title="${escapeHtml(m.title)}: open in the preview panel">`
+  return `<button type="button" class="cdash-lrow cdash-prow" data-act="open-preview" data-slug="${escapeHtml(m.slug)}" data-id="${escapeHtml(m.id)}" title="${escapeHtml(m.title)}: open in the preview panel">`
     + `<span class="cdash-pv-tile is-thumb" data-pv-id="${escapeHtml(m.id)}" data-pv-version="${m.version}" style="--pv-w:${PREVIEW_VIEW_W}px"><iframe class="cdash-pv-frame" sandbox="allow-scripts" tabindex="-1" aria-hidden="true"></iframe></span>`
     + `<span class="cdash-lname">${escapeHtml(m.title)}</span>${meta ? `<span class="cdash-lmeta">${escapeHtml(meta)}</span>` : ""}</button>`;
 }

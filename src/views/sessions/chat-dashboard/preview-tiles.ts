@@ -7,7 +7,7 @@ import { invoke } from "../../../shared/ipc";
 import { getTransport } from "../../../shared/transport";
 import { inlinePagePictures } from "../../../shared/preview/inline-page-pictures";
 import { buildPreviewDocumentHtml } from "../preview-panel-document";
-import { ownerTag, scopeRoot } from "../shared-mockup-scope";
+import { isHubScope, ownerTag, projectTagOf, scopeArg, scopeRoot } from "../shared-mockup-scope";
 import type { PreviewMeta, PreviewSnapshot } from "../../../types/ipc.generated";
 
 export interface PreviewTilesHost {
@@ -33,8 +33,13 @@ export class PreviewTiles {
   constructor(private readonly host: PreviewTilesHost) {}
 
   /** A sub by its name; the main chat as such, since a sub read in place sees its parent's previews too. */
-  readonly ownerName = (owner: string): string =>
-    ownerTag(owner)?.name ?? (owner === scopeRoot(this.host.sessionId()) ? "Main chat" : "Another chat");
+  readonly ownerName = (owner: string): string => {
+    const sid = this.host.sessionId();
+    // The Jarvis chat's list holds every project's pages: a group says which project and chat made them.
+    const from = isHubScope(sid) ? projectTagOf(owner) : null;
+    if (from) return `${from.project} · ${from.chat}`;
+    return ownerTag(owner)?.name ?? (owner === scopeRoot(sid) ? "Main chat" : "Another chat");
+  };
 
   /** Any push re-reads the list; a burst (a shared mockup's parts) is one read. */
   async subscribe(): Promise<void> {
@@ -65,7 +70,7 @@ export class PreviewTiles {
     if (!sid) return;
     try {
       // Read on the dashboard's own, so a slow answer must not raise the phone's "Waiting for your PC".
-      const list = await invoke<PreviewMeta[]>("list_previews", { sessionId: scopeRoot(sid) }, { background: true });
+      const list = await invoke<PreviewMeta[]>("list_previews", { sessionId: scopeArg(sid) }, { background: true });
       if (this.disposed) return;
       this.list = Array.isArray(list) ? list : [];
       this.host.schedule();
@@ -99,7 +104,7 @@ export class PreviewTiles {
 
   private async stage(key: string, id: string): Promise<void> {
     try {
-      const snap = await invoke<PreviewSnapshot>("get_preview", { id, sessionId: scopeRoot(this.host.sessionId()) });
+      const snap = await invoke<PreviewSnapshot>("get_preview", { id, sessionId: scopeArg(this.host.sessionId()) });
       const html = await inlinePagePictures(snap.html, snap.session_id ?? this.host.sessionId(), { background: true });
       const src = await invoke<string>("render_preview_doc", { html: buildPreviewDocumentHtml(html) });
       this.tileSrc.set(key, src);
