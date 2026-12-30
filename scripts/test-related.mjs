@@ -114,6 +114,30 @@ export function relatedTests(changed, importers, depth = DEPTH) {
   return [...seen].filter(isTest).sort();
 }
 
+// cmd.exe refuses a command line over 8191 characters ("The command line is too long", no test runs, seen with 345 related
+// files on 2026-12-27); the fixed words of the line and the pass-through flags come off this budget.
+export const CMD_LINE_BUDGET = 7000;
+
+/** The targets as lists that each fit `budget` characters beside the fixed command words and `passThrough`. Every chunk holds
+ *  at least one target, and no targets (run everything) is one empty chunk. */
+export function chunkTargets(targets, passThrough = [], budget = CMD_LINE_BUDGET) {
+  if (targets.length === 0) return [[]];
+  const fixed = ["pnpm", "exec", "vitest", "run", ...passThrough].reduce((n, w) => n + w.length + 1, 0);
+  const chunks = [[]];
+  let used = fixed;
+  for (const t of targets) {
+    const cur = chunks[chunks.length - 1];
+    if (cur.length > 0 && used + t.length + 1 > budget) {
+      chunks.push([t]);
+      used = fixed + t.length + 1;
+    } else {
+      cur.push(t);
+      used += t.length + 1;
+    }
+  }
+  return chunks;
+}
+
 function main() {
   const dash = process.argv.indexOf("--");
   const own = dash === -1 ? process.argv.slice(2) : process.argv.slice(2, dash);
@@ -142,9 +166,14 @@ function main() {
     for (const t of targets) console.log(t);
     return 0;
   }
-  // shell: pnpm is a .cmd shim on Windows.
-  const run = spawnSync("pnpm", ["exec", "vitest", "run", ...targets, ...passThrough], { cwd: ROOT, stdio: "inherit", shell: process.platform === "win32" });
-  return run.status ?? 1;
+  // One vitest run per chunk on Windows (see `chunkTargets`); the others take the whole list in one run.
+  let status = 0;
+  for (const chunk of chunkTargets(targets, passThrough, process.platform === "win32" ? CMD_LINE_BUDGET : Infinity)) {
+    // shell: pnpm is a .cmd shim on Windows.
+    const run = spawnSync("pnpm", ["exec", "vitest", "run", ...chunk, ...passThrough], { cwd: ROOT, stdio: "inherit", shell: process.platform === "win32" });
+    status ||= run.status ?? 1;
+  }
+  return status;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename ?? "")) process.exit(main());

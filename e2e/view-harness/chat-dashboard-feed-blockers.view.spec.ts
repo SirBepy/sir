@@ -329,11 +329,13 @@ test.describe("chat dashboard Feed blockers", () => {
 
   // The audit counted 58 of this chat's 107 messages in a week as handoffs ("your words went to the X job").
   test("a handoff is no Feed row, and the report beside it is", async ({ page }) => {
+    // Minutes ago, not WRITTEN: the Feed moves a quiet report older than two days to History (topic-model.ts FEED_MAX_AGE_MS).
+    const at = Math.floor(Date.now() / 1000) - 600;
     const events = [
       user("check the drafts"),
-      ...tool(SEND, { kind: "report", verdict: "Drafts checked", text: "All three are sent." }),
+      ...tool(SEND, { kind: "report", verdict: "Drafts checked", text: "All three are sent." }).map((e) => ({ ...e, timestamp: at })),
       // Newest, so on the old code it is the row that replaces the report.
-      ...tool(SEND, { kind: "handoff", text: "Your words went to the drafts job." }),
+      ...tool(SEND, { kind: "handoff", text: "Your words went to the drafts job." }).map((e) => ({ ...e, timestamp: at + 60 })),
     ];
     await openChat(page, events);
     await expect(verdicts(page)).toHaveText(["Drafts checked"]);

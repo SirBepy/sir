@@ -60,7 +60,9 @@ const PLAN = "mcp__cc_conductor__write_plan";
 const STATUS = "mcp__cc_conductor__report_turn_status";
 
 let n = 0;
-const T0 = Date.UTC(2026, 10, 10, 13, 40);
+// Hours before now, not a fixed date: the Feed moves a quiet card (a report) older than two days to History
+// (topic-model.ts FEED_MAX_AGE_MS), so a fixed date hid the report row once the calendar passed it.
+const T0 = Date.now() - 6 * 3_600_000;
 const min = (m: number) => T0 + m * 60_000;
 const tool = (tool_name: string, input: Record<string, unknown>, ts = 0, id = `t${++n}`) => [
   { type: "tool_use", tool_name, input, id, timestamp: ts, parent_tool_use_id: null },

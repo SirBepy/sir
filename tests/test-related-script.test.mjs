@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { walk, importersMap, relatedTests } from "../scripts/test-related.mjs";
+import { walk, importersMap, relatedTests, chunkTargets } from "../scripts/test-related.mjs";
 
 let root;
 const put = (rel, text) => {
@@ -58,5 +58,26 @@ describe("test-related", () => {
 
   it("a changed test file picks itself", () => {
     expect(related(["tests/third.test.mjs"])).toEqual(["tests/third.test.mjs"]);
+  });
+});
+
+describe("chunkTargets", () => {
+  const many = Array.from({ length: 345 }, (_, i) => `tests/some-long-directory-name/a-fairly-long-test-name-${i}.test.mjs`);
+  const lineOf = (chunk, pass = []) => ["pnpm", "exec", "vitest", "run", ...chunk, ...pass].join(" ").length;
+
+  it("splits a list too long for one Windows command line into lines that each fit, losing none", () => {
+    const chunks = chunkTargets(many, ["--reporter=dot"]);
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const c of chunks) expect(lineOf(c, ["--reporter=dot"])).toBeLessThan(8191);
+    expect(chunks.flat()).toEqual(many);
+  });
+
+  it("keeps a short list in one run and no targets as one run of everything", () => {
+    expect(chunkTargets(many.slice(0, 5))).toEqual([many.slice(0, 5)]);
+    expect(chunkTargets([])).toEqual([[]]);
+  });
+
+  it("never drops a target longer than the budget", () => {
+    expect(chunkTargets(["tests/" + "x".repeat(50)], [], 20)).toEqual([["tests/" + "x".repeat(50)]]);
   });
 });
