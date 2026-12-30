@@ -164,7 +164,6 @@ pub async fn run_daemon_main() -> Result<(), Box<dyn std::error::Error + Send + 
     methods::register_project_dashboard(&mut router, state.clone());
     methods::register_hidden_chats(&mut router, state.clone());
     methods::register_push(&mut router, state.clone());
-    methods::register_chat_heads_order(&mut router, state.clone());
     methods::register_feed_kind(&mut router, state.clone());
     methods::register_chat_seen(&mut router, state.clone());
     crate::daemon::attention::register_attention(&mut router, state.clone());

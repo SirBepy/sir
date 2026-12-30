@@ -28,7 +28,7 @@ globalThis.requestAnimationFrame = (cb) => setTimeout(cb, 16);
 // jsdom exposes CSS on window but not globalThis; sidebar-anim uses CSS.escape.
 if (!globalThis.CSS) globalThis.CSS = window.CSS ?? { escape: (s) => s };
 
-const { reconcileList, markSessionExiting } = await import("../src/views/sessions/sidebar-anim.ts");
+const { reconcileList } = await import("../src/views/sessions/sidebar-anim.ts");
 
 function row(id) {
   return { key: `s:${id}`, html: `<li data-session-id="${id}"><span>${id}</span></li>` };
@@ -59,14 +59,11 @@ describe("sidebar close animation", () => {
     vi.runAllTimers();
     expect(ids(listEl)).toEqual(["X", "A", "B"]);
 
-    // User closes X — slide-out begins immediately and X leaves layout flow.
-    markSessionExiting(listEl, "X");
+    // X leaves the list: its slide-out begins and it leaves layout flow.
     const xLi = listEl.querySelector('li[data-session-id="X"]');
+    reconcileList(listEl, [row("A"), row("B")], true);
     expect(xLi.classList.contains("row-exiting")).toBe(true);
     expect(xLi.style.position).toBe("absolute");
-
-    // Backend confirms X gone -> reconcile reorders survivors synchronously.
-    reconcileList(listEl, [row("A"), row("B")], true);
 
     // The slide-out finishes and fires animationend. Because X is out of flow,
     // removing it here cannot reflow the survivors — so removal is correct now
@@ -81,7 +78,7 @@ describe("sidebar close animation", () => {
     reconcileList(listEl, [row("X"), row("A")], true);
     vi.runAllTimers();
 
-    markSessionExiting(listEl, "X");
+    reconcileList(listEl, [row("A")], true);
     expect(listEl.querySelector('li[data-session-id="X"]')).not.toBeNull();
 
     // No animationend, no reconcile. The safety timeout must still clean up.
@@ -94,7 +91,6 @@ describe("sidebar close animation", () => {
     reconcileList(listEl, [row("X"), row("A"), row("B"), row("C")], true);
     vi.runAllTimers();
 
-    markSessionExiting(listEl, "X");
     reconcileList(listEl, [row("A"), row("B"), row("C")], true);
     // Let the slide-out + safety timer resolve so the exiting node is gone.
     vi.runAllTimers();
@@ -110,8 +106,7 @@ describe("sidebar close animation", () => {
 // ABSENT from entries, so when the sessions came straight back they stayed
 // suppressed forever - the only thing left on screen was the pinned
 // .row-exiting copies (pointer-events: none -> unclickable), or nothing at
-// all once their timers fired. Reconcile-driven exits must REVIVE when their
-// key returns; only click-initiated closes (markSessionExiting) stay sticky.
+// all once their timers fired. An exit must REVIVE when its key returns.
 describe("exit suppression revival", () => {
   beforeEach(() => {
     document.body.innerHTML = "";
@@ -138,26 +133,6 @@ describe("exit suppression revival", () => {
     // No unclickable pinned copies may remain.
     expect(listEl.querySelectorAll("li.row-exiting").length).toBe(0);
   });
-
-  it("keeps a click-closed row suppressed while the backend still lists it", () => {
-    const listEl = makeList();
-    reconcileList(listEl, [row("X"), row("A")], true);
-    vi.runAllTimers();
-
-    markSessionExiting(listEl, "X");
-    // The backend snapshot still contains X for a few reconciles after the
-    // close click - X must NOT re-enter (the original sticky contract).
-    reconcileList(listEl, [row("X"), row("A")], true);
-
-    const liveX = [...listEl.querySelectorAll('li[data-session-id="X"]')]
-      .filter((li) => !li.classList.contains("row-exiting"));
-    expect(liveX.length).toBe(0);
-
-    // Once the backend confirms X gone, the suppression clears.
-    reconcileList(listEl, [row("A")], true);
-    vi.runAllTimers();
-    expect(listEl.querySelector('li[data-session-id="X"]')).toBeNull();
-  });
 });
 
 // A new chat (the pending draft row) opened WHILE a just-closed row is still
@@ -181,7 +156,6 @@ describe("new chat opened during a close", () => {
     vi.runAllTimers();
 
     // Close X, then immediately open a new chat (X still exiting).
-    markSessionExiting(listEl, "X");
     reconcileList(listEl, [pending()], true);
 
     // The new row is visible right away — no "type to reveal", no deferral.

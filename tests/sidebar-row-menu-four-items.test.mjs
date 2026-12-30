@@ -44,7 +44,6 @@ vi.mock("../src/shared/chat/event-store.ts", () => ({
 }));
 vi.mock("../src/views/sessions/sidebar-anim.ts", () => ({
   loadAnimEnabled: () => false,
-  markSessionExiting: vi.fn(),
 }));
 
 const { openCtxMenu, openDraftCtxMenu, closeCtxMenu } = await import("../src/views/sessions/sidebar-ctx-menu.ts");

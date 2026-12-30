@@ -137,7 +137,7 @@ describe("a chat's card", () => {
   });
 
   it("names model and effort under the title, with no battery and no sub count", () => {
-    const card = box(rowCardHtml(null, "main"));
+    const card = box(rowCardHtml("main"));
     expect(card.querySelector(".hc-title + .hc-sub").textContent).toBe("Sonnet medium");
     expect(card.querySelector("[class*='ph-battery']")).toBeNull();
     expect(card.querySelector(".hc-facts")).toBeNull();

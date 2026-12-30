@@ -18,12 +18,6 @@ export interface ReconcileOpts {
 const listOpts = new WeakMap<HTMLElement, ReconcileOpts>();
 const FLIP_SOFT_MS = 320;
 
-/** The next reconcile, within 200ms, skips its FLIP. A drop that has already slid every head
- *  into its slot clears the transforms and reorders in one frame, so a FLIP would replay the
- *  move. The window keeps a render that never comes from muting a later, real one. */
-let skipFlipUntil = 0;
-export function holdFlipOnce(): void { skipFlipUntil = performance.now() + 200; }
-
 // The heads' entrance (a fade and scale in, row-entering) plays when the list first arrives in an app
 // run. A later mount of the Chats screen (the desktop tears it down on every leave) draws the same
 // heads again, which are not new: replaying it on every return made the list look like it reloaded.
@@ -52,29 +46,23 @@ function keyOf(li: HTMLLIElement): string {
   return "";
 }
 
-// `exiting`: keys already committed to exiting, filtered out of entries on every reconcile.
-//
-// `sticky`: the subset whose exit was USER-INITIATED (click-close via
-// markSessionExiting). These stay suppressed while the backend still lists
-// the session (state changes before the session truly ends) and clear only
-// once it is absent from entries. Exits started by the reconciler itself
-// (key dropped from entries) are NOT sticky: if the key returns, the row
-// must revive - a transient empty refresh once suppressed every session
+// `exiting`: the keys the last reconcile started exiting. A key that returns to entries while its
+// pinned copy is still sliding out revives its row: a transient empty refresh once suppressed every session
 // forever, leaving only unclickable pinned .row-exiting copies on screen.
 //
 // Per list: a reconcile clears every key absent from ITS entries, so shared sets would let
 // one list forget another's closing row.
-const listExits = new WeakMap<HTMLElement, { exiting: Set<string>; sticky: Set<string> }>();
+const listExits = new WeakMap<HTMLElement, Set<string>>();
 
-function exitsOf(listEl: HTMLElement): { exiting: Set<string>; sticky: Set<string> } {
+function exitsOf(listEl: HTMLElement): Set<string> {
   let exits = listExits.get(listEl);
-  if (!exits) listExits.set(listEl, exits = { exiting: new Set(), sticky: new Set() });
+  if (!exits) listExits.set(listEl, exits = new Set());
   return exits;
 }
 
 // Per-node safety-removal timers. An exiting row is normally removed on its own
 // `animationend`. Because the row is taken OUT of layout flow the instant it
-// starts exiting (see beginExit), removing it can no longer reflow its
+// starts exiting (see beginExitAt), removing it can no longer reflow its
 // siblings, so `animationend` removal is safe — there is no flash-back to
 // guard against. This timer is only a fallback for when no `animationend`
 // fires (animations disabled mid-flight, detached node, etc.).
@@ -124,20 +112,6 @@ function beginExitAt(li: HTMLLIElement, top: number, left: number, width: number
   // animation may remove it.
   li.addEventListener("animationend", (e) => { if (e.target === li) removeExitNode(li); });
   exitTimers.set(li, setTimeout(() => removeExitNode(li), EXIT_SAFETY_MS));
-}
-
-// Start a row's exit: clear FLIP state, read geometry, pin and slide out.
-// Safe for single-row exits (markSessionExiting). For multi-row exits use
-// the batch-capture pattern in reconcileList to avoid reflow corruption.
-function beginExit(li: HTMLLIElement): void {
-  // Read any active FLIP translateY before clearing it. offsetTop reflects the
-  // post-reflow layout position, but the transform visually offsets the row.
-  // Pin at the visual position so this row doesn't land on top of another
-  // already-exiting row that occupies the same layout slot.
-  const m = getComputedStyle(li).transform;
-  const flipDy = m && m !== "none" ? new DOMMatrix(m).m42 : 0;
-  clearFlipState(li);
-  beginExitAt(li, li.offsetTop + flipDy, li.offsetLeft, li.offsetWidth, li.offsetHeight);
 }
 
 // > the longest row motion: a rising FLIP row's 0.34s lift + 0.15s settle.
@@ -286,41 +260,6 @@ function flipNodes(nodes: HTMLLIElement[], beforeRects: Map<string, DOMRect>, so
   });
 }
 
-/**
- * Immediately start the exit animation for a session row at click-time, before
- * the backend round-trip fires instances-changed. Pins the row out of flow and
- * slides the survivors up right away (more responsive than waiting for the
- * reconcile). The follow-up reconcile finds the survivors already at their
- * final positions, so its own FLIP no-ops them.
- */
-export function markSessionExiting(listEl: HTMLElement, sessionId: string): void {
-  const li = listEl.querySelector<HTMLLIElement>(`li[data-session-id="${CSS.escape(sessionId)}"]`);
-  if (!li || li.classList.contains("row-exiting")) return;
-  // Read the key off the row rather than rebuilding it from the id: a respawn
-  // successor's row is keyed by the chat it took over from, so the two forms
-  // diverge and the reconciler would never clear a hand-built one.
-  const key = keyOf(li);
-  const exits = exitsOf(listEl);
-  if (!key || exits.exiting.has(key)) return;
-  exits.exiting.add(key);
-  exits.sticky.add(key);
-  // The key is cleared by reconcileList once the session is absent from
-  // entries, not here, to prevent a still-live session from re-entering.
-
-  // Snapshot the in-flow survivors BEFORE the pin reflows them up.
-  const survivors = [...listEl.querySelectorAll<HTMLLIElement>("li:not(.row-exiting)")]
-    .filter((n) => n !== li);
-  const before = new Map<string, DOMRect>();
-  for (const n of survivors) {
-    const k = keyOf(n);
-    if (k) before.set(k, n.getBoundingClientRect());
-  }
-
-  beginExit(li);
-  suppressTransientScrollbar(listEl);
-  flipNodes(survivors, before, !!listOpts.get(listEl)?.softFlip);
-}
-
 /** Puts `nodes` in order inside `listEl`, moving only a row that is out of place. Moving a
  *  node detaches and re-attaches it, which restarts everything the pointer was doing to it
  *  (the hover state, a press, a transition in flight): re-appending every row on each render
@@ -373,29 +312,17 @@ export function reconcileList(
   opts?: ReconcileOpts,
 ): void {
   if (opts) listOpts.set(listEl, opts);
-  const skipFlip = performance.now() < skipFlipUntil;
-  skipFlipUntil = 0;
-  // Once a session is fully absent from entries the backend has confirmed it's
-  // gone — safe to stop suppressing it. A STICKY exit (click-close) that is
-  // still in entries stays suppressed so it never re-enters mid-slide-out. A
-  // reconcile-driven exit whose key RETURNS to entries revives instead: kill
-  // its pinned copy and let it render as a fresh row.
+  // A key absent from entries is done exiting. A key that RETURNS to entries while its row is
+  // still sliding out revives: kill the pinned copy and let it render as a fresh row.
   const allKeys = new Set(entries.map(e => e.key));
-  const { exiting, sticky } = exitsOf(listEl);
-  for (const k of exiting) {
-    if (!allKeys.has(k)) {
-      exiting.delete(k);
-      sticky.delete(k);
-    } else if (!sticky.has(k)) {
-      exiting.delete(k);
-      for (const li of listEl.querySelectorAll<HTMLLIElement>("li.row-exiting")) {
-        if (keyOf(li) === k) removeExitNode(li);
-      }
+  const exiting = exitsOf(listEl);
+  for (const k of [...exiting]) {
+    exiting.delete(k);
+    if (!allKeys.has(k)) continue;
+    for (const li of listEl.querySelectorAll<HTMLLIElement>("li.row-exiting")) {
+      if (keyOf(li) === k) removeExitNode(li);
     }
   }
-
-  // Strip rows we've already committed to animating out
-  const visibleEntries = entries.filter(e => !exiting.has(e.key));
 
   // Current live nodes (not animating out)
   const existing = new Map<string, HTMLLIElement>();
@@ -409,12 +336,12 @@ export function reconcileList(
     // Same keyed reuse as the animated path below (updateNode no-ops an
     // unchanged row, so a click surviving mid-reconcile isn't FLIP-exclusive) -
     // just without any FLIP/enter/exit choreography.
-    const keptKeys = new Set(visibleEntries.map(e => e.key));
+    const keptKeys = new Set(entries.map(e => e.key));
     for (const [k, li] of existing) {
       if (!keptKeys.has(k)) li.remove();
     }
     const nodes: HTMLLIElement[] = [];
-    for (const entry of visibleEntries) {
+    for (const entry of entries) {
       const kept = existing.get(entry.key);
       if (kept) {
         updateNode(kept, entry.html, opts);
@@ -428,7 +355,7 @@ export function reconcileList(
     return;
   }
 
-  const newKeys = new Set(visibleEntries.map(e => e.key));
+  const newKeys = new Set(entries.map(e => e.key));
 
   // Read any active FLIP translateY on soon-to-exit rows BEFORE clearing their
   // transform. A prior-cycle exit FLIP-moves these rows: offsetTop lands at the
@@ -499,7 +426,7 @@ export function reconcileList(
   // Build ordered node list for the new state
   const nodes: HTMLLIElement[] = [];
   const enterKeys = new Set<string>();
-  for (const entry of visibleEntries) {
+  for (const entry of entries) {
     const kept = existing.get(entry.key);
     if (kept) {
       updateNode(kept, entry.html, opts);
@@ -551,10 +478,6 @@ export function reconcileList(
   });
 
   // FLIP the surviving rows from their snapshotted positions to their new ones.
-  // Rows that markSessionExiting already settled this frame measure dy<0.5 and
-  // no-op, so a click-then-reconcile sequence never double-animates.
   suppressTransientScrollbar(listEl);
-  if (skipFlip) {
-    for (const node of nodes) if (node.style.transition === "none") node.style.transition = "";
-  } else flipNodes(nodes, beforeRects, !!opts?.softFlip);
+  flipNodes(nodes, beforeRects, !!opts?.softFlip);
 }

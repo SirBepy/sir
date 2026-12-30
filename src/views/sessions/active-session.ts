@@ -11,17 +11,16 @@ import {
   loadUnreadSet,
   saveUnreadSet,
   paneEmptyStateHtml,
-  statusDotClass,
-  deriveQuestionSet,
   isMirrored,
 } from "./sessions-helpers";
+import { chatStatusClass } from "./chat-status-class";
 import { PANE_OWNER, holdTranscript, releaseTranscript } from "./transcript-watch";
 import { syncChats } from "./sidebar";
 import { characterForSession } from "./session-characters";
 import { hydrateCharacterAvatars, hydrateProjectTechIcons } from "../../shared/projects";
 import { api } from "../../shared/api";
 import { changeAccountForSession, refreshFrozenLimitStrip } from "./active-session-account";
-import { isAutoAccept, replayPendingPrompt, rehydrateAndReplay, pendingPromptSessionIds, dismissQuestionCard } from "./permission-modal";
+import { isAutoAccept, replayPendingPrompt, rehydrateAndReplay, dismissQuestionCard } from "./permission-modal";
 import { snapshotActiveCardDraftIn } from "./permission-modal/question-state";
 import { savePendingPromptDraft } from "./permission-modal/gating";
 import { expandActiveCard, hasActiveCardForSession } from "./permission-modal/question-state";
@@ -71,21 +70,7 @@ export function offersTakeover(sess: Instance, remote: boolean): boolean {
  * matches the sidebar strip. Exported for the live recolour on the
  * instances-changed event. */
 export function headerStatusClass(sess: Instance): string {
-  const unread = loadUnreadSet();
-  // A prompt shown for the currently-viewed chat is parked so it survives a
-  // switch-away, but its card is already on screen - don't also alarm its own
-  // row. Backgrounded chats with parked prompts still badge.
-  const attention = pendingPromptSessionIds();
-  if (state.selectedId) attention.delete(state.selectedId);
-  // Registry-backed only (see deriveQuestionSet): the same single source the
-  // sidebar rows read, so header ring and row can never disagree.
-  const question = deriveQuestionSet(state.sessions);
-  // A permission-shaped prompt has no
-  // `awaiting==="question"` fallback, so the open chat's own header ring must
-  // still see it as "needs input" once `attention` excludes it above.
-  for (const id of pendingPromptSessionIds()) question.add(id);
-  const rateLimited = new Set(state.sessions.filter(isBlocked).map((s) => s.session_id));
-  return statusDotClass(sess, unread, attention, question, rateLimited);
+  return chatStatusClass(sess);
 }
 
 /** Swap the header avatar's status ring class and type icon without re-rendering the

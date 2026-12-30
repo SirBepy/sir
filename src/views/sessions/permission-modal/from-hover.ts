@@ -5,6 +5,7 @@
 import { attachSubHover, type SubHoverResolver } from "../chat-dashboard/sub-hover";
 import { mainChatInfo } from "../main-chat";
 import { rowCardHtml } from "../sidebar-hover-card";
+import { refreshScheduledCounts } from "../scheduled-counts";
 import { state } from "../state";
 
 const chatNameHover: SubHoverResolver = (id) => {
@@ -18,7 +19,9 @@ const chatNameHover: SubHoverResolver = (id) => {
       machine: sub.machine ? `on ${sub.machine.label}` : null,
     };
   }
-  const html = rowCardHtml(null, id);
+  // The card redraws every second while it is up: it shows the last count and picks up a new one.
+  refreshScheduledCounts();
+  const html = rowCardHtml(id);
   return html === null ? null : { html };
 };
 

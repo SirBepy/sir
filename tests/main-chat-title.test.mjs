@@ -56,11 +56,11 @@ describe("a main chat's name", () => {
   });
 
   it("titles its hover card, which does not name the project a second time", () => {
-    const card = box(rowCardHtml(null, "main"));
+    const card = box(rowCardHtml("main"));
     expect(card.querySelector(".hc-title").textContent).toBe("rodge");
     expect(card.querySelector(".hc-sub").textContent).toBe("Sonnet medium");
     expect(card.innerHTML).not.toContain("CV redesign");
-    const plain = box(rowCardHtml(null, "plain"));
+    const plain = box(rowCardHtml("plain"));
     expect(plain.querySelector(".hc-sub").textContent).toBe("Sonnet medium · rodge");
   });
 });

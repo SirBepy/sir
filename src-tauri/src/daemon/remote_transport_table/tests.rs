@@ -605,17 +605,16 @@
         assert!(!allowed("set_push_show_chat_name", &Transport::PeerMachine("x".into())));
     }
 
-    /// The phone's durable head order is one narrow settings write: phone and desktop
-    /// pipe only, and `save_settings` stays out of reach.
+    /// The chat heads' order write left with the heads: a method with no row is the desktop pipe's
+    /// alone, so the phone is refused it.
     #[test]
-    fn set_chat_heads_order_is_phone_only_and_save_settings_stays_refused() {
-        assert!(allowed("set_chat_heads_order", &Transport::Phone));
-        assert!(allowed("set_chat_heads_order", &Transport::Local));
+    fn set_chat_heads_order_is_gone_from_the_phone() {
+        assert!(!allowed("set_chat_heads_order", &Transport::Phone));
         assert!(!allowed("set_chat_heads_order", &Transport::PeerMachine("x".into())));
-        assert!(!allowed("save_settings", &Transport::Phone));
     }
 
-    /// Settings > Feed on the phone is one narrow settings write, like the head order.
+    /// Settings > Feed on the phone is one narrow settings write: phone and desktop pipe only, and
+    /// `save_settings` stays out of reach.
     #[test]
     fn set_feed_kind_is_phone_only_and_save_settings_stays_refused() {
         assert!(allowed("set_feed_kind", &Transport::Phone));

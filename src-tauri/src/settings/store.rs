@@ -558,6 +558,18 @@ mod tests {
         assert!(!std::fs::read_to_string(&path).unwrap().contains("claudeBrowserExtensionTokens"));
     }
 
+    /// The chat heads' `chatHeadsOrder` key is gone from the code but still sits in older
+    /// settings.json files: it loads as an ordinary extra key and every other setting survives.
+    #[test]
+    fn load_keeps_an_old_chat_heads_order_key_and_the_rest() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, r#"{ "poll_interval_secs": 42, "chatHeadsOrder": ["a", "b"] }"#).unwrap();
+        let s = load(&path);
+        assert_eq!(s.poll_interval_secs, 42);
+        assert_eq!(s.extra.get("chatHeadsOrder"), Some(&serde_json::json!(["a", "b"])));
+    }
+
     #[test]
     fn save_then_load_roundtrips() {
         let dir = tempdir().unwrap();

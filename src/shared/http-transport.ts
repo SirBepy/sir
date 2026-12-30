@@ -393,9 +393,6 @@ export class HttpTransport implements Transport {
       // The phone's Settings > Feed pick: one kind's place, validated daemon side.
       case "set_feed_kind":
         return this.rpc<T>("set_feed_kind", { kind: args.kind, value: args.value });
-      // The phone's durable chat-head drag: one settings key, validated daemon side.
-      case "set_chat_heads_order":
-        return this.rpc<T>("set_chat_heads_order", { order: args.order });
       // Dictation cleanup pass: stateless.
       case "voice_clean_transcript":
         return this.rpc<T>("voice_clean_transcript", { text: args.text });

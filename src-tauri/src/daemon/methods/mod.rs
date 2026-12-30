@@ -57,7 +57,6 @@ mod jarvis_assets;
 // same non-RPC shape as `jarvis` above (no `TRANSPORT_TABLE` row: see the note there).
 pub(crate) mod jarvis_defaults;
 mod jarvis_fleet;
-mod chat_heads_order;
 mod feed_kind;
 mod chat_seen;
 mod hidden_chats;
@@ -132,7 +131,6 @@ pub use cli_permissions::register_cli_permissions;
 pub use gaming_mode::register_gaming_mode;
 pub use modes::register_modes;
 pub use feed_kind::register_feed_kind;
-pub use chat_heads_order::{register_chat_heads_order, CHAT_HEADS_ORDER_KEY};
 pub use chat_seen::register_chat_seen;
 pub use hidden_chats::register_hidden_chats;
 pub use history::register_history;
