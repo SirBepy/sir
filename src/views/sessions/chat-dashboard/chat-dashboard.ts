@@ -86,6 +86,7 @@ import type { ProjectsState } from "../../../shared/chat/dashboard/jarvis-model"
 import { hydrateProjectTechIcons } from "../../../shared/projects";
 import { ProjectStatsSource, scopeOf } from "./project-scope-source";
 import { TodosCard } from "./todos-card";
+import { CustomCardsCard } from "./custom-cards-card";
 import { renderScopeHead } from "./project-scope-head";
 import { leaveProjectPage, PROJECT_PAGE_EVENT } from "../project-page";
 import type { ProjectScope } from "../../../shared/chat/dashboard/project-scope";
@@ -165,6 +166,7 @@ export class ChatDashboard {
   /** A project's page: the daemon's snapshot of the project (project-scope-source.ts) and the Todos chart it feeds (todos-card.ts). */
   private projectStats: ProjectStatsSource | null = null;
   private readonly todos = new TodosCard();
+  private readonly customCards = new CustomCardsCard();
   /** A main chat's feature lines in the Plan card (features-card.ts), the finished subs the daemon still
    *  knows (done-history.ts) and the kinds it stored on the subs. */
   private readonly features: FeaturesCard;
@@ -727,6 +729,7 @@ export class ChatDashboard {
     this.renderTests(derived);
     this.renderUsage(derived);
     this.renderTodos(derived, scope);
+    this.renderCustomCards(derived, scope);
     this.renderFeatures(derived);
     // The status icon replaces the status line above the box and the Plan card's foot, on the phone
     // too: the open sheet carries the line at its foot.
@@ -768,6 +771,13 @@ export class ChatDashboard {
     const host = this.zoneEls.get("todos")?.el.querySelector<HTMLElement>(".td-host") ?? null;
     if (zone && zone.id === "todos" && host && scope) this.todos.update(host, zone.state, scope.cwd);
     else this.todos.detach();
+  }
+
+  private renderCustomCards(state: DashboardState, scope: ProjectScope | null): void {
+    const zone = state.right.find((z) => z.id === "cards");
+    const host = this.zoneEls.get("cards")?.el.querySelector<HTMLElement>(".cc-host") ?? null;
+    if (zone && zone.id === "cards" && host && scope) this.customCards.update(host, zone.state, scope.cwd, scope.name);
+    else this.customCards.detach();
   }
 
   /** The old project page, kept for the todos, ship state, usage and charts that have no place on the new one yet. */
@@ -1258,6 +1268,7 @@ export class ChatDashboard {
     this.tests.dispose();
     this.usage.detach();
     this.todos.detach();
+    this.customCards.detach();
     this.projectStats?.dispose();
     this.features.dispose();
     this.jarvis?.dispose();

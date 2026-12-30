@@ -99,6 +99,13 @@ export interface DashCtx {
   act: DashActions;
 }
 
+/** What a custom card's body needs from its host: the paged lists' page memory and the three things a card can do. The old page's
+ *  DashCtx and the project page's chat-made cards card (chat-dashboard/custom-cards-card.ts) both satisfy it. */
+export interface CardBodyCtx {
+  pages: Map<string, number>;
+  act: Pick<DashActions, "runCardAction" | "openUrl" | "setPage">;
+}
+
 export const isGroup = (c: DashCtx): boolean => c.snap.target.kind === "group";
 
 export const hidden = (c: DashCtx, id: string): boolean => c.snap.hidden_builtins.includes(id);

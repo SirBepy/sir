@@ -69,7 +69,7 @@ describe("ProjectStatsSource ship figures", () => {
     invoke.mockResolvedValue({});
     src.side("C:/work/b");
     await vi.waitFor(() => expect(src.side("C:/work/b")).toBeDefined());
-    expect(src.side("C:/work/b")).toEqual({ todoStats: null, ship: [] });
+    expect(src.side("C:/work/b")).toEqual({ todoStats: null, ship: [], cards: [] });
   });
 });
 

@@ -97,7 +97,7 @@ export async function pickRepo(
 }
 
 /** Starts a chat in `repo` on the project's usual model, sending `message` at once. */
-async function startCardChat(host: ActionHost, repo: RepoRef, message: string): Promise<void> {
+export async function startCardChat(host: Pick<ActionHost, "leave">, repo: Pick<RepoRef, "cwd" | "name">, message: string): Promise<void> {
   const project = { path: repo.cwd, name: repo.name };
   let config;
   let needsAccount;

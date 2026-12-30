@@ -4,6 +4,7 @@
 // asserts: src/views/sessions/active-session-composer.ts, src/views/sessions/state.ts
 // Reviewed 2026-12-30 (a project page narrows the Jarvis window's question cards to the project's own, permission-modal/gating.ts and page-scope.ts, project-page.ts's event constant moved): nothing this spec asserts changed; it opens no project page with another project's card waiting.
 // asserts: src/views/sessions/chat-dashboard/ship-card.ts, src/views/sessions/chat-dashboard/todos-card.ts, src/views/sessions/chat-dashboard/dashboard-zones.ts, src/views/sessions/project-dashboard/dash-todo-chart.ts
+// asserts: src/views/sessions/chat-dashboard/custom-cards-card.ts, src/views/sessions/project-dashboard/dash-cards.ts, src/views/sessions/project-dashboard/dash-html-card.ts
 import { test, expect, type Page } from "@playwright/test";
 import { openJarvis } from "./visual-review-scenes";
 import { openChat } from "./harness";
@@ -150,6 +151,39 @@ test("desktop: the Ship card says the branch, the unpushed count and the newest 
   expect(ship!.y).toBeGreaterThan(todos!.y + todos!.height - 1);
   expect(Math.abs(ship!.x - todos!.x)).toBeLessThan(1);
   await page.screenshot({ path: ".for_bepy/screenshots/project-page/ship-desktop.png" });
+});
+
+// Joe, 2026-12-30 (mock "Project page additions"): the cards chats made for the project come back, each its own card under the Ship card,
+// and one past its refresh interval re-runs itself; a card switched off in the config modal never draws.
+const FRESH_CI = { fetched_at_ms: Date.now(), error: null, stats: [{ label: "Last run", value: "passed just now" }], rows: [], headline: null, headline_tone: null, progress: null, segments: null };
+
+test("desktop: the chat-made cards sit under the Ship card, a stale one re-runs itself and a switched-off one is not drawn", async ({ page }) => {
+  await openCc(page, { dashboard_card_refresh: FRESH_CI });
+  const pane = page.locator("#session-pane");
+  const zone = pane.locator('[data-zone="cards"]');
+  await expect(zone.locator(".cc-card .cdash-h-t")).toHaveText(["Shortcut stories", "Release countdown", "CI watch"]);
+  await expect(zone).not.toContainText("Switched off");
+  const [ship, cards] = await Promise.all([pane.locator('[data-zone="ship"]').boundingBox(), zone.boundingBox()]);
+  expect(cards!.y).toBeGreaterThan(ship!.y + ship!.height - 1);
+  expect(Math.abs(cards!.x - ship!.x)).toBeLessThan(1);
+  const list = zone.locator('[data-card-id="c-sc"]');
+  await expect(list.locator(".pd-row")).toHaveCount(3);
+  await expect(list.locator(".pd-hl-t")).toHaveText("12 updates since the last run");
+  await expect(list.locator("[data-pd-action]")).toContainText("Run /shortcut-priorities");
+  // The html card's sandboxed frame draws its own template from the card's data.
+  const rel = zone.locator('[data-card-id="c-rel"] iframe').contentFrame().locator("#r");
+  await expect(rel).toHaveText("3 days to release");
+  // Drawn in the app's text colour (the theme tokens reach the frame), not the frame's default black on the dark card.
+  await expect(rel).not.toHaveCSS("color", "rgb(0, 0, 0)");
+  // CI watch was fetched three hours ago: the open page re-runs it and the new result replaces the old.
+  const ci = zone.locator('[data-card-id="c-ci"]');
+  await expect(ci.locator(".pd-kv")).toContainText("passed just now");
+  await expect(ci.locator(".pd-fetched")).toHaveText("fetched just now");
+  await expect(ci.locator(".pd-ib")).toBeEnabled();
+  await zone.locator('[data-card-id="c-ci"]').scrollIntoViewIfNeeded();
+  // The html frame paints a moment after its text exists.
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: ".for_bepy/screenshots/project-page/cards-desktop.png" });
 });
 
 test("desktop: a project with no todo files draws no Todos card", async ({ page }) => {

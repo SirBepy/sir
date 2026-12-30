@@ -325,6 +325,12 @@ function renderShip(s: ZoneState<"ship">): string {
   return `<section class="cdash-zone cdash-card cdash-ship">${head("ph-git-branch", "Ship")}${shipBodyHtml(s)}</section>`;
 }
 
+/** A fixed host like the Todos card's: the chat-made cards (custom-cards-card.ts) patch themselves in place inside `.cc-host`, so
+ *  a re-derive never reloads an html card's frame and a pager or refresh keeps its place. */
+function renderCustomCards(): string {
+  return `<div class="cc-host"></div>`;
+}
+
 /** A fixed host like the Feed's: the Usage card (usage-card.ts) draws its dials inside `.ug-host` and patches them in
  *  place, so a re-derive never rebuilds a dial under the pointer. The chart button opens the Dashboard view. */
 function renderUsage(): string {
@@ -343,6 +349,7 @@ export const ZONE_VIEWS: { [K in ZoneId]: (state: ZoneState<K>, ctx: ZoneCtx) =>
   todos: renderTodos,
   previews: renderProjectPreviews,
   ship: renderShip,
+  cards: renderCustomCards,
   links: renderLinks,
   changes: renderChanges,
 };

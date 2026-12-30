@@ -1,0 +1,14 @@
+/* The project page's chat-made cards (custom-cards-card.ts), agreed mock "Project page additions": one card each, stacked in the
+   right column. The body's own rules (rows, stats, progress, the html frame) are project-dashboard/pd-dashboard.css and pd-cards.css. */
+
+.cc-host { display: flex; flex-direction: column; gap: 16px; }
+.cc-host:empty { display: none; }
+/* The old page's rows and stats were set at 13px; a card here sits among cards that read at the app's small size. */
+.cc-card { font-size: 13px; }
+
+/* The words, pager and refresh button keep their own case and size inside the heading's small uppercase style. */
+.cc-card .cc-tools { display: inline-flex; align-items: center; gap: 4px; text-transform: none; letter-spacing: 0; }
+/* The 24px refresh button would grow the heading row past the other cards'. */
+.cc-card .cdash-h { min-height: 24px; margin-bottom: 4px; }
+.cc-card .cdash-h-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-card .pd-html-frame { margin-top: 2px; }

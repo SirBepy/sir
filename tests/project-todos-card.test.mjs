@@ -110,7 +110,7 @@ describe("ProjectStatsSource", () => {
     const src = new ProjectStatsSource(changed);
     expect(src.side("C:/work/a")).toBeUndefined();
     await new Promise((r) => setTimeout(r, 100));
-    expect(src.side("C:/work/a")).toEqual({ todoStats: null, ship: [] });
+    expect(src.side("C:/work/a")).toEqual({ todoStats: null, ship: [], cards: [] });
     expect(changed).toHaveBeenCalledTimes(1);
   });
 });

@@ -21,6 +21,7 @@ const DASHBOARD_SECTIONS: ReadonlyArray<{ id: string; label: string; tooltip: st
   { id: "todos", label: "Todos chart", tooltip: "On a project's page: how many todos are open and claimed, with a chart of how many were created, done and left per day. Only shows for a project with a .claude/todos folder." },
   { id: "previews", label: "Previews card", tooltip: "On a project's page: a live miniature of each page the project's chats pushed, newest first, opening the preview panel. Only shows for a project with a preview." },
   { id: "ship", label: "Ship card", tooltip: "On a project's page: each repo's branch and what it has not shipped (unpushed commits, changed files, behind), with the newest commit of a single repo under it. Only shows for a project with git state." },
+  { id: "cards", label: "Chat-made cards", tooltip: "On a project's page: the cards chats made for the project (stats, lists or their own HTML), each its own card that refreshes itself when stale. Only shows for a project with an enabled card." },
   { id: "changes", label: "Changes", tooltip: "The files the chat edited since your last message. Off unless you turn it on." },
 ];
 

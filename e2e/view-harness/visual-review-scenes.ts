@@ -1321,10 +1321,32 @@ const jvDays = (n: number) => Array.from({ length: n }, (_, i) => {
   const open = i === n - 1 ? 43 : 30 + Math.round(12 * Math.sin(i / 3) + i * 0.2);
   return { date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`, created: 1 + (i % 3), done: i % 2 + (i % 5 === 0 ? 2 : 0), open };
 });
-const jvSnap = (ship: ReturnType<typeof jvShip>, open_now: number, claimed_now: number, days: unknown[] = []) =>
-  ({ ship: [ship], todo_stats: { days, open_now, claimed_now } });
+/** Conductor's chat-made cards (the project page's Chat-made cards card): a list with a headline and a run button, an html card, one
+ *  past its refresh interval (the page re-runs it, answered by `dashboard_card_refresh` in the spec), and one switched off (never drawn). */
+const jvCardConfig = (id: string, title: string, display: unknown, over: Record<string, unknown> = {}) => ({
+  id, title, display, enabled: true, refresh_secs: null, action: null, scope: { kind: "project", id: CC },
+  source: { kind: "http", method: "GET", url: "https://example.test/card", headers: {}, body: null }, ...over,
+});
+const jvCardResult = (agoMs: number, over: Record<string, unknown> = {}) => ({
+  fetched_at_ms: NOW - agoMs, error: null, stats: [], rows: [], headline: null, headline_tone: null, progress: null, segments: null, ...over,
+});
+const JARVIS_CC_CARDS = [
+  { config: jvCardConfig("c-sc", "Shortcut stories", { kind: "list", items_path: "s", label_path: "n", value_path: "v", link_path: null, limit: 5 }, { action: { label: "Run /shortcut-priorities", command: "/shortcut-priorities" } }),
+    result: jvCardResult(6 * MIN, { headline: "12 updates since the last run", rows: [
+      { label: "sc-4821 Retry failed ACH payouts", value: "In progress", link: null },
+      { label: "sc-4810 Loan export as CSV", value: "Review", link: null },
+      { label: "sc-4807 Rate-limit the quote endpoint", value: "Ready", link: null },
+    ] }) },
+  { config: jvCardConfig("c-rel", "Release countdown", { kind: "html", template: `<div id="r" style="font-size:26px;font-weight:600;padding:4px 0"></div><script>document.getElementById("r").textContent=window.CARD_DATA.days+" days to release"</script>` }),
+    result: jvCardResult(3 * MIN, { data: { days: 3 } }) },
+  { config: jvCardConfig("c-ci", "CI watch", { kind: "stats", items: [{ label: "Last run", path: "run", format: "text" }] }),
+    result: jvCardResult(3 * 3_600_000, { stats: [{ label: "Last run", value: "failed 3h ago" }] }) },
+  { config: jvCardConfig("c-off", "Switched off", { kind: "stats", items: [] }, { enabled: false }), result: jvCardResult(MIN, { stats: [{ label: "x", value: "y" }] }) },
+];
+const jvSnap = (ship: ReturnType<typeof jvShip>, open_now: number, claimed_now: number, days: unknown[] = [], cards: unknown[] = []) =>
+  ({ ship: [ship], todo_stats: { days, open_now, claimed_now }, cards });
 const JARVIS_SNAPSHOTS: Record<string, unknown> = {
-  [CC]: jvSnap(jvShip(CC, "master", 11, 0, true, [{ short_sha: "69cf976", message: "FEAT: Jarvis's answer about a project wears its face", timestamp_ms: NOW - 38 * MIN, pushed: false }]), 43, 4, jvDays(45)),
+  [CC]: jvSnap(jvShip(CC, "master", 11, 0, true, [{ short_sha: "69cf976", message: "FEAT: Jarvis's answer about a project wears its face", timestamp_ms: NOW - 38 * MIN, pushed: false }]), 43, 4, jvDays(45), JARVIS_CC_CARDS),
   [SITE]: jvSnap(jvShip(SITE, "main", 0, 0, false), 0, 0),
   [RODGE]: jvSnap(jvShip(RODGE, "develop", 3, 1, true), 25, 0),
   [REC]: jvSnap(jvShip(REC, "main", 0, 0, true), 11, 0),

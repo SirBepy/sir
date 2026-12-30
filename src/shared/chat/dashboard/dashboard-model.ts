@@ -14,7 +14,7 @@
 import type { RenderedMessage } from "../chat-classifiers";
 import { headlineOf } from "../chat-message-kinds";
 import { isOwnMessage, isReport, messageKindOf, stepFinished, type DashboardPlan, type PlanStep } from "./plan-record";
-import type { PreviewMeta, RepoShip, TodoStats } from "../../../types/ipc.generated";
+import type { CardView, PreviewMeta, RepoShip, TodoStats } from "../../../types/ipc.generated";
 import { plainUserText } from "./answers-model";
 import { type SubCardItem } from "./subs-model";
 import { buildDoneFeatures, buildFeatures, type DoneSubRecord, type FeatureSource, type FeaturesState } from "./features-model";
@@ -41,7 +41,7 @@ export {
 /** Zones Joe can switch off or on in Settings. The value is the default when he
  *  has not chosen: Changes is off for him ("i know i wont be caring about
  *  them", 2026-11-10), the others are on. Any other zone always draws. */
-export const SECTION_DEFAULTS: Readonly<Record<string, boolean>> = { links: true, preview: true, images: true, picks: true, tests: true, todos: true, previews: true, ship: true, changes: false };
+export const SECTION_DEFAULTS: Readonly<Record<string, boolean>> = { links: true, preview: true, images: true, picks: true, tests: true, todos: true, previews: true, ship: true, cards: true, changes: false };
 
 export function sectionOn(sections: Readonly<Record<string, boolean>> | undefined, id: string): boolean {
   return sections?.[id] ?? SECTION_DEFAULTS[id] ?? true;
@@ -548,6 +548,20 @@ export function deriveShip({ input }: DeriveCtx): ShipState | null {
   return side.ship.length > 0 ? { repos: side.ship } : null;
 }
 
+/** The cards chats made for the project (the `dashboard_card` tool), each drawn as its own card under the Ship card. */
+export interface CustomCardsState {
+  cards: CardView[];
+}
+
+/** Chat-made cards: only on a project's page, as the old page's custom cards (Joe, 2026-12-30, mock "Project page additions").
+ *  Disabled cards stay in the card config modal and never draw. Nothing draws until the project's first read lands or for a
+ *  project with no enabled card: most projects have none, so a placeholder would flash a card that then vanishes. */
+export function deriveCustomCards({ input }: DeriveCtx): CustomCardsState | null {
+  if (!input.projectScope || !sectionOn(input.sections, "cards")) return null;
+  const cards = (input.projectStats?.cards ?? []).filter((v) => v.config.enabled);
+  return cards.length > 0 ? { cards } : null;
+}
+
 export type Column = "left" | "right";
 
 interface ZoneDef<T> {
@@ -585,6 +599,7 @@ export const ZONES = {
   todos: zone({ column: "right", order: 14, derive: deriveTodos }),
   previews: zone({ column: "right", order: 16, derive: deriveProjectPreviews }),
   ship: zone({ column: "right", order: 18, derive: deriveShip }),
+  cards: zone({ column: "right", order: 20, derive: deriveCustomCards }),
   links: zone({ column: "right", order: 40, derive: unscoped(deriveLinks) }),
   changes: zone({ column: "right", order: 50, derive: unscoped(deriveChanges) }),
 };
