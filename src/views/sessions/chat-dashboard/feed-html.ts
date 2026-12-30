@@ -145,12 +145,19 @@ export function ctxQuoteHtml(m: FeedContextMessage, who: string): string {
 /** The transcript's compaction mark (chat-transforms.ts `compact-marker`), in the fold's quiet type. */
 const COMPACTED_LINE = `<i class="ph ph-stack" aria-hidden="true"></i><span>Compacted the chat</span>`;
 
+/** A short stable digest of `text`, so two hand-overs of one length at one time keep apart. */
+function hashOf(text: string): string {
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = (Math.imul(h, 33) + text.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
 /** A `/compact` is an event, not something Joe said: one quiet line, and the hand-over it was given (often a whole
  *  page of open jobs and decisions) waits behind a click on it. */
 function compactedHtml(handover: string, atMs: number): string {
   if (!handover) return `<p class="fd-ctx-note fd-ctx-ev">${COMPACTED_LINE}</p>`;
   // data-ev names this compaction so a redraw of the fold (Show earlier) can keep an opened hand-over open.
-  return `<details class="fd-ctx-ev" data-ev="${atMs}-${handover.length}"><summary class="fd-ctx-note" title="Show what the chat kept">${COMPACTED_LINE}<i class="ph ph-caret-down fd-ctx-ev-c" aria-hidden="true"></i></summary>`
+  return `<details class="fd-ctx-ev" data-ev="${atMs}-${hashOf(handover)}"><summary class="fd-ctx-note" title="Show what the chat kept">${COMPACTED_LINE}<i class="ph ph-caret-down fd-ctx-ev-c" aria-hidden="true"></i></summary>`
     + `<div class="fd-ctx-ev-b">${renderMarkdown(handover)}</div></details>`;
 }
 
@@ -182,12 +189,15 @@ export function ctxBodyHtml(row: FeedRow, c: FeedCtx | undefined, h: FeedHtmlCtx
   if (row.sources) return originalsHtml(row, h);
   const parts: string[] = [];
   const started = c?.started ?? (c?.loading && !c.loaded ? null : joeFallback(row));
+  // A message that is only bookkeeping draws nothing, so it must not count as shown: the
+  // "Started for" and "Nothing earlier" notes stand in for it.
+  const startedHtml = started ? ctxMessageHtml(started) : "";
   if (c?.loading && !c.loaded) parts.push(`<p class="fd-ctx-note">Loading...</p>`);
   else if (c?.failed) parts.push(`<p class="fd-ctx-note">Could not read the chat's earlier messages.</p>`);
-  else if (c?.loaded && !started && c.earlier.length === 0) parts.push(`<p class="fd-ctx-note">Nothing earlier to show.</p>`);
+  else if (c?.loaded && !startedHtml && c.earlier.length === 0) parts.push(`<p class="fd-ctx-note">Nothing earlier to show.</p>`);
   if (c?.hasMore) parts.push(`<button type="button" class="fd-more" data-act="fd-earlier">Show earlier</button>`);
   for (const m of c?.earlier ?? []) parts.push(ctxMessageHtml(m));
-  if (started) parts.push(ctxMessageHtml(started));
+  if (startedHtml) parts.push(startedHtml);
   // No message of Joe's reached this sub: say what the main chat started it for rather than show an empty fold.
   else if (row.startedFor) parts.push(`<p class="fd-ctx-note fd-ctx-started">Started for: ${escapeHtml(row.startedFor)}</p>`);
   parts.push(fromHtml(row.writer, h));

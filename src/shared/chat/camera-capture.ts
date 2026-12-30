@@ -171,7 +171,9 @@ export function openCameraCapture(onPhoto: (file: File) => void): { close(): voi
     }
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     canvas.toBlob((blob) => {
-      if (closed) return;
+      // The dialog closed, or the camera failed (an unplugged track ends the stream) while the
+      // encode ran: a shot that lands now must not overwrite that outcome.
+      if (closed || root.dataset.state !== "live") return;
       if (!blob) {
         fail(null);
         return;

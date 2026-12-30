@@ -6,7 +6,7 @@ import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseWatchLines, incidents, byDay, relayName, run, formatIncidents } from "../scripts/phone-link-incidents.mjs";
+import { parseWatchLines, incidents, byDay, relayName, run, formatIncidents, phoneState } from "../scripts/phone-link-incidents.mjs";
 import { parseJournalLines } from "../scripts/phone-link-scoreboard.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -56,6 +56,15 @@ describe("one row per incident", () => {
   it("leaves the phone columns empty without phone lines", () => {
     const [r] = incidents(records);
     expect(r).toMatchObject({ phone_hidden: null, phone_net: null, phone_doze: null, phone_events: [] });
+  });
+
+  it("reads Doze from any of the shapes a phone line takes", () => {
+    const ev = (kind, detail) => [{ ms: 1_000, src: "t", kind, detail }];
+    for (const [kind, detail] of [["doze", "on"], ["power", "doze_mode=on"], ["power", "device_idle=true"], ["power", "deviceIdle enter"], ["dozing", "start"]]) {
+      expect(phoneState(ev(kind, detail), 0, 2_000, 1_000).doze, `${kind} ${detail}`).toBe(true);
+    }
+    expect(phoneState(ev("doze", "off"), 0, 2_000, 1_000).doze).toBe(false);
+    expect(phoneState(ev("net", "wifi"), 0, 2_000, 1_000).doze).toBeNull();
   });
 
   it("filters by device, by the 8-character prefix too", () => {

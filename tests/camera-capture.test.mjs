@@ -237,6 +237,21 @@ describe("the capture dialog", () => {
     expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the no-camera message when the shot lands after the camera failed mid-encode", async () => {
+    let pending = [];
+    HTMLCanvasElement.prototype.toBlob.mockImplementation((cb, type) => { pending.push(() => cb(new Blob([1], { type }))); });
+    const { track, stream } = fakeStream();
+    useCamera(vi.fn(async () => stream));
+    openCameraCapture(() => {});
+    await vi.waitFor(() => expect(state()).toBe("live"));
+    press("take");
+    track.end();
+    expect(state()).toBe("error");
+    pending[0]();
+    expect(state()).toBe("error");
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+  });
+
   it("gives focus back to what opened it once it closes", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout"] });
     const opener = document.createElement("textarea");

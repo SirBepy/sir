@@ -19,7 +19,8 @@ import type { SessionConfig } from "../../shared/effort-presets";
 import { projectDashboardOpener } from "./session-header";
 import { dashboardPageRepo, leaveDashboardPage } from "./project-dashboard/dashboard-page";
 import { leaveProjectPage, openProjectPage } from "./project-page";
-import { newMainChatTarget, startNewMainChat } from "./new-main-chat";import { backToMain } from "./subchat-view";
+import { newMainChatTarget, startNewMainChat } from "./new-main-chat";
+import { goUp } from "./subchat-view";
 import { isSubchat } from "./sessions-helpers";
 
 // ── Shared pane + pending state ───────────────────────────────────────────────
@@ -284,11 +285,12 @@ export function closeFocusedChat(): void {
   }
   // Ctrl+W in a sub's view means "leave", not "end this job": the sub's work and
   // context are the main chat's, and closing it would drop both with no note.
-  // Closing a sub on purpose is the header menu's Close.
+  // Closing a sub on purpose is the header menu's Close. `goUp` is the header arrow's own
+  // path, so a sub whose main chat is gone goes to Jarvis instead of a "not found" pane.
   const open = state.sessions.find((s) => s.session_id === id);
   const pane = _pane;
   if (open && isSubchat(open) && pane) {
-    void backToMain(open, { open: (mainId) => selectSession(mainId, pane) });
+    goUp(open, { open: (mainId) => selectSession(mainId, pane) });
     return;
   }
   void closeChatWithConfirm(id, "close shortcut");

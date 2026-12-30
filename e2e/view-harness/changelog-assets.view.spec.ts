@@ -168,44 +168,6 @@ test.describe("@changelog-assets", () => {
     await shoot(page, card, "0.2.157", "question-keeps-place", 20);
   });
 
-  test("0.2.157 chat head badge", async ({ page }) => {
-    const CWD = "C:/Projects/cv-site";
-    const chats = [
-      sessionInstance({ session_id: "main", name: "CV redesign", pid: 101, cwd: CWD }),
-      sessionInstance({ session_id: "sub-a", name: "Footer", pid: 102, cwd: CWD, subchat_of: "main", busy: true, awaiting: null }),
-      sessionInstance({ session_id: "plain", name: "Plain chat", pid: 105, cwd: CWD, awaiting: null }),
-      sessionInstance({ session_id: "calm", name: "Calm chat", pid: 106, cwd: CWD, awaiting: null }),
-      sessionInstance({ session_id: "hid", name: "Hidden chat", pid: 107, cwd: CWD, awaiting: null }),
-    ];
-    const ask = (id: string, asker: string, display: string) => ({
-      id, session_id: asker, display_session_id: display, seq: 1,
-      questions: [{ question: `Which one for ${id}?`, header: "Pick", multiSelect: false, options: [{ label: "A", description: "" }, { label: "B", description: "" }] }],
-    });
-    const pending = [ask("q-sub", "sub-a", "main"), ask("q-plain", "plain", "plain"), ask("q-hid", "hid", "hid")];
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.addInitScript(() => localStorage.setItem("cc_hidden_sessions", JSON.stringify(["hid"])));
-    await mountView(page, {
-      view: "sessions",
-      invoke: {
-        ...SESSIONS_BASE_INVOKE,
-        list_instances: chats, get_active_sessions: chats, list_subchats_on: ["main"],
-        list_pending_prompts: pending.map((p) => ({ id: p.id, event: "question-requested", durable: true, payload: p })),
-        get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
-        load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
-        respond_question: true, confirm_question_rendered: null, list_auto_accept: [], set_auto_accept: null,
-      },
-    });
-    await openChat(page, "calm");
-    await page.locator("#session-pane .session-composer").waitFor();
-    await fireEvent(page, "question-requested", pending);
-    await page.waitForTimeout(800);
-    await expect(page.locator('#sessions-list li[data-session-id="plain"] .ht-n.is-red')).toHaveText("1");
-    // The heads are a thin column, so enlarge it and crop a 16:10 window around it.
-    await page.addStyleTag({ content: "body { visibility: hidden !important; } #sessions-list, #sessions-list * { visibility: visible; } #sessions-list { zoom: 1.5; }" });
-    await page.waitForTimeout(300);
-    await page.screenshot({ path: path.join(IMG, "0.2.157", "head-badge.png"), clip: { x: 0, y: 40, width: 560, height: 350 } });
-  });
-
   test("0.2.157 secret request card", async ({ page }) => {
     const chats = [
       sessionInstance({ session_id: "main", name: "CV redesign", pid: 101 }),

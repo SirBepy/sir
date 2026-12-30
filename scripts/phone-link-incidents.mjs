@@ -63,7 +63,8 @@ function fields(detail) {
   return out;
 }
 
-const DOZE = /\b(doze|device_idle)\b/i;
+// No word boundaries: `doze_mode`, `dozing` and `deviceIdle` are all shapes the phone's lines can take.
+const DOZE = /doze|dozing|device[_ -]?idle/i;
 
 /**
  * What the phone's own lines say about one incident: the last page visibility before it

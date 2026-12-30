@@ -45,6 +45,30 @@ describe("contextLineOf", () => {
   });
 });
 
+describe("the Context fold with a bookkeeping-only first message", () => {
+  const sub = { key: "k2", writer: { own: false, id: "sub-1", name: "Sub" }, contextKey: "k2", startedFor: "the footer fix" };
+
+  it("falls back to what the sub was started for, since the stdout line draws nothing", () => {
+    const html = ctxBodyHtml(sub, { ...emptyCtx(), loaded: true, started: msg(STDOUT) }, h);
+    expect(html).toContain("Started for: the footer fix");
+  });
+
+  it("says nothing earlier when the only message drew nothing and the chat has no other", () => {
+    const html = ctxBodyHtml(row, { ...emptyCtx(), loaded: true, started: msg(CAVEAT) }, h);
+    expect(html).toContain("Nothing earlier to show.");
+  });
+
+  it("gives two compactions of one length at one time their own keys", () => {
+    const a = "x".repeat(40) + " first hand-over";
+    const b = "y".repeat(40) + " other hand-over";
+    expect(a.length).toBe(b.length);
+    const html = fold([`/compact ${a}`, `/compact ${b}`], JOE);
+    const keys = [...new DOMParser().parseFromString(`<div>${html}</div>`, "text/html").querySelectorAll("details.fd-ctx-ev")].map((d) => d.dataset.ev);
+    expect(keys).toHaveLength(2);
+    expect(new Set(keys).size).toBe(2);
+  });
+});
+
 describe("the Context fold of a card after a /compact", () => {
   const html = fold([COMPACT, STDOUT], JOE);
 

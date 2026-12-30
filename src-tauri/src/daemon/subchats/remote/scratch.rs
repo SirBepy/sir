@@ -112,7 +112,24 @@ pub fn tree_in(dir: &Path) -> PathBuf {
 /// itself (research) or the copy inside it (a test). Read from the row alone, no disk access,
 /// so it holds after the folder is gone too.
 pub fn runs_in(sub_id: &str, cwd: &Path) -> bool {
-    dir_for(sub_id).is_some_and(|dir| cwd == dir || cwd == tree_in(&dir))
+    dir_for(sub_id).is_some_and(|dir| same_folder(cwd, &dir) || same_folder(cwd, &tree_in(&dir)))
+}
+
+/// Whether two paths name the same folder as text. On Windows the row's cwd may spell it
+/// with another case, a `/` for a backslash, a trailing separator or the verbatim `\\?\`
+/// prefix; `Path` equality forgives neither the case nor the prefix.
+fn same_folder(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    if !cfg!(windows) {
+        return false;
+    }
+    let norm = |p: &Path| {
+        let s = p.to_string_lossy().replace('\\', "/");
+        s.strip_prefix("//?/").unwrap_or(&s).trim_end_matches('/').to_lowercase()
+    };
+    norm(a) == norm(b)
 }
 
 /// Whether `cwd` is the folder of a test sub's copy.
@@ -442,6 +459,22 @@ mod tests {
         assert!(!runs_in(&id, &dir.join("tree").join("src")), "a folder inside the copy is not where it was started");
         assert!(!runs_in(&id, Path::new("/home/x/project")));
         assert!(!runs_in("not-a-uuid", &root().unwrap().join("not-a-uuid")));
+    }
+
+    /// The row's cwd is whatever string the spawn recorded: on Windows the same folder can come
+    /// back in another case, with forward slashes, a trailing separator or the `\?\` prefix.
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_spelling_of_the_scratch_folder_still_runs_in_it() {
+        let id = uuid::Uuid::new_v4().to_string();
+        let dir = dir_for(&id).unwrap();
+        let text = dir.to_string_lossy().into_owned();
+        assert!(runs_in(&id, Path::new(&text.to_uppercase())), "case");
+        assert!(runs_in(&id, Path::new(&text.replace('\\', "/"))), "separators");
+        assert!(runs_in(&id, Path::new(&format!("{text}\\"))), "trailing separator");
+        assert!(runs_in(&id, Path::new(&format!("\\\\?\\{text}"))), "verbatim prefix");
+        assert!(runs_in(&id, Path::new(&format!("{}/TREE", text.replace('\\', "/")))), "a test's copy, other spelling");
+        assert!(!runs_in(&id, Path::new(&format!("{text}x"))), "a longer name is another folder");
     }
 
     #[test]
