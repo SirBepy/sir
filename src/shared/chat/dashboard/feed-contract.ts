@@ -109,7 +109,7 @@ export interface FeedClassSource {
 }
 
 /** The contract kind of a row. A blocker that waits on a sub or a ticket (tone "border") is a chat note, not a problem; a
- *  finish or report that names work left undone, a refused merge or a red run (`needsJoe`) is a problem. A report that says
+ *  card that carries `needsJoe` (a do_this, an ask) is a problem; a finish or report never does. A report that says
  *  what was done is `report`; any other message with no better kind (a find, a call, a correction) is `update`. */
 export function classify(s: FeedClassSource): FeedKind {
   if (s.feedKind) return s.feedKind;

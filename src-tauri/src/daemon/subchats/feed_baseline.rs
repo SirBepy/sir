@@ -21,15 +21,16 @@ use std::path::{Path, PathBuf};
 const DONE_FILE: &str = "feed-baseline.done";
 
 /// A finish that needs Joe: it lists work left undone or its facts show trouble (a merge that did
-/// not land, uncommitted files, a red test run). The mirror of `finishNeedsJoe` in
-/// `dashboard-feed.ts`; such a finish stays a live Feed card, so this pass never pre-marks it read.
+/// not land, uncommitted files, a red test run). This one-time pass is frozen at the rule of the build
+/// that introduced it (0.2.171); `subNoteRow` no longer treats a `not_done` finish as a live card, but
+/// a card judged here predates that, so the pass keeps leaving such a finish unmarked.
 fn finish_needs_joe(c: &CardEntry) -> bool {
     let trouble = c.facts.as_ref().is_some_and(|f| f.merged == Some(false) || f.uncommitted.unwrap_or(0) > 0 || f.test.state == "failed");
     trouble || !c.not_done.is_empty()
 }
 
 /// Whether the pass may pre-mark this card read: a row the Feed draws that nothing waits on (the
-/// mirror of `subNoteRow`, minus the finishes `finishNeedsJoe` keeps live).
+/// the build-0.2.171 shape of `subNoteRow`, minus the finishes `finish_needs_joe` keeps live).
 fn is_note_row(c: &CardEntry) -> bool {
     if c.retracted || c.id.trim().is_empty() {
         return false;
