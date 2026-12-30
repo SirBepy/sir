@@ -14,6 +14,10 @@ use tokio::sync::{broadcast, Mutex};
 
 pub const BROADCAST_CAPACITY: usize = 1024;
 
+/// The pair a chat reports once its child refused a live switch: no registry pick equals it, so
+/// the chat reads as stale and the next send respawns it.
+const UNKNOWN_PAIR: &str = "?refused";
+
 /// How many trailing stderr lines to keep per session. The CLI's fatal errors
 /// (expired auth, MCP init failure, a panic backtrace) are the last thing it
 /// writes, so a tail is enough and a full transcript would grow unbounded.
@@ -102,8 +106,19 @@ pub(crate) struct CoreWrite {
 pub struct Session {
     pub session_id: String,
     pub cwd: PathBuf,
-    pub model: String,
-    pub effort: String,
+    /// The pair this child was launched with. A live switch moves [`Self::live_pick`], never
+    /// these; read the pair the child runs through [`Self::model`] and [`Self::effort`].
+    spawned_model: String,
+    spawned_effort: String,
+    /// The pair a control request switched this child to, `None` while it runs its launch pair.
+    /// std `Mutex`: only held across a clone or a store.
+    live_pick: std::sync::Mutex<Option<(String, String)>>,
+    /// Held across one whole live switch (read what runs, write, record), so two overlapping
+    /// switches cannot record a pair the child does not run.
+    switch_lock: Mutex<()>,
+    /// The child turned a live switch down, so what it runs is unknown: it reads as stale
+    /// against every pick and is never switched in place again, only respawned.
+    switch_refused: std::sync::atomic::AtomicBool,
     /// The OS process behind the transport. `None` for a driver with no child of its own
     /// (an in-process one): nothing then has a tree to kill, and state that tells one child
     /// from the next uses [`Self::incarnation`], never this.
@@ -311,6 +326,64 @@ impl Session {
         }
     }
 
+    /// The model this chat runs now: the last live switch, else its launch pick.
+    pub fn model(&self) -> String {
+        self.launch_pair().0
+    }
+
+    /// The effort this chat runs now: the last live switch, else its launch pick.
+    pub fn effort(&self) -> String {
+        self.launch_pair().1
+    }
+
+    /// The (model, effort) this chat runs now, which `lifecycle::launch_is_stale` compares with
+    /// the registry's pick.
+    pub fn launch_pair(&self) -> (String, String) {
+        if self.switch_refused.load(Ordering::SeqCst) {
+            return (UNKNOWN_PAIR.to_string(), UNKNOWN_PAIR.to_string());
+        }
+        let pick = self.live_pick.lock().unwrap_or_else(|e| e.into_inner());
+        pick.clone().unwrap_or_else(|| (self.spawned_model.clone(), self.spawned_effort.clone()))
+    }
+
+    /// Whether a control request can change this chat's model and effort in place: a `claude`
+    /// child (not a Google chat's shim, whose stdin does not speak control requests).
+    pub(crate) fn can_switch_live(&self) -> bool {
+        matches!(self.transport, Transport::Child(_))
+            && !self.no_stop_hook.load(Ordering::SeqCst)
+            && !self.switch_refused.load(Ordering::SeqCst)
+    }
+
+    /// The child answered a live switch with an error, read by the pump. The chat then reads
+    /// as stale and the next send respawns it with the registry's pick.
+    pub fn note_switch_refused(&self) {
+        self.switch_refused.store(true, Ordering::SeqCst);
+    }
+
+    /// Serialises whole live switches of this chat (see [`Self::switch_lock`]).
+    pub(crate) async fn switch_guard(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.switch_lock.lock().await
+    }
+
+    /// Switches the child's model and/or effort without a respawn, writing only what differs
+    /// from what it runs now, then records the pair. Nothing is recorded when a write fails,
+    /// so the chat reads as stale and the respawn path applies the pick.
+    pub async fn switch_live(&self, model: &str, effort: &str) -> io::Result<()> {
+        let Transport::Child(stdin) = &self.transport else {
+            return Err(io::Error::new(io::ErrorKind::Unsupported, "no stdin to switch through"));
+        };
+        let (live_model, live_effort) = self.launch_pair();
+        let driver = ClaudeDriver::new(&self.session_id, stdin, self);
+        if live_model != model {
+            driver.set_model(model).await?;
+        }
+        if live_effort != effort {
+            driver.set_effort(effort).await?;
+        }
+        *self.live_pick.lock().unwrap_or_else(|e| e.into_inner()) = Some((model.to_string(), effort.to_string()));
+        Ok(())
+    }
+
     /// Ends the chat's input so it exits on its own once its turn is over.
     pub async fn close_input(&self) -> io::Result<()> {
         match &self.transport {
@@ -414,8 +487,11 @@ impl Session {
         Self {
             session_id,
             cwd,
-            model,
-            effort,
+            spawned_model: model,
+            spawned_effort: effort,
+            live_pick: std::sync::Mutex::new(None),
+            switch_lock: Mutex::new(()),
+            switch_refused: std::sync::atomic::AtomicBool::new(false),
             pid,
             pid_created: pid.and_then(crate::util::kill::process_created),
             incarnation: NEXT_INCARNATION.fetch_add(1, Ordering::Relaxed),

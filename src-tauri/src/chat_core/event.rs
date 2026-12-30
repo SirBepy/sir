@@ -53,6 +53,10 @@ pub enum CcpEvent {
     /// The child answered a stdin interrupt (`request_id` starts `interrupt-`).
     #[serde(rename = "_conductor/interrupt_ack")]
     InterruptAck { request_id: String, ok: bool },
+    /// The child refused a live model or effort switch (`request_id` starts `set-model-` or
+    /// `set-effort-`), so it still runs the pair it had.
+    #[serde(rename = "_conductor/control_refused")]
+    ControlRefused { request_id: String },
     /// The CLI retried a 529 on its own; `status` is the HTTP status as text.
     #[serde(rename = "_conductor/api_retry")]
     ApiRetry { status: String },

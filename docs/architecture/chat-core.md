@@ -34,7 +34,7 @@ Read before editing anything under `src-tauri/src/chat_core/`, `CcpEvent`, `Clau
 
 ## Wire names
 
-`sessionUpdate` is the tag, fields are camelCase. ACP kinds keep ACP's name: `user_message_chunk`, `agent_message_chunk`, `agent_thought_chunk`, `tool_call`, `tool_call_update`, `plan`, `usage_update`, `session_info_update`, `available_commands_update`, `config_option_update`, `current_mode_update`. Ours carry the `_conductor/` prefix: `turn_started`, `turn_end`, `interrupt_ack`, `api_retry`, `compacted`, `rate_limit`, `notification`, `session_started`, `session_ended`, `review_run`, `user_message`, `agent_message`, `message_usage`. `chat_core/tests.rs` pins every name.
+`sessionUpdate` is the tag, fields are camelCase. ACP kinds keep ACP's name: `user_message_chunk`, `agent_message_chunk`, `agent_thought_chunk`, `tool_call`, `tool_call_update`, `plan`, `usage_update`, `session_info_update`, `available_commands_update`, `config_option_update`, `current_mode_update`. Ours carry the `_conductor/` prefix: `turn_started`, `turn_end`, `interrupt_ack`, `control_refused`, `api_retry`, `compacted`, `rate_limit`, `notification`, `session_started`, `session_ended`, `review_run`, `user_message`, `agent_message`, `message_usage`. `chat_core/tests.rs` pins every name.
 
 A tool call keeps the raw input verbatim in `rawInput` and the app's tool name in `_meta.conductor.toolName` (and the subagent's parent in `_meta.conductor.parentToolUseId`). ACP's `kind` is a display guess; nothing keys on it.
 
@@ -67,6 +67,7 @@ Every field `ChatEvent` or the pump reads from a raw line:
 | `tool_result` block or line | parser | `tool_call_update` |
 | `rate_limit_event` with status `rejected`, `resetsAt` | parser notification; `daemon::rate_limit` reads the body | `_conductor/rate_limit.info` (verbatim) and `.resetsAt` |
 | `control_response` with request id `interrupt-*` | `turn_boundary::interrupt_ack` | `_conductor/interrupt_ack` |
+| non-`success` `control_response` with request id `set-model-*` or `set-effort-*` (a live model/effort switch the child refused) | none | `_conductor/control_refused` |
 | `system init` | pump suppresses it; parser raises a session event | `_conductor/session_started` |
 | `system compact_boundary` (both casings) | parser, `stream_line_context` | `_conductor/compacted` |
 | `system available_commands` | parser | `available_commands_update` |
@@ -75,7 +76,7 @@ Every field `ChatEvent` or the pump reads from a raw line:
 
 ## What projects to nothing
 
-`user_message_chunk`, `agent_thought_chunk`, `plan`, `usage_update`, `session_info_update`, `config_option_update`, `current_mode_update`, `turn_started`, `interrupt_ack`, `review_run`. They have no `ChatEvent` shape; the pump reads them instead (K2). `project` maps `turn_end` to an `AssistantMessage` (when `resultText` is not empty) then a `TurnUsage` (with `model: None`, as the live parser does); `message_usage` to a `TurnUsage` with cost 0; `rate_limit` to a `Notification` of kind `rate_limit` whose body is `info.to_string()`; `available_commands_update` to a `Notification` of kind `available_commands`.
+`user_message_chunk`, `agent_thought_chunk`, `plan`, `usage_update`, `session_info_update`, `config_option_update`, `current_mode_update`, `turn_started`, `interrupt_ack`, `control_refused`, `review_run`. They have no `ChatEvent` shape; the pump reads them instead (K2). `project` maps `turn_end` to an `AssistantMessage` (when `resultText` is not empty) then a `TurnUsage` (with `model: None`, as the live parser does); `message_usage` to a `TurnUsage` with cost 0; `rate_limit` to a `Notification` of kind `rate_limit` whose body is `info.to_string()`; `available_commands_update` to a `Notification` of kind `available_commands`.
 
 ## `TurnEnd.errorKind`
 

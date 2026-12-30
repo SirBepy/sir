@@ -233,6 +233,12 @@ async fn run_pump<D: DriverEvents>(
                                 CcpEvent::InterruptAck { request_id, ok } => {
                                     pump_session.settle_interrupt(request_id, *ok);
                                 }
+                                // A live model/effort switch the child turned down: it runs the
+                                // old pair, so this child no longer counts as switched.
+                                CcpEvent::ControlRefused { request_id } => {
+                                    log::warn!("daemon: {} refused the live switch {request_id}", pump_session.session_id);
+                                    pump_session.note_switch_refused();
+                                }
                                 // The compaction manager's view of the context: each
                                 // assistant line's usage and a compaction's boundary.
                                 CcpEvent::UsageUpdate { used, .. } => {

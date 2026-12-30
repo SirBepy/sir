@@ -10,9 +10,10 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 /// Kill+respawn `session_id` so a launch-only swap applies now instead of
-/// waiting for a natural restart. Model and effort are both launch-only CLI
-/// flags; so is the account, which is the `CLAUDE_CONFIG_DIR` the child is
-/// spawned under - hence `move_session_to_account` shares this too. Resumes
+/// waiting for a natural restart. The account is a launch-only setting, the
+/// `CLAUDE_CONFIG_DIR` the child is spawned under, so `move_session_to_account`
+/// shares this; a model or effort pick reaches here only when the child cannot
+/// switch in place (`lifecycle::try_live_switch`). Resumes
 /// a busy/blocked session with "continue"; no-ops (returns `false`) if the
 /// session isn't live (e.g. a not-yet-started draft, or a rate-limited chat
 /// whose child is already gone).
@@ -78,14 +79,19 @@ fn is_working(state: &DaemonState, session_id: &str) -> bool {
         || state.registry.get(session_id).is_some_and(|i| i.local_task_running)
 }
 
-/// A model/effort pick on a live chat. Only a chat actively working (mid-turn or
-/// waiting on its own background task, no question card open) is respawned now
-/// and nudged with "continue", since its work dies with the child. An idle chat,
-/// or one parked on a question card (the child is just waiting, nothing is
-/// running), keeps its child: the pick is already in the registry and
-/// `lifecycle::refresh_stale_launch` applies it when Joe next sends, so no
-/// unwanted "continue" turn is spent on it. Returns whether it respawned.
+/// A model/effort pick on a live chat. A `claude` child takes it through control
+/// requests at once, mid-turn included, with no respawn (`lifecycle::try_live_switch`).
+/// A chat that cannot switch in place falls back to the respawn path: only one
+/// actively working (mid-turn or waiting on its own background task, no question
+/// card open) is respawned now and nudged with "continue", since its work dies
+/// with the child. An idle chat, or one parked on a question card (the child is
+/// just waiting, nothing is running), keeps its child: the pick is already in the
+/// registry and `lifecycle::refresh_stale_launch` applies it when Joe next sends,
+/// so no unwanted "continue" turn is spent on it. Returns whether it respawned.
 pub(crate) async fn apply_launch_change(state: &Arc<DaemonState>, caller: &str, session_id: &str) -> bool {
+    if crate::daemon::lifecycle::try_live_switch(state, session_id).await {
+        return false;
+    }
     let working = is_working(state, session_id);
     let has_prompt = working && crate::daemon::lifecycle::has_open_prompt(state, session_id).await;
     crate::daemon::lifecycle::respawn_would_kill_a_turn(working, has_prompt)
@@ -177,8 +183,8 @@ pub fn register_lifecycle(router: &mut Router, state: Arc<DaemonState>) {
                 state.registry.set_effort(&p.session_id, &p.effort);
                 crate::sessions::chat_config::record(&p.session_id, "", &p.effort);
 
-                // Effort is launch-only like model, so a live child needs a
-                // respawn to apply it - now if mid-turn, else at the next send.
+                // Applied in place when the child can take a control request,
+                // else by a respawn - now if mid-turn, else at the next send.
                 let restarted = apply_launch_change(&state, "set_session_effort", &p.session_id).await;
 
                 crate::daemon::machines::publish_instances_changed(&state);

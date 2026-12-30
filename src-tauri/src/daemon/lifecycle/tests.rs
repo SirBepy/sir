@@ -223,6 +223,37 @@ async fn a_moved_account_makes_the_live_child_stale_and_the_next_send_respawns()
     );
 }
 
+/// The live switch is for a chat whose account resolves to a plain subscription or API-credit
+/// one. The probe child runs on "acct", which is no account here, so the pick stays stale and
+/// the respawn path (the tests above) is the one that applies it.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_chat_on_an_unresolvable_account_is_not_switched_in_place() {
+    let state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+    let (_child, session) = probe::live_session(&state, "s", ("opus", "high"), ("sonnet", "low"));
+    assert!(!try_live_switch(&state, "s").await);
+    assert_eq!(session.launch_pair(), ("opus".to_string(), "high".to_string()));
+    assert!(launch_is_stale(&state, "s"));
+}
+
+/// A child that turned a live switch down runs a pair nobody knows, so it reads as stale against
+/// any pick and is never switched in place again: the respawn path takes it from there.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_child_that_refused_a_live_switch_reads_as_stale_and_is_respawned() {
+    let state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+    let (_child, session) = probe::live_session(&state, "s", ("opus", "high"), ("opus", "high"));
+    assert!(!launch_is_stale(&state, "s"));
+    assert!(session.can_switch_live());
+
+    session.note_switch_refused();
+
+    assert!(!session.can_switch_live());
+    assert!(launch_is_stale(&state, "s"), "the pick the child refused is not what it runs");
+    let _ = refresh_stale_launch(&state, "s").await;
+    assert!(session.expected_exit.load(std::sync::atomic::Ordering::SeqCst), "the next send respawned it");
+}
+
 #[test]
 fn launch_is_stale_is_false_without_a_live_child() {
     let state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));

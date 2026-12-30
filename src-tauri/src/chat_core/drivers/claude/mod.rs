@@ -7,7 +7,7 @@ pub mod events;
 
 pub use decode::{ClaudeDecoder, Mode};
 pub use events::ClaudeEvents;
-pub use driver::{bare_line, interrupt_line, user_line, ClaudeDriver, InterruptNotes};
+pub use driver::{bare_line, interrupt_line, live_effort_accepted, user_line, ClaudeDriver, InterruptNotes};
 
 #[cfg(test)]
 mod driver_tests;

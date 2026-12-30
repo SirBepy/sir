@@ -396,7 +396,7 @@ async fn switch(
             lifecycle::send_message(&session, &text, false).await.map_err(|e| e.to_string())
         }
     };
-    let ctx = Handover { chat_id, new_id: &new_id, folder, project_id, forked, owes_hand_off: fresh && forked, model: &session.model, effort: &session.effort, account_id: &session.account_id };
+    let ctx = Handover { chat_id, new_id: &new_id, folder, project_id, forked, owes_hand_off: fresh && forked, model: &session.model(), effort: &session.effort(), account_id: &session.account_id };
     match hand_over(state, &inst, &ctx, moved, send).await {
         Ok(promoted) => Ok(Switched::Done(promoted)),
         Err(PromoteError::Busy) => Ok(Switched::Busy),

@@ -147,9 +147,10 @@ fn spawn_pair_or_default(model: &str, effort: &str) -> (String, String) {
     (model.to_string(), effort.to_string())
 }
 
-/// Model and effort are launch-only CLI flags, so a live child keeps the pair it
-/// was spawned with. Empty means the spawn default ([`SPAWN_DEFAULT_MODEL`] /
-/// [`SPAWN_DEFAULT_EFFORT`]), so a registry row that never recorded either does
+/// A live child runs the pair it was spawned with or last switched to
+/// (`Session::launch_pair`); a difference from the registry's pick is applied by a
+/// control request ([`try_live_switch`]) or, where that cannot, a respawn. Empty means the
+/// spawn default ([`SPAWN_DEFAULT_MODEL`] / [`SPAWN_DEFAULT_EFFORT`]), so a registry row that never recorded either does
 /// not read as a change.
 fn launch_differs(live_model: &str, live_effort: &str, want_model: &str, want_effort: &str) -> bool {
     spawn_pair_or_default(live_model, live_effort) != spawn_pair_or_default(want_model, want_effort)
@@ -187,8 +188,51 @@ fn account_differs(live_account: &str, want_account: Option<&str>) -> bool {
 pub(crate) fn launch_is_stale(state: &crate::daemon::state::DaemonState, session_id: &str) -> bool {
     let Some(live) = state.sessions.get(session_id) else { return false };
     let Some(inst) = state.registry.get(session_id) else { return false };
-    launch_differs(&live.model, &live.effort, &inst.model, &inst.effort)
+    let (live_model, live_effort) = live.launch_pair();
+    launch_differs(&live_model, &live_effort, &inst.model, &inst.effort)
         || account_differs(&live.account_id, inst.account_id.as_deref())
+}
+
+/// Applies the registry's model and effort to `session_id`'s running child through control
+/// requests, so a pick needs no respawn and costs a mid-turn chat nothing: it takes effect on
+/// the next API call. `true` when the child now runs the registry's pair. `false` leaves the
+/// pick to the respawn path, for a chat that cannot switch in place: a moved account (a
+/// launch-only config dir), an endpoint account (its model rides the spawn env), a Google
+/// chat, an effort `apply_flag_settings` does not take (`max`), or a write that failed.
+pub(crate) async fn try_live_switch(state: &crate::daemon::state::DaemonState, session_id: &str) -> bool {
+    let Some(live) = state.sessions.get(session_id).map(|s| s.clone()) else { return false };
+    // Held from reading the pick to recording the switch: a second switch waits and then reads
+    // the pick as it is by then, so the last writer is the last registry pick.
+    let _switching = live.switch_guard().await;
+    let Some(inst) = state.registry.get(session_id) else { return false };
+    if !live.can_switch_live() || account_differs(&live.account_id, inst.account_id.as_deref()) {
+        return false;
+    }
+    // An account that does not resolve is left to the spawn path, which reports it.
+    let account = crate::accounts::resolve_account(Some(&live.account_id), None);
+    if !account.is_ok_and(|a| !a.is_endpoint() && !a.is_harness()) {
+        return false;
+    }
+    let (model, effort) = model_effort_or_default(&inst);
+    switch_in_place(&live, &model, &effort).await
+}
+
+/// [`try_live_switch`] past the checks that need the registry: writes what differs and says
+/// whether the child now runs `model` and `effort`.
+async fn switch_in_place(live: &crate::daemon::session::Session, model: &str, effort: &str) -> bool {
+    if !crate::chat_core::drivers::claude::live_effort_accepted(effort) {
+        return false;
+    }
+    match live.switch_live(model, effort).await {
+        Ok(()) => {
+            log::info!("daemon: switched {} to {model}/{effort} in place", live.session_id);
+            true
+        }
+        Err(e) => {
+            log::warn!("daemon: live switch of {} failed, the respawn path applies the pick: {e}", live.session_id);
+            false
+        }
+    }
 }
 
 /// Respawn `session_id` with the registry's model/effort if its live child is
@@ -211,6 +255,10 @@ pub(crate) async fn refresh_stale_launch(
     // Each read is skipped once the answer no longer depends on it: this runs on
     // every user send, and most chats are not stale.
     let stale = launch_is_stale(state, session_id);
+    // Switched in place when it can be, mid-turn or not: no respawn, so no re-attach.
+    if stale && try_live_switch(state, session_id).await {
+        return false;
+    }
     let busy = stale && is_busy(state, session_id);
     let has_prompt = busy && has_open_prompt(state, session_id).await;
     // A turn running with no card open would be killed by this, and the send

@@ -127,6 +127,7 @@ pub fn project(event: &CcpEvent) -> Vec<ChatEvent> {
         | CcpEvent::CurrentModeUpdate { .. }
         | CcpEvent::TurnStarted
         | CcpEvent::InterruptAck { .. }
+        | CcpEvent::ControlRefused { .. }
         | CcpEvent::ReviewRun(_) => vec![],
     }
 }

@@ -46,6 +46,39 @@ async fn captured(map: &crate::daemon::session::SessionMap, session: Arc<Session
     std::fs::read(out).expect("capture file")
 }
 
+/// A model or effort pick on a running chat reaches its child as control requests, one line per
+/// half that changed, and the chat then reads as running the new pair (no stale respawn).
+#[tokio::test]
+async fn a_live_switch_writes_only_what_changed_and_records_the_new_pair() {
+    let _data = TempDataDir::new();
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("stdin.bin");
+    let map = new_session_map();
+    let (session, child) = capture_session(&map, "switch-s", &out).await;
+    assert_eq!(session.launch_pair(), ("m".to_string(), "high".to_string()));
+
+    assert!(switch_in_place(&session, "opus", "high").await, "model only");
+    assert_eq!(session.launch_pair(), ("opus".to_string(), "high".to_string()));
+    assert!(!switch_in_place(&session, "opus", "max").await, "max is no effortLevel: left to the respawn");
+    assert_eq!(session.launch_pair(), ("opus".to_string(), "high".to_string()), "a refused switch records nothing");
+    assert!(switch_in_place(&session, "sonnet", "low").await, "both halves");
+    assert!(switch_in_place(&session, "sonnet", "low").await, "nothing to change");
+    assert_eq!((session.model(), session.effort()), ("sonnet".to_string(), "low".to_string()));
+
+    let bytes = captured(&map, session, child, &out).await;
+    let text = String::from_utf8(bytes).expect("utf-8 on the wire");
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    assert_eq!(lines.len(), 3, "one line per changed half: {text:?}");
+    let value = |l: &str| serde_json::from_str::<serde_json::Value>(l).unwrap();
+    assert_eq!(value(lines[0])["request"], serde_json::json!({"subtype": "set_model", "model": "opus"}));
+    assert_eq!(value(lines[1])["request"], serde_json::json!({"subtype": "set_model", "model": "sonnet"}));
+    assert_eq!(
+        value(lines[2])["request"],
+        serde_json::json!({"subtype": "apply_flag_settings", "settings": {"effortLevel": "low"}})
+    );
+    assert!(lines.iter().all(|l| value(l)["type"] == "control_request"));
+}
+
 #[tokio::test]
 async fn the_three_stdin_lines_have_these_exact_bytes() {
     let _data = TempDataDir::new();

@@ -219,7 +219,7 @@ fn decode_plain(v: &Value, ty: &str, ts: i64) -> Vec<CcpEvent> {
             let resets_at = info.get("resetsAt").and_then(Value::as_i64);
             vec![CcpEvent::RateLimit { info, resets_at }]
         }
-        "control_response" => interrupt_ack(v).into_iter().collect(),
+        "control_response" => interrupt_ack(v).into_iter().chain(control_refused(v)).collect(),
         _ => vec![],
     }
 }
@@ -472,6 +472,18 @@ fn tool_kind(name: &str) -> ToolKind {
         "ExitPlanMode" => ToolKind::SwitchMode,
         _ => ToolKind::Other,
     }
+}
+
+/// The child's refusal of a live model or effort switch: a `control_response` that is not a
+/// `success` for a `set-model-` or `set-effort-` request id (`driver::set_model_line`). A success
+/// is not reported: the switch is recorded when it is written.
+fn control_refused(v: &Value) -> Option<CcpEvent> {
+    let response = v.get("response")?;
+    let request_id = response.get("request_id")?.as_str()?;
+    if !(request_id.starts_with("set-model-") || request_id.starts_with("set-effort-")) {
+        return None;
+    }
+    (response.get("subtype")?.as_str()? != "success").then(|| CcpEvent::ControlRefused { request_id: request_id.to_string() })
 }
 
 /// The child's answer to a stdin interrupt: `{"type":"control_response","response":{"subtype":..,

@@ -58,6 +58,50 @@ fn the_line_builders_write_these_exact_bytes() {
     assert_eq!(TRUST_ANSWER, b"1\n");
 }
 
+#[test]
+fn the_live_switch_lines_write_these_exact_bytes() {
+    assert_eq!(
+        set_model_line("set-model-1", "opus"),
+        b"{\"request\":{\"model\":\"opus\",\"subtype\":\"set_model\"},\"request_id\":\"set-model-1\",\"type\":\"control_request\"}\n"
+    );
+    assert_eq!(
+        set_effort_line("set-effort-1", "low"),
+        b"{\"request\":{\"settings\":{\"effortLevel\":\"low\"},\"subtype\":\"apply_flag_settings\"},\"request_id\":\"set-effort-1\",\"type\":\"control_request\"}\n"
+    );
+}
+
+#[test]
+fn only_the_efforts_the_cli_takes_as_a_level_switch_in_place() {
+    for ok in ["low", "medium", "high", "xhigh"] {
+        assert!(live_effort_accepted(ok), "{ok}");
+    }
+    assert!(!live_effort_accepted("max"), "max is a launch flag only: it needs a respawn");
+    assert!(!live_effort_accepted(""));
+}
+
+#[tokio::test]
+async fn a_live_switch_writes_its_line_without_noting_an_interrupt() {
+    let pipe = Mutex::new(Vec::<u8>::new());
+    let notes = Notes::default();
+    let d = ClaudeDriver::new("drv-switch", &pipe, &notes);
+    d.set_model("sonnet").await.unwrap();
+    d.set_effort("medium").await.unwrap();
+
+    let written = String::from_utf8(pipe.lock().await.clone()).unwrap();
+    let lines: Vec<&str> = written.split_inclusive('\n').collect();
+    assert_eq!(lines.len(), 2, "{written:?}");
+    assert!(lines[0].contains("\"subtype\":\"set_model\"") && lines[0].contains("\"model\":\"sonnet\"") && lines[0].contains("\"request_id\":\"set-model-"));
+    assert!(lines[1].contains("\"effortLevel\":\"medium\"") && lines[1].contains("\"request_id\":\"set-effort-"));
+    assert!(notes.log.lock().unwrap().is_empty(), "a switch is no interrupt: nothing waits for its ack");
+}
+
+#[tokio::test]
+async fn a_live_switch_to_a_dead_child_is_an_error() {
+    let dead = Mutex::new(DeadPipe);
+    let notes = Notes::default();
+    ClaudeDriver::new("drv-switch", &dead, &notes).set_model("opus").await.unwrap_err();
+}
+
 #[tokio::test]
 async fn each_write_reaches_the_pipe_as_its_line_in_call_order() {
     let pipe = Mutex::new(Vec::<u8>::new());

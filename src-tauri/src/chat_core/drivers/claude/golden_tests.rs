@@ -269,6 +269,22 @@ fn interrupt_ack_matches_the_pump_reader() {
     assert!(acks >= 3, "the corpus has {acks} acks");
 }
 
+/// A child's error answer to a live model or effort switch is reported; a success, and any other
+/// request's answer, is not.
+#[test]
+fn a_refused_live_switch_is_reported_and_a_success_is_not() {
+    let decode = |line: &str| ClaudeDecoder::new_live().decode_line(line);
+    for id in ["set-model-1", "set-effort-1"] {
+        let refused = format!(r#"{{"type":"control_response","response":{{"subtype":"error","request_id":"{id}","error":"nope"}}}}"#);
+        let events = decode(&refused);
+        assert!(matches!(&events[..], [CcpEvent::ControlRefused { request_id }] if request_id == id), "{events:?}");
+        let ok = format!(r#"{{"type":"control_response","response":{{"subtype":"success","request_id":"{id}","response":{{}}}}}}"#);
+        assert!(decode(&ok).is_empty());
+    }
+    let other = r#"{"type":"control_response","response":{"subtype":"error","request_id":"get-1","error":"x"}}"#;
+    assert!(decode(other).is_empty(), "only a switch's answer is read");
+}
+
 /// The rate-limit account block parses `resetsAt` out of the notification body; the CCP event
 /// carries the same number so K2 does not parse text.
 #[test]

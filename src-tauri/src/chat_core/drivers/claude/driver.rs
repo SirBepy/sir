@@ -39,6 +39,35 @@ pub fn interrupt_line(request_id: &str) -> Vec<u8> {
     }))
 }
 
+/// The efforts the CLI's `apply_flag_settings` takes as `effortLevel` (read in the 2.1.334
+/// binary's settings schema). `max` is a valid launch `--effort` but not an `effortLevel`, so
+/// a pick of it needs a respawn.
+pub fn live_effort_accepted(effort: &str) -> bool {
+    matches!(effort, "low" | "medium" | "high" | "xhigh")
+}
+
+/// The control request that switches a running child's model; it applies to the next API call.
+/// Checked against a real claude 2.1.334: the child answers `success` and its `get_settings`
+/// `applied.model` is the new one.
+pub fn set_model_line(request_id: &str, model: &str) -> Vec<u8> {
+    json_line(&serde_json::json!({
+        "type": "control_request",
+        "request_id": request_id,
+        "request": { "subtype": "set_model", "model": model }
+    }))
+}
+
+/// The control request that switches a running child's effort: a flag-settings layer carrying
+/// `effortLevel`, which the CLI reads over its `--effort` launch value (a real 2.1.334 child's
+/// `get_settings` `applied.effort` followed it). Callers check [`live_effort_accepted`] first.
+pub fn set_effort_line(request_id: &str, effort: &str) -> Vec<u8> {
+    json_line(&serde_json::json!({
+        "type": "control_request",
+        "request_id": request_id,
+        "request": { "subtype": "apply_flag_settings", "settings": { "effortLevel": effort } }
+    }))
+}
+
 fn json_line(value: &serde_json::Value) -> Vec<u8> {
     let mut line = serde_json::to_vec(value).expect("serialize");
     line.push(b'\n');
@@ -70,6 +99,19 @@ impl<W: AsyncWrite + Unpin, N> ClaudeDriver<'_, W, N> {
     pub async fn accept_trust_prompt(&self) -> io::Result<()> {
         let mut stdin = self.stdin.lock().await;
         write_flushed(&mut *stdin, TRUST_ANSWER).await
+    }
+
+    /// Switches the running child's model with no respawn. The child's `control_response` is
+    /// not read back: the pump ignores any id that is not an interrupt's.
+    pub async fn set_model(&self, model: &str) -> io::Result<()> {
+        let line = set_model_line(&format!("set-model-{}", uuid::Uuid::new_v4()), model);
+        write_flushed(&mut *self.stdin.lock().await, &line).await
+    }
+
+    /// Switches the running child's effort with no respawn; [`live_effort_accepted`] first.
+    pub async fn set_effort(&self, effort: &str) -> io::Result<()> {
+        let line = set_effort_line(&format!("set-effort-{}", uuid::Uuid::new_v4()), effort);
+        write_flushed(&mut *self.stdin.lock().await, &line).await
     }
 }
 
