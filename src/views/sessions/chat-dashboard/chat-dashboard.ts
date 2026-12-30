@@ -30,8 +30,7 @@ import { handleCommitRefClick, handleCommitRefKeydown, resolveCommitRefs } from 
 import { linkifyTickets } from "../../../shared/chat/ticket-refs";
 import { hydrateAttachments } from "../../../shared/chat/attachment-hydrator";
 import { clampUserMessages } from "../../../shared/chat/turn-collapse";
-import { state, type ParkedDraft } from "../state";
-import { loadDraft } from "../../../shared/chat/composer-persistence";
+import { state } from "../state";
 import { handleDrillAnchorClick, handleDrillClick, linkifyDrillRefs } from "../../../shared/chat/drill-links";
 import { handleFileRefClick, handleFileRefContextMenu, handleFileRefKeydown, linkifyFilePaths } from "../../../shared/chat/file-refs";
 import { createShownBadlyContextMenu } from "../../../shared/chat/shown-badly";
@@ -41,13 +40,9 @@ import { initialUi, renderStrip, renderZone, type DashUi, type QuickViewId } fro
 import { filterPlanList, idleLine, syncPlanListFade } from "./plan-card";
 import type { PlanState } from "../../../shared/chat/dashboard/dashboard-model";
 import { AnswersSource } from "./answers-side";
-import type { FeedRow } from "../../../shared/chat/dashboard/feed-model";
 import { FeedCard } from "./feed-card";
 import { TinySource } from "./tiny-source";
 import { ReminderSource } from "./reminder-source";
-import { mergedSubs, planReply, replyLead, replyTargetFor, subReachable } from "./feed-reply";
-import { WAITS_IN_ITS_CHAT } from "../../../shared/chat/dashboard/jarvis-feed";
-import { sendToSub } from "./sub-composer";
 import { buildRevisionPrompt, sendRevision } from "../drafts-revise";
 import { askInstruction, askRoute, buildCheckPrompt } from "../../../shared/chat/dashboard/draft-ask-model";
 import { handleOf } from "../../../shared/message-draft-utils";
@@ -61,7 +56,6 @@ import type { FeaturesDeps } from "./features-card";
 import { fillShortAgo } from "./features-html";
 import { DoneHistory } from "./done-history";
 import { SubKinds } from "./sub-kinds";
-import { showsSubs } from "../main-chat";
 import { collectSubItems, projectChatItems, scopedSubItems } from "./subs-source";
 import { loadHiddenSessions } from "../sessions-helpers";
 import { fetchSubCards } from "../../../shared/chat/subchat-cards";
@@ -76,13 +70,10 @@ import { AttachmentImages } from "./attachment-images";
 import { ATTACHMENT_SETTLED_EVENT } from "../../../shared/chat/attachment-hydrator";
 import { handleFileRowEvent } from "./file-row-preview";
 import { QuickViews } from "./quick-views";
-import { invoke } from "../../../shared/ipc";
 import { getSettings } from "../../../shared/state";
-import { getTransport, isRemote } from "../../../shared/transport";
+import { isRemote } from "../../../shared/transport";
 import { PREVIEW_OPEN_EVENT } from "../../../shared/chat/chat-preview-card";
-import type { MessageDraft, RodgeDraftPointer } from "../../../types/ipc.generated";
-import { readRodgeDrafts } from "./rodge-list";
-import { draftIdsOf, type DraftStoreSide } from "../../../shared/chat/dashboard/drafts-model";
+import { DraftsSource } from "./drafts-source";
 import { ACTIVE_QUESTION_EVENT, activeCardFor } from "../permission-modal/question-state";
 import { feedPending, markFeedUploaded } from "./feed-legacy-marks";
 import { attachSubHover } from "./sub-hover";
@@ -91,12 +82,15 @@ import { ProjectFeeds } from "./project-feeds";
 import { ProjectsCardPops } from "./projects-card-pops";
 import { openProject, pickAndOpenProject } from "./open-project";
 import { onRetainedChatDropped } from "../chat-pane-cache";
-import type { JarvisParkedDraft, ProjectsState } from "../../../shared/chat/dashboard/jarvis-model";
+import type { ProjectsState } from "../../../shared/chat/dashboard/jarvis-model";
 import { hydrateProjectTechIcons } from "../../../shared/projects";
 import { scopeOf } from "./project-scope-source";
 import { renderScopeHead } from "./project-scope-head";
 import { leaveProjectPage, PROJECT_PAGE_EVENT } from "../project-page";
 import type { ProjectScope } from "../../../shared/chat/dashboard/project-scope";
+import { isDashboardMainChat, isJarvisChat, outsideTree, parkedDraftsOf } from "./dashboard-chat-info";
+import { replyToRow } from "./feed-reply-composer";
+import { planNav, playTabIn, tabKey } from "./dashboard-nav";
 import "./chat-dashboard.css";
 import "./dashboard-extras.css";
 import "./project-scope-head.css";
@@ -108,41 +102,7 @@ const AGO_TICK_MS = 15_000;
 /** Set on the pane while the dashboard shows; on "dashboard" the CSS hides the transcript off it. */
 export const DASH_ATTR = "data-chat-view";
 
-/** The chat is a project's main chat, not a sub: its Plan card lists the subs as features. */
-function isDashboardMainChat(sid: string | null | undefined): boolean {
-  if (!sid) return false;
-  const inst = state.sessions.find((x) => x.session_id === sid);
-  return !inst?.subchat_of && showsSubs(sid, state.sessions);
-}
-
-/** This window's put-aside new-chat drafts as the Jarvis Feed's cards read them. */
-function parkedDraftsOf(list: readonly ParkedDraft[]): JarvisParkedDraft[] {
-  return list.map((d) => ({ id: d.placeholderId, projectName: d.projectName, text: loadDraft(d.placeholderId), at: d.parkedAt ?? 0 }));
-}
-
-/** The chat is the Jarvis chat: it draws the Projects card (jarvis-model.ts) and every project's asks in its Feed (jarvis-feed.ts). */
-function isJarvisChat(sid: string | null | undefined): boolean {
-  return !!sid && !!state.sessions.find((x) => x.session_id === sid)?.jarvis;
-}
-
-/** `chatId` is a listed chat that is neither `rootId` nor one of its subs at any depth. */
-function outsideTree(chatId: string, rootId: string | null | undefined): boolean {
-  let inst = state.sessions.find((s) => s.session_id === chatId);
-  if (!inst) return false;
-  // The seen set stops a sub cycle a broken list could hold.
-  for (const seen = new Set<string>(); inst && !seen.has(inst.session_id); ) {
-    if (inst.session_id === rootId) return false;
-    seen.add(inst.session_id);
-    const parent: string | null | undefined = inst.subchat_of;
-    inst = parent ? state.sessions.find((s) => s.session_id === parent) : undefined;
-  }
-  return true;
-}
-
 export class ChatDashboard {
-  /** How long after a failed drafts store read the next one may run. A static
-   *  so a test can shorten it. */
-  static draftRetryMs = 5000;
   readonly el: HTMLElement;
   /** The project page's head (project-scope-head.ts); hidden while the dashboard shows Jarvis's own screen. */
   private readonly scopeEl: HTMLElement;
@@ -229,32 +189,8 @@ export class ChatDashboard {
   private readonly images: AttachmentImages;
   /** The quick-view buttons (quick-views.ts). */
   private readonly quickViews: QuickViews;
-  /** The drafts store as last read, for the Feed's draft rows (drafts-model.ts). */
-  private draftStore: DraftStoreSide | undefined;
-  /** The draft ids the chat's rows named at the last read: a new one reads again.
-   *  Null until the first read, which runs even with no draft row in view, since
-   *  the chat's drafts can sit on an older history page. */
-  private draftSig: string | null = null;
-  /** After a failed read, when to try again (a read is cheap, a loop is not). */
-  private draftRetryAt = 0;
-  /** Reads failed in a row. A chat the daemon does not know (a paired
-   *  machine's mirrored one) fails every time, so retries stop after a few. */
-  private draftFails = 0;
-  /** Numbers each store read, so an older read that answers late never
-   *  replaces a newer one. */
-  private draftReq = 0;
-  private unlistenDrafts: (() => void) | null = null;
-  private draftsTimer: ReturnType<typeof setTimeout> | null = null;
-  /** The Jarvis Feed's draft cards of other projects: the drafts store is per project, so each writing chat's store is read for them. */
-  private foreignDrafts: MessageDraft[] = [];
-  private foreignChats: string[] = [];
-  private foreignSig = "";
-  private foreignReq = 0;
-  private foreignRetryAt = 0;
-  /** rodge's waiting Gmail drafts as pointer rows, for the Feed's rodge cards (rodge-drafts-model.ts). */
-  private rodgeList: RodgeDraftPointer[] = [];
-  /** The window got its focus back: rodge's list is read again, since a draft may have been sent or written in Gmail meanwhile. */
-  private readonly onWindowFocus = (): void => void this.loadRodge(false);
+  /** The chat's drafts store, the other projects' drafts the Jarvis Feed names and rodge's waiting drafts (drafts-source.ts). */
+  private readonly drafts: DraftsSource;
   private readonly onFlushed = (): void => this.schedule();
   /** A card settled by a click on it (sessions.ts): drop it from the derive now, whichever page of history holds its row. */
   private readonly onSettled = (e: Event): void => {
@@ -343,10 +279,13 @@ export class ChatDashboard {
       schedule: () => this.schedule(),
       decorate: (root) => this.decorate(root),
       mountPreviews: () => this.previews.mount(this.el),
-      reply: (row, sent, answer) => this.replyToRow(row, sent, answer),
+      reply: (row, sent, answer) => replyToRow(renderer, row, sent, answer),
       legacy: (sid) => ({ keys: feedPending(sid), done: () => markFeedUploaded(sid) }),
-      drafts: () => this.cardDrafts(),
-      refreshDrafts: () => this.refreshDrafts(),
+      drafts: () => this.drafts.cards(),
+      refreshDrafts: () => {
+        this.drafts.refresh();
+        this.projectFeeds?.refreshDrafts();
+      },
       askDraft: {
         hint: (card) => askRoute(card.draft.origin_session_id, renderer.sessionId ?? "", state.sessions).hint,
         send: (card, note, body) => {
@@ -366,8 +305,8 @@ export class ChatDashboard {
           return sendRevision(route.to, here, text);
         },
       },
-      rodgeDrafts: () => this.rodgeList,
-      refreshRodge: () => void this.loadRodge(true),
+      rodgeDrafts: () => this.drafts.rodge,
+      refreshRodge: () => void this.drafts.loadRodge(true),
     });
     this.picks = new PicksCard({
       sessionId: () => renderer.sessionId ?? null,
@@ -397,6 +336,12 @@ export class ChatDashboard {
     this.quickViews = new QuickViews({ sessionId: () => renderer.sessionId ?? null, schedule: () => this.schedule() });
     this.barHome = this.bar?.parentElement ?? null;
     this.history = new HistoryPrefixSource(renderer, () => this.schedule());
+    this.drafts = new DraftsSource({
+      sessionId: () => renderer.sessionId,
+      schedule: () => this.schedule(),
+      messages: () => this.history.rows().messages,
+      openRodgeIds: () => this.feed.openRodgeIds(),
+    });
     this.liveness = new QuestionLiveness({
       sessionId: () => renderer.sessionId ?? null,
       mirrored: () => !!state.sessions.find((s) => s.session_id === renderer.sessionId)?.machine,
@@ -473,7 +418,7 @@ export class ChatDashboard {
         e.preventDefault();
         this.act("strip-expand", t);
       } else if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key) && t.matches(".cdash-ltab")) {
-        this.tabKey(e, t);
+        tabKey(e, t, (n, el) => this.act(n, el));
       } else if ((e.key === "Enter" || e.key === " ") && t.matches(".pf-row")) {
         // The feature line is a div with a button's role: Enter and Space open it, and Space is not typed into the composer.
         e.preventDefault();
@@ -511,9 +456,7 @@ export class ChatDashboard {
     void this.previews.subscribe();
     void this.picks.subscribe();
     void this.tests.subscribe();
-    void this.subscribeDrafts();
-    window.addEventListener("focus", this.onWindowFocus);
-    void this.loadRodge(false);
+    this.drafts.start();
     this.render();
   }
 
@@ -682,7 +625,7 @@ export class ChatDashboard {
     // transcript's digest); Joe's strip keeps to the loaded rows, whose pasted
     // images are whole, where the digest's large ones are elided.
     const rows = this.history.rows();
-    this.ensureDrafts(rows.messages);
+    this.drafts.ensure(rows.messages);
     // A card nothing can answer any more is settled, and read as skipped at once, and a card old on arrival
     // draws only once its read says it is held (question-liveness.ts): check first, so apply knows the cards.
     this.liveness.check(this.unreachableOpenCards(rows.messages, now), now);
@@ -706,7 +649,7 @@ export class ChatDashboard {
       this.jarvis ??= new JarvisSource(() => this.schedule());
       this.jarvis.ensure();
       jarvis = { ...this.jarvis.side(state.sessions, this.phone !== null), parked: parkedDraftsOf(state.parkedDrafts) };
-      this.ensureForeignDrafts(jarvis.asks);
+      this.drafts.ensureForeign(jarvis.asks);
       // The transcripts are on this PC: a phone window (or a paired machine's) reads none and keeps the queue's asks only.
       if (!isRemote() && this.phone === null) {
         this.projectFeeds ??= new ProjectFeeds(this.renderer.constructor as new (el: HTMLElement) => ChatRenderer, () => this.schedule());
@@ -718,7 +661,7 @@ export class ChatDashboard {
       this.jarvis = null;
       this.projectFeeds?.dispose();
       this.projectFeeds = null;
-      this.ensureForeignDrafts(undefined);
+      this.drafts.ensureForeign(undefined);
     }
     const subsWaiting = mainChat ? this.subKinds.waiting(subItems.map((i) => i.id)) : undefined;
     this.subsWorking = subItems.filter((i) => i.kind === "working").length;
@@ -745,9 +688,9 @@ export class ChatDashboard {
       testProgress: this.tests.sideData(),
       sessionId: this.renderer.sessionId,
       ended: !!state.sessions.find((s) => s.session_id === this.renderer.sessionId)?.ended_at,
-      draftStore: this.draftStore,
-      foreignDrafts: this.foreignDrafts,
-      rodgeDrafts: this.rodgeList,
+      draftStore: this.drafts.store,
+      foreignDrafts: this.drafts.foreign,
+      rodgeDrafts: this.drafts.rodge,
       sections: readSections(getSettings()),
       // Read with the same cached settings as `sections`, so the Feed's first draw already has Joe's placement.
       feedKinds: feedKindsOf(getSettings()),
@@ -835,122 +778,6 @@ export class ChatDashboard {
     if (state.sessions.find((s) => s.session_id === sid)?.machine) return;
     const { dismissQuestionCardById } = await import("../permission-modal/dismiss-open-questions");
     if (await dismissQuestionCardById(r, sid, id, card ? cardQuestionTexts(card) : [])) flushRenderNow(r);
-  }
-
-  // ---- Draft rows of the Feed ----------------------------------------------------------
-
-  /** Reads the drafts store whenever the chat names a draft the last read did
-   *  not know, so a new draft shows the store's own version label at once. */
-  private ensureDrafts(messages: DashboardRows["messages"]): void {
-    const sid = this.renderer.sessionId;
-    if (!sid) return;
-    // Every row the Feed's draft rows read, those above the loaded page too: a draft
-    // deleted from the store is told apart by its id being asked for.
-    const ids = draftIdsOf(messages);
-    const sig = ids.join(",");
-    if (sig === this.draftSig || Date.now() < this.draftRetryAt) return;
-    this.draftSig = sig;
-    void this.loadDrafts(ids);
-  }
-
-  private async loadDrafts(ids: readonly string[]): Promise<void> {
-    const sid = this.renderer.sessionId;
-    if (!sid) return;
-    const req = ++this.draftReq;
-    try {
-      const view = await invoke<{ drafts: MessageDraft[] }>("list_message_drafts", { sessionId: sid }, { background: true });
-      if (this.disposed || req !== this.draftReq) return;
-      this.draftFails = 0;
-      this.draftStore = { drafts: Array.isArray(view?.drafts) ? view.drafts : [], ids: [...ids], sessionId: sid };
-      this.schedule();
-    } catch (err) {
-      console.warn("[chat-dashboard] list_message_drafts failed", err);
-      if (req !== this.draftReq || ++this.draftFails >= 3) return;
-      const delay = ChatDashboard.draftRetryMs * 2 ** (this.draftFails - 1);
-      this.draftSig = null;
-      this.draftRetryAt = Date.now() + delay;
-      setTimeout(() => this.schedule(), delay + 50);
-    }
-  }
-
-  /** The drafts the Feed's cards look up: this chat's store, then the other projects' drafts the Jarvis Feed shows (its own copy of an id wins). */
-  private cardDrafts(): readonly MessageDraft[] {
-    const own = this.draftStore?.drafts ?? [];
-    if (this.foreignDrafts.length === 0) return own;
-    const have = new Set(own.map((d) => d.id));
-    return [...own, ...this.foreignDrafts.filter((d) => !have.has(d.id))];
-  }
-
-  /** A card edit landed: this chat's store and, on the Jarvis Feed, the writing chats' stores are read again. */
-  private refreshDrafts(): void {
-    void this.loadDrafts(draftIdsOf(this.history.rows().messages));
-    void this.loadForeignDrafts();
-    this.projectFeeds?.refreshDrafts();
-  }
-
-  /** The Jarvis chat's queue names drafts of other projects: their stores are read when that set changes. */
-  private ensureForeignDrafts(asks: readonly { kind: string; chatId: string; storeChat?: string; sourceId: string }[] | null | undefined): void {
-    const own = this.renderer.sessionId;
-    // A draft this chat's own sub wrote in another project sits in that project's store, read through `storeChat`.
-    const storeOf = (a: { chatId: string; storeChat?: string }): string => a.storeChat ?? a.chatId;
-    const drafts = (asks ?? []).filter((a) => a.kind === "draft" && a.sourceId && a.chatId && storeOf(a) && storeOf(a) !== own);
-    const sig = drafts.map((a) => `${storeOf(a)}:${a.sourceId}`).sort().join(",");
-    if (sig === this.foreignSig || (sig !== "" && Date.now() < this.foreignRetryAt)) return;
-    this.foreignSig = sig;
-    this.foreignChats = [...new Set(drafts.map(storeOf))];
-    if (this.foreignChats.length === 0) this.foreignDrafts = [];
-    else void this.loadForeignDrafts();
-  }
-
-  private async loadForeignDrafts(): Promise<void> {
-    const chats = this.foreignChats;
-    if (chats.length === 0) return;
-    const req = ++this.foreignReq;
-    const reads = await Promise.all(chats.map((sessionId) =>
-      invoke<{ drafts: MessageDraft[] }>("list_message_drafts", { sessionId }, { background: true }).then((v) => (Array.isArray(v?.drafts) ? v.drafts : []), () => null)));
-    if (this.disposed || req !== this.foreignReq) return;
-    // A chat whose store could not be read keeps its earlier drafts; the next derive after the pause reads again.
-    if (reads.some((r) => r === null)) {
-      this.foreignSig = "";
-      this.foreignRetryAt = Date.now() + ChatDashboard.draftRetryMs;
-    }
-    const fresh = reads.flatMap((r) => r ?? []);
-    const older = reads.some((r) => r === null) ? this.foreignDrafts.filter((d) => !fresh.some((f) => f.id === d.id)) : [];
-    this.foreignDrafts = [...fresh, ...older];
-    this.schedule();
-  }
-
-  /** Reads rodge's waiting drafts (rodge-list.ts shares the call between chat windows). The Feed draws again only when the rows changed. */
-  private async loadRodge(force: boolean): Promise<void> {
-    let list = await readRodgeDrafts(force);
-    if (this.disposed) return;
-    // An unreadable rodge leaves no cards, except the ones open right now: words typed in one are not taken away
-    // by a failed refresh, and its own Save or Send says what rodge answered.
-    if (list === null) {
-      const open = new Set(this.feed.openRodgeIds());
-      list = this.rodgeList.filter((p) => open.has(p.id));
-    }
-    if (JSON.stringify(list) === JSON.stringify(this.rodgeList)) return;
-    this.rodgeList = list;
-    this.schedule();
-  }
-
-  /** A copy, a card edit or a later revise changes the store: read it again.
-   *  Kebab, not the snake_case name the daemon publishes (see chat-draft-card.ts). */
-  private async subscribeDrafts(): Promise<void> {
-    try {
-      const un = await getTransport().listen("message-drafts-changed", () => {
-        if (this.draftsTimer !== null) return;
-        this.draftsTimer = setTimeout(() => {
-          this.draftsTimer = null;
-          this.refreshDrafts();
-        }, 150);
-      });
-      if (this.disposed) un();
-      else this.unlistenDrafts = un;
-    } catch (err) {
-      console.warn("[chat-dashboard] listen(message-drafts-changed) failed", err);
-    }
   }
 
   /** The Done lines of every day (done-history-modal.ts): the phone menu's History. */
@@ -1139,69 +966,6 @@ export class ChatDashboard {
     const host = this.zoneEls.get("feed")?.el.querySelector<HTMLElement>(".fd-host") ?? null;
     if (zone && zone.id === "feed" && host) this.feed.update(host, zone.state);
     else this.feed.detach();
-  }
-
-  /** Reply on a Feed row: the message box quotes it, and the next send goes where the row's writer
-   *  is (feed-reply.ts): this chat, the sub alone, or this chat when the sub is closed or gone. */
-  private replyToRow(row: FeedRow, sent: () => void, answer?: (text: string) => void): void {
-    const composer = state.composer;
-    const mainId = this.renderer.sessionId;
-    if (!composer || !mainId) return;
-    if (answer) {
-      // A tiny yes/no is answered by its own channel (the answer reaches the asking chat through respond_tiny_question),
-      // so the typed words are the card's answer and not a second message to the chat.
-      const base = replyTargetFor(row, { to: "own", lead: "" }, { sendToSub: async () => {}, onSent: () => {} });
-      composer.setReply({
-        ...base, note: null, lead: null,
-        sendTo: async (blocks) => {
-          const text = blocks.map((b) => (b.type === "text" ? b.text : "")).join("\n").trim();
-          if (!text) throw new Error("Type an answer first");
-          answer(text);
-        },
-      });
-      return;
-    }
-    const ask = row.ask;
-    if (ask && !row.tiny) {
-      // Another project's ask (the Jarvis chat's Feed): a question, permission or secret card is offered in this window
-      // too, so Reply brings it up here; without it (not on screen, held behind another chat's slot) it opens that chat.
-      // Anything else is a message to that chat, quoted the way a reply to this chat is.
-      if (WAITS_IN_ITS_CHAT.has(ask.kind)) {
-        void import("../permission-modal").then((p) => {
-          if (ask.promptId && p.bringUpPrompt(ask.promptId)) return;
-          void import("../session-controls").then((m) => m.openChatById(ask.chatId));
-        });
-        return;
-      }
-      const lead = replyLead(row.verdict || row.text);
-      const base = replyTargetFor(row, { to: "sub", subId: ask.chatId, name: ask.projectName }, { sendToSub: async () => {}, onSent: sent });
-      composer.setReply({
-        ...base, note: `to ${ask.projectName}`,
-        sendTo: (blocks) => {
-          const [first, ...rest] = blocks;
-          const quoted = first?.type === "text" ? [{ ...first, text: `${lead}\n\n${first.text}` }, ...rest] : [{ type: "text" as const, text: lead }, ...blocks];
-          const cwd = String(state.sessions.find((s) => s.session_id === ask.chatId)?.cwd ?? (ask.cwd || "."));
-          return sendToSub(ask.chatId, cwd, quoted, () => `${ask.projectName} is mid-turn. Your message goes out when it finishes.`);
-        },
-      });
-      return;
-    }
-    const reachable = (id: string): boolean => subReachable(state.sessions.find((s) => s.session_id === id), mainId, mergedSubs(this.renderer.subCardPool).has(id));
-    const plan = planReply(row, reachable);
-    composer.setReply(replyTargetFor(row, plan, {
-      sendToSub: async (subId, blocks) => {
-        // The sub can close or merge between the click and the send: a send then would wake it. The strip
-        // is re-planned (now falling back to this chat) and the text goes back to the box for another Enter.
-        if (!reachable(subId)) {
-          this.replyToRow(row, sent);
-          throw new Error("The sub is no longer open");
-        }
-        const name = plan.to === "sub" ? plan.name : "That sub";
-        const cwd = String(state.sessions.find((s) => s.session_id === subId)?.cwd ?? this.renderer.paginator.cwdHint ?? ".");
-        return sendToSub(subId, cwd, blocks, () => `${name} is mid-turn. Your message goes out when it finishes.`);
-      },
-      onSent: sent,
-    }));
   }
 
   /** The status line sits at the foot of the Plan card while that card is
@@ -1436,7 +1200,7 @@ export class ChatDashboard {
       case "plan-pick":
       case "plan-list":
       case "plan-current":
-        this.planNav(name, t);
+        planNav({ el: this.el, ui, plan: this.plan, render: () => this.render() }, name, t);
         return;
       default: return;
     }
@@ -1451,82 +1215,7 @@ export class ChatDashboard {
     if (hadFocus) home.querySelector<HTMLElement>(key)?.focus({ preventScroll: this.phone !== null });
     // The redraw is a new element, so the incoming list plays its one-shot fade here, not from the
     // card's HTML (which would differ on the next draw and replace the card for nothing).
-    if (name === "links-tab" && t.dataset.tab !== shownTab) this.playTabIn();
-  }
-
-  /** Fades the Attachments list in after a tab switch; the class leaves at `animationend` so no later
-   *  class change replays it. */
-  private playTabIn(): void {
-    const list = this.el.querySelector<HTMLElement>(".cdash-links .cdash-llist");
-    if (!list) return;
-    list.classList.add("is-in");
-    list.addEventListener("animationend", () => list.classList.remove("is-in"), { once: true });
-  }
-
-  /** Arrow keys, Home and End move between the Attachments tabs the way a tab list does. */
-  private tabKey(e: KeyboardEvent, t: HTMLElement): void {
-    const tabs = [...(t.closest(".cdash-ltabs")?.querySelectorAll<HTMLElement>(".cdash-ltab") ?? [])];
-    const at = tabs.indexOf(t);
-    if (at < 0) return;
-    const to = e.key === "ArrowRight" ? tabs[(at + 1) % tabs.length] : e.key === "ArrowLeft" ? tabs[(at - 1 + tabs.length) % tabs.length] : e.key === "Home" ? tabs[0] : tabs[tabs.length - 1];
-    if (!to || to === t) return;
-    e.preventDefault();
-    to.focus();
-    this.act("links-tab", to);
-  }
-
-  /** The Plan card's pager: older, newer, a pick from the list, the list itself
-   *  (a toggle back to what it was opened over), and back to the current plan.
-   *  The body slides the way Joe moved. */
-  private planNav(name: string, t: HTMLElement): void {
-    const ui = this.ui;
-    const earlier = this.plan?.earlier ?? [];
-    const idx = ui.planSel === null ? earlier.length : earlier.findIndex((j) => j.key === ui.planSel);
-    let dir: "in-l" | "in-r" = "in-r";
-    switch (name) {
-      case "plan-prev":
-        if (idx <= 0) return;
-        ui.planSel = earlier[idx - 1]!.key;
-        dir = "in-l";
-        break;
-      case "plan-next":
-        ui.planSel = idx + 1 < earlier.length ? earlier[idx + 1]!.key : null;
-        break;
-      case "plan-pick":
-        ui.planSel = t.dataset.key ?? null;
-        ui.planList = false;
-        break;
-      case "plan-list":
-        if (ui.planList) {
-          ui.planList = false;
-          ui.planSel = ui.planListFrom;
-          dir = "in-l";
-        } else {
-          if (earlier.length === 0) return;
-          ui.planListFrom = ui.planSel;
-          ui.planList = true;
-        }
-        break;
-      case "plan-current":
-        ui.planSel = null;
-        ui.planList = false;
-        dir = "in-l";
-        break;
-    }
-    ui.openStep = null;
-    const hadFocus = document.activeElement === t;
-    this.render();
-    const body = this.el.querySelector<HTMLElement>(".cdash-plan .cdash-pbody");
-    if (body) {
-      body.classList.remove("in-l", "in-r");
-      void body.offsetWidth;
-      body.classList.add(dir);
-    }
-    if (ui.planList) this.el.querySelector<HTMLInputElement>(".cdash-pl-search input")?.focus();
-    else if (hadFocus) {
-      const keep = name === "plan-prev" || name === "plan-next" ? name : "plan-list";
-      this.el.querySelector<HTMLElement>(`.cdash-plan [data-act='${keep}']:not([disabled])`)?.focus();
-    }
+    if (name === "links-tab" && t.dataset.tab !== shownTab) playTabIn(this.el);
   }
 
   dispose(): void {
@@ -1554,11 +1243,7 @@ export class ChatDashboard {
     this.previews.dispose();
     this.quickViews.dispose();
     this.history.dispose();
-    window.removeEventListener("focus", this.onWindowFocus);
-    this.unlistenDrafts?.();
-    this.unlistenDrafts = null;
-    if (this.draftsTimer !== null) clearTimeout(this.draftsTimer);
-    this.draftsTimer = null;
+    this.drafts.dispose();
     // A parked dashboard dropped its chrome on park; the pane now shows another chat, whose sheet attribute is not ours to take.
     if (!this.parked) this.dropChromeParts();
     // After the sheet: it returns the transcript to the pane beside the phone's body, which must still be there.
