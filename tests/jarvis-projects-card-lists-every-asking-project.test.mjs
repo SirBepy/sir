@@ -56,6 +56,24 @@ describe("every project with a chat asking Joe has a Projects card row", () => {
     expect(row(sessions, "cv")).toBeUndefined();
   });
 
+  // Joe, 2026-12-30: "why in the world do i have 2 claude conductor rows in projects". A live main chat and a put-away
+  // one of the same project each made an entry, so the put-away one's asking chat drew a second row.
+  it("a live main chat and a put-away main chat of one project share one row that sums both", () => {
+    const sessions = [
+      jarvis,
+      chat("cc-main", "p-cc", CC, { busy: true }),
+      chat("cc-old", "p-cc", `${CC}/.claude/worktrees/old/tree`, { awaiting: "question", hidden_at: "2026-12-29T10:00:00Z" }),
+    ];
+    adoptSubchatsOn("cc-main");
+    adoptSubchatsOn("cc-old");
+    const rows = jarvisProjects(sessions).filter((p) => p.projectId === "p-cc");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].chats.map((c) => c.id).sort()).toEqual(["cc-main", "cc-old"]);
+    const card = deriveJarvisProjects({ asks: [], projects: jarvisProjects(sessions) });
+    expect(card.rows).toHaveLength(1);
+    expect(card.rows[0].seg.asks).toBe(1);
+  });
+
   it("a project that is not put away is listed whole, as before", () => {
     const sessions = [jarvis, chat("cv-asks", "p-cv", CV, { awaiting: "question" }), chat("cv-works", "p-cv", CV, { busy: true })];
     expect(row(sessions, "cv")?.chats.map((c) => c.id).sort()).toEqual(["cv-asks", "cv-works"]);

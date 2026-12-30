@@ -45,6 +45,20 @@ const GROUPS_GAP_MS = 60_000;
 
 const NOTE_OF: Record<JarvisSlot, string> = { asking: "asks you", working: "working", queued: "queued", finished: "finished, not opened yet" };
 
+const SLOT_ORDER: readonly JarvisSlot[] = ["asking", "working", "queued", "finished"];
+
+/** The folder as one spelling: slashes, case and a sub's worktree suffix folded away. */
+const folderKey = (cwd: string): string =>
+  cwd.replace(/\\/g, "/").replace(/\/\.claude\/worktrees\/.*$/i, "").replace(/\/+$/, "").toLowerCase();
+
+/** Two rows stand for one project: the same id on the same machine, or (a main chat with no project id) the same folder. */
+function sameProject(a: Pick<JarvisProject, "projectId" | "machineId" | "cwd">, b: Pick<JarvisProject, "projectId" | "machineId" | "cwd">): boolean {
+  if (a.machineId !== b.machineId) return false;
+  if (a.projectId && b.projectId) return a.projectId === b.projectId;
+  const folder = folderKey(a.cwd);
+  return folder !== "" && folder === folderKey(b.cwd);
+}
+
 /** Every project with an open chat, or a chat that finished inside the day and that Joe has not opened. Put-away
  *  projects stay out, except for a chat that asks Joe: its question card is on the Jarvis window whatever its project's
  *  state, so the project keeps a row with that chat alone (Joe, 2026-12-30: a question for a project with no row). */
@@ -65,6 +79,15 @@ export function jarvisProjects(sessions: readonly Instance[], now: number = Date
       return slot ? [{ id: c.id, name: c.name, isSub: c.isSub, state: slot, note: NOTE_OF[slot] }] : [];
     });
     if (chats.length === 0) continue;
+    // `chatsByProject` makes one entry per main chat, so a project with a live main chat and a put-away one (kept for
+    // its asking chat) arrives twice: the card draws one row per project, the live entry first, the rest folded in.
+    const same = out.find((o) => sameProject(o, p));
+    if (same) {
+      for (const c of chats) if (!same.chats.some((o) => o.id === c.id)) same.chats.push(c);
+      same.chats.sort((a, b) => SLOT_ORDER.indexOf(a.state) - SLOT_ORDER.indexOf(b.state));
+      byKey.set(p.key, same);
+      continue;
+    }
     const project: JarvisProject = { key: p.key, projectId: p.projectId, name: p.name, cwd: p.cwd, machineId: p.machineId, openId: p.openId, chats };
     byKey.set(p.key, project);
     out.push(project);
