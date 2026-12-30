@@ -30,7 +30,7 @@ fn finish_needs_joe(c: &CardEntry) -> bool {
 }
 
 /// Whether the pass may pre-mark this card read: a row the Feed draws that nothing waits on (the
-/// the build-0.2.171 shape of `subNoteRow`, minus the finishes `finish_needs_joe` keeps live).
+/// build-0.2.171 shape of `subNoteRow`, minus the finishes `finish_needs_joe` keeps live).
 fn is_note_row(c: &CardEntry) -> bool {
     if c.retracted || c.id.trim().is_empty() {
         return false;
