@@ -69,7 +69,13 @@ test.describe("view-harness / the Jarvis panel lists every project's previews", 
     await expect(proj.locator("[data-proj-face]")).toHaveCount(1);
     await expect(page.locator(`${PANEL} .pv-pick-name > i.ph:first-child`)).toBeHidden();
     await expect(page.locator(`${PANEL} .pv-kind`)).toBeHidden();
+    await expect(page.locator(`${PANEL} .pv-tri`)).toHaveCount(0);
     await capture(page.locator(`${PANEL} .pv-head`), "jarvis-previews-header");
+    // No chevron: a tint under the pointer marks a trigger as clickable.
+    await proj.hover();
+    await expect.poll(() => proj.evaluate((b) => getComputedStyle(b).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+    await capture(page.locator(`${PANEL} .pv-head`), "jarvis-previews-header-hover");
+    await page.mouse.move(0, 0);
 
     // The page name and the version are one font: they differ by colour alone.
     const fonts = await page.evaluate((p) => {

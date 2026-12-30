@@ -40,25 +40,20 @@ async function openPreview(page: Page, list: ReturnType<typeof meta>[]): Promise
 const VERSIONS = [{ version: 2, created_at: NOW }, { version: 1, created_at: NOW }];
 
 test.describe("view-harness / preview pickers", () => {
-  test("name and version are chipless triggers with a corner triangle", async ({ page }) => {
+  test("name and version are chipless triggers with no chevron, tinted under the pointer", async ({ page }) => {
     await openPreview(page, [meta("plan", 3, VERSIONS), meta("other", 1)]);
+    const bg = (sel: string) => page.locator(`${PANEL} ${sel}`).evaluate((btn) => getComputedStyle(btn).backgroundColor);
     for (const sel of [".pv-pick-name", ".pv-pick-ver"]) {
-      const info = await page.locator(`${PANEL} ${sel}`).evaluate((btn) => {
-        const cs = getComputedStyle(btn);
-        const tri = btn.querySelector<HTMLElement>(".pv-tri")!.getBoundingClientRect();
-        const box = btn.getBoundingClientRect();
-        return {
-          border: cs.borderTopWidth, bg: cs.backgroundColor,
-          triRight: box.right - tri.right, triBottom: box.bottom - tri.bottom, triW: tri.width, boxH: box.height,
-        };
-      });
+      const info = await page.locator(`${PANEL} ${sel}`).evaluate((btn) => ({ border: getComputedStyle(btn).borderTopWidth, cursor: getComputedStyle(btn).cursor }));
       expect(info.border).toBe("0px");
-      expect(info.bg).toBe("rgba(0, 0, 0, 0)");
-      // In the bottom-right corner: hugging the right edge, in the lower half.
-      expect(info.triRight).toBeLessThanOrEqual(6);
-      expect(info.triBottom).toBeLessThanOrEqual(info.boxH / 2);
-      expect(info.triW).toBeGreaterThan(0);
+      expect(info.cursor).toBe("pointer");
+      expect(await bg(sel)).toBe("rgba(0, 0, 0, 0)");
+      // The tint under the pointer is what marks it as clickable.
+      await page.locator(`${PANEL} ${sel}`).hover();
+      await expect.poll(() => bg(sel)).not.toBe("rgba(0, 0, 0, 0)");
+      await page.mouse.move(0, 0);
     }
+    await expect(page.locator(`${PANEL} .pv-tri`)).toHaveCount(0);
     await expect(page.locator(`${PANEL} .pv-ver`)).toHaveText("Latest");
     await capture(page.locator(`${PANEL} .pv-head`), "preview-picker-header");
   });
@@ -66,7 +61,7 @@ test.describe("view-harness / preview pickers", () => {
   test("a lone preview with no versions shows a plain name and no version picker", async ({ page }) => {
     await openPreview(page, [meta("plan", 1)]);
     await expect(page.locator(`${PANEL} .pv-pick-ver`)).toBeHidden();
-    await expect(page.locator(`${PANEL} .pv-pick-name .pv-tri`)).toBeHidden();
+    await expect(page.locator(`${PANEL} .pv-pick-name`)).toHaveAttribute("data-single", "");
   });
 
   test("the version list opens under the trigger and picking an older one shows its label", async ({ page }) => {

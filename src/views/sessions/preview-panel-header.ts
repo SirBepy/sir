@@ -36,10 +36,10 @@ export function renderShell(root: HTMLElement): void {
         <button type="button" class="icon-btn pv-back" data-act="back" title="Back to the shared mockup" hidden><i class="ph ph-arrow-left"></i></button>
         <button type="button" class="pv-pick pv-pick-proj" data-act="projects" title="Switch project" hidden></button>
         <button type="button" class="pv-pick pv-pick-name" data-act="previews" title="Switch preview" data-single>
-          <i class="ph ph-monitor-play"></i><span class="pv-name">No previews yet</span><i class="ph-fill ph-caret-down pv-tri"></i>
+          <i class="ph ph-monitor-play"></i><span class="pv-name">No previews yet</span>
         </button>
         <button type="button" class="pv-pick pv-pick-ver" data-act="versions" title="Switch version" hidden>
-          <span class="pv-ver">Latest</span><i class="ph-fill ph-caret-down pv-tri"></i>
+          <span class="pv-ver">Latest</span>
         </button>
         <span class="pv-kind" hidden></span>
         <span class="pv-grow"></span>
@@ -71,7 +71,7 @@ export function renderHeader(root: HTMLElement, sel: PreviewSelection): void {
   if (projectBtn) {
     projectBtn.hidden = !hub;
     if (hub) {
-      projectBtn.innerHTML = `${groupFaceHtml(group?.tag ?? null)}<i class="ph-fill ph-caret-down pv-tri"></i>`;
+      projectBtn.innerHTML = groupFaceHtml(group?.tag ?? null);
       void hydrateProjectTechIcons(projectBtn);
       projectBtn.title = group?.tag ? `Project: ${group.tag.project}` : "Switch project";
       projectBtn.toggleAttribute("data-single", groups.length <= 1);

@@ -64,24 +64,27 @@
   min-width: 0;
 }
 
-/* The preview name and its version are two plain dropdown triggers (Joe,
-   2026-10-30: no chip, a small down triangle in the bottom-right corner marks
-   each as a dropdown). */
+/* The project, the preview name and its version are plain dropdown triggers: no chip and no chevron, a tint under
+   the pointer says each is clickable (Joe, 2026-12-30: "if you hover over it you can clearly see that it's
+   something that's clickable"). */
 .pv-pick {
   position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  padding: 6px 12px 6px 2px;
+  padding: 6px 8px;
   border: 0;
+  border-radius: 8px;
   background: transparent;
   color: var(--color-text);
   font: inherit;
   cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .pv-pick:hover {
+  background: color-mix(in srgb, var(--color-primary) 16%, transparent);
   color: var(--color-primary);
 }
 
@@ -123,22 +126,10 @@
   display: none;
 }
 
-.pv-tri {
-  position: absolute;
-  right: 2px;
-  bottom: 3px;
-  font-size: 8px;
-  color: var(--color-text-muted);
-}
-
 /* One preview and no versions leaves nothing to pick, so it is a plain label. */
 .pv-pick[data-single] {
   cursor: default;
   pointer-events: none;
-}
-
-.pv-pick[data-single] .pv-tri {
-  display: none;
 }
 
 /* A push landed on a page other than the one in view; the view stays put and
