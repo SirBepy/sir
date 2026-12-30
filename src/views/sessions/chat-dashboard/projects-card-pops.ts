@@ -22,6 +22,7 @@ import { PopoverShell } from "../statusbar-popover-shell";
 import { CommitsPane } from "../commits-pane";
 import { BACKLOG_OPEN_EVENT, requestTodoOpen } from "../backlog-panel/backlog-open-event";
 import { DONE_SHOWN, fillShortAgo, listHtml } from "./features-html";
+import { chatRowsHtml } from "./features-popup";
 import { collectSubItems } from "./subs-source";
 import { homedIn } from "../chats-by-project-model";
 import { arrowsHtml, face } from "./jarvis-zones";
@@ -95,13 +96,40 @@ export function planState(project: JarvisProject, sessions: readonly Instance[],
   return { rows, done };
 }
 
-function planHtml(ref: ProjectRef, st: FeaturesState): string {
+function planListHtml(st: FeaturesState): string {
+  return listHtml(st, { open: null, slots: trailSlots(PLAN_LINE_PX), selOf: activeChatOf });
+}
+
+function planHtml(ref: ProjectRef, list: string): string {
   const p = ref.project;
   // A group's home row stands for the group, so its panels carry the group's name.
   const name = p.group?.name ?? p.name;
   return `<h4 class="cdash-h jpc-plan-h">${face(p, "jpc-hface")}<span class="cdash-h-t">${esc(name)}</span>`
     + `<button type="button" class="jpc-hopen" data-jpc="open" aria-label="Open ${esc(name)}">Open<i class="ph ph-arrow-right" aria-hidden="true"></i></button></h4>`
-    + `<div class="pf-host"><div class="pf-list">${listHtml(st, { open: null, slots: trailSlots(PLAN_LINE_PX), selOf: activeChatOf })}</div></div>`;
+    + `<div class="pf-host"><div class="pf-list">${list}</div></div>`;
+}
+
+/** The selector that finds the list line holding focus again after the list was rebuilt, or null when focus is elsewhere. */
+function focusedLine(list: HTMLElement): string | null {
+  const a = document.activeElement;
+  if (!(a instanceof HTMLElement) || !list.contains(a)) return null;
+  if (a.classList.contains("pf-pop-row")) return `.pf-pop-row[data-key="${CSS.escape(a.dataset.key ?? "")}"]`;
+  const feat = a.closest<HTMLElement>(".pf-feat")?.dataset.feat;
+  if (!feat) return null;
+  const within = `.pf-feat[data-feat="${CSS.escape(feat)}"] `;
+  if (a.classList.contains("pf-fold")) return `${within}.pf-fold`;
+  if (a.dataset.chat) return `${within}.pf-ti[data-chat="${CSS.escape(a.dataset.chat)}"]`;
+  return `${within}.pf-row`;
+}
+
+/** A feature's chats listed under its line, the way the Plan card's +N lists them (the fold button names the line). */
+function foldChatsInto(list: HTMLElement, st: FeaturesState, key: string | null): void {
+  for (const open of list.querySelectorAll(".pf-fold[aria-expanded='true']")) open.setAttribute("aria-expanded", "false");
+  const row = key === null ? undefined : [...st.rows, ...(st.done ?? [])].find((r) => r.key === key);
+  const feat = row ? list.querySelector<HTMLElement>(`.pf-feat[data-feat="${CSS.escape(row.key)}"]`) : null;
+  if (!row || !feat) return;
+  feat.insertAdjacentHTML("beforeend", `<div class="pf-fold-list" role="group" aria-label="${row.chats.length} chats">${chatRowsHtml(row.chats, activeChatOf(row).id)}</div>`);
+  feat.querySelector(".pf-fold")?.setAttribute("aria-expanded", "true");
 }
 
 /** The branch and what it holds: commits to push and pull, or no upstream (a git panel opens only from a drawn chip). */
@@ -159,6 +187,11 @@ export class ProjectsCardPops {
   /** The open panel came from the keyboard (Enter or Space on a focused row or chip). */
   private kbd = false;
   private refs = new Map<string, ProjectRef>();
+  /** The open Plan panel's element and the list html it last drew: a pass whose html differs patches the list in place. */
+  private panel: HTMLElement | null = null;
+  private planSig = "";
+  /** The feature whose chats the open Plan panel lists under its line (its +N was clicked). */
+  private fold: string | null = null;
   private pane = new CommitsPane({
     paint: (html, wire) => this.paintGit(html, wire),
     header: () => {
@@ -218,6 +251,32 @@ export class ProjectsCardPops {
   /** Every pass of the dashboard, drawn or not: the rows the panels read their project from. */
   setRows(refs: readonly ProjectRef[]): void {
     this.refs = new Map(refs.map((r) => [r.project.key, r]));
+    this.refreshPlan(false);
+  }
+
+  /** The open Plan panel draws the project's chats as they are now. It patches its list in place, never through
+   *  shell.open, so no entrance animation replays, focus stays on its line and the panel does not close. */
+  private refreshPlan(force: boolean): void {
+    const o = this.open;
+    const list = o?.pop === "plan" ? this.panel?.querySelector<HTMLElement>(".pf-list") : null;
+    const ref = o ? this.refs.get(o.key) : undefined;
+    if (!o || !this.panel || !list || !ref) return;
+    const st = planState(ref.project, state.sessions);
+    const html = planListHtml(st);
+    if (!force && html === this.planSig) return;
+    this.planSig = html;
+    const top = list.scrollTop;
+    const line = focusedLine(list);
+    list.innerHTML = html;
+    foldChatsInto(list, st, this.fold);
+    // A feature that left the list takes its opened chats with it.
+    if (!list.querySelector(".pf-fold-list")) this.fold = null;
+    fillShortAgo(this.panel);
+    list.scrollTop = top;
+    if (line) list.querySelector<HTMLElement>(line)?.focus({ preventScroll: true });
+    // The panel's height followed its lines; the redraw's own sync puts it beside a moved row after this.
+    const row = this.anchorOf(o.key, "plan");
+    if (row?.isConnected) placeBeside(this.panel, row);
   }
 
   /** Before the card's html is replaced: returns what puts its list's scroll and its focused row or chip back. */
@@ -287,7 +346,8 @@ export class ProjectsCardPops {
         });
       return;
     }
-    this.paint(anchor, planHtml(ref, planState(ref.project, state.sessions)), "cdash-zone cdash-card cdash-plan is-features jpc-pop jpc-pop-plan");
+    this.planSig = planListHtml(planState(ref.project, state.sessions));
+    this.paint(anchor, planHtml(ref, this.planSig), "cdash-zone cdash-card cdash-plan is-features jpc-pop jpc-pop-plan");
   }
 
   private paint(anchor: HTMLElement, html: string, className: string): void {
@@ -301,6 +361,7 @@ export class ProjectsCardPops {
         const shown = this.refs.get(opened.key)?.project;
         el.setAttribute("aria-label", `${shown?.group?.name ?? shown?.name ?? ""} ${opened.pop}`);
         fillShortAgo(el);
+        this.panel = el;
         el.addEventListener("click", (e) => this.onPanelClick(e, opened.key));
         focusInto(el, this.kbd);
       },
@@ -339,8 +400,18 @@ export class ProjectsCardPops {
       else if (jpc.dataset.jpc === "all-todos") void inChat(openId, () => window.dispatchEvent(new CustomEvent(BACKLOG_OPEN_EVENT)));
       return;
     }
-    const chat = t.closest<HTMLElement>("[data-act='pf-chat']")?.dataset.chat;
-    const feat = t.closest<HTMLElement>("[data-act='pf-feat'], [data-act='pf-fold']")?.dataset.feat;
+    // A feature's +N lists its chats under its line (a second click shuts the list); a chat in that list opens.
+    const fold = t.closest<HTMLElement>("[data-act='pf-fold']")?.dataset.feat;
+    if (fold) {
+      // The list is rebuilt under the click, so its target leaves the panel: the shell's outside-click check would read
+      // that as a click outside and close the panel.
+      e.stopPropagation();
+      this.fold = this.fold === fold ? null : fold;
+      this.refreshPlan(true);
+      return;
+    }
+    const chat = t.closest<HTMLElement>("[data-act='pf-chat']")?.dataset.chat ?? t.closest<HTMLElement>(".pf-pop-row")?.dataset.key;
+    const feat = t.closest<HTMLElement>("[data-act='pf-feat']")?.dataset.feat;
     let id = chat ?? null;
     if (!id && feat) {
       const st = planState(ref.project, state.sessions);
@@ -361,6 +432,8 @@ export class ProjectsCardPops {
   private closed(): void {
     const was = this.open;
     this.open = null;
+    this.panel = null;
+    this.fold = null;
     this.gen++;
     this.pane.close();
     if (!was) return;

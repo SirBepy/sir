@@ -7,7 +7,8 @@
 // asserts: src/views/sessions/chat-dashboard/chat-dashboard.css
 // asserts: src/shared/project-icon-fit.ts, src/shared/projects.ts
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { openJarvis } from "./visual-review-scenes";
+import { sessionInstance } from "./harness";
+import { JARVIS_ROWS, openJarvis } from "./visual-review-scenes";
 
 // The Jarvis chat's screen (docs/design/jarvis-dashboard/plan.md slice S4, .for_bepy/jarvis-home-build/plan.md rounds
 // R5a and R7): every project's asks are Feed cards that sort above the news, beside the Projects card. There is no
@@ -179,6 +180,61 @@ test("desktop: a row opens its Plan list beside the card, and Escape closes it",
   // A second click on the same row closes it.
   await cc.click({ position: { x: 200, y: 10 } });
   await expect(pops(page)).toHaveCount(0);
+});
+
+/** A running Landing page sub of Sir site: enough of them fold the line's trail into a +N. */
+const landingSub = (n: number) => sessionInstance({
+  session_id: `st${n}`, name: `Landing page sub ${n} build`, pid: 930 + n, cwd: "C:/Projects/sir-site", project_id: "p-site", busy: true,
+  awaiting: null, subchat_of: "site", started_at: new Date(Date.now() - 20 * 60_000).toISOString(),
+} as never);
+const MANY_LANDING = [...JARVIS_ROWS, ...[3, 4, 5, 6, 7, 8, 9, 10].map(landingSub)];
+
+test("desktop: an open Plan panel redraws its lines when a chat changes, without closing", async ({ page }) => {
+  await openJarvis(page, "desktop", {});
+  await row(page, "conductor").click({ position: { x: 200, y: 10 } });
+  const plan = page.locator(".jpc-pop.jpc-pop-plan");
+  const icon = plan.locator('.pf-ti[data-chat="cc2"]');
+  await expect(icon).toHaveAttribute("data-st", "working");
+  await plan.evaluate((el) => { (el as HTMLElement & { __mark?: string }).__mark = "same panel"; });
+  // The instance list answers with cc2 waiting for its turn, then the daemon says the list changed.
+  await page.evaluate(async () => {
+    const w = window as unknown as { __TAURI__: { core: { invoke: (c: string) => Promise<Array<Record<string, unknown>>> } }; __ccListeners: Map<string, Set<(e: { payload: unknown }) => void>> };
+    for (const cmd of ["list_instances", "get_active_sessions"]) {
+      const cc2 = (await w.__TAURI__.core.invoke(cmd)).find((r) => r.session_id === "cc2")!;
+      cc2.busy = false;
+      cc2.progress = { plan: null, state_since: null, waiting_for: "Conductor build", waits_on: [] };
+    }
+    w.__ccListeners.get("instances-changed")?.forEach((cb) => cb({ payload: [] }));
+  });
+  await expect(icon).toHaveAttribute("data-st", "queued");
+  // The same panel element, still open: nothing closed and reopened it.
+  await expect(plan).toHaveCount(1);
+  expect(await plan.evaluate((el) => (el as HTMLElement & { __mark?: string }).__mark)).toBe("same panel");
+});
+
+test("desktop: a +N fold inside the Plan panel lists the line's chats, and a click on one opens that chat", async ({ page }) => {
+  // In the Chats view, so a chat picked from the panel opens in its pane.
+  await openJarvis(page, "desktop", { inChats: true, invoke: { list_instances: MANY_LANDING, get_active_sessions: MANY_LANDING } });
+  await row(page, "sir-site").click({ position: { x: 200, y: 10 } });
+  const plan = page.locator(".jpc-pop.jpc-pop-plan");
+  const fold = plan.locator(".pf-fold");
+  await expect(fold).toHaveCount(1);
+  await expect(plan.locator(".pf-pop-row")).toHaveCount(0);
+  await fold.click();
+  // The panel stays open and the line's chats hang under it.
+  await expect(plan).toHaveCount(1);
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
+  const chats = plan.locator(".pf-fold-list .pf-pop-row");
+  await expect(chats.first()).toBeVisible();
+  expect(await chats.count()).toBeGreaterThanOrEqual(8);
+  await expect(chats.locator("xpath=self::*[@data-key='st5']")).toContainText("Landing page sub 5 build");
+  // A second click on the +N shuts the list.
+  await fold.click();
+  await expect(plan.locator(".pf-fold-list")).toHaveCount(0);
+  await fold.click();
+  await plan.locator('.pf-pop-row[data-key="st5"]').click();
+  await expect(pops(page)).toHaveCount(0);
+  await expect.poll(() => page.evaluate(async () => (await import("/views/sessions/state.ts")).state.selectedId)).toBe("st5");
 });
 
 test("desktop: the git chip lists the branch's commits and an outside click closes it", async ({ page }) => {
