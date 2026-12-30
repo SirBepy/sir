@@ -312,13 +312,33 @@ async fn another_phones_hidden_line_does_not_make_this_phones_vanish_phone_hidde
     r.observe(1_000, &[phone_view("a", false, 2, "phone-a")]);
     r.run_until(10_000).await;
     r.observe(10_000, &[phone_view("a", true, 2, "phone-a")]);
+    r.watch.lock().phone_line("phone-a", &format!("{} page visible", iso(300)));
     r.watch.lock().phone_line("phone-b", &format!("{} page hidden", iso(500)));
     r.run_until(10_000 + PHONE_WAIT_MS).await;
     let recs = records(dir.path());
     let close = of(&recs, "incident_close");
     assert_eq!(close[0]["verdict"], "unknown");
-    assert_eq!(close[0]["dev"], Value::Null);
-    assert_eq!(close[0]["phone"], serde_json::json!([]));
+    assert_eq!(close[0]["dev"], "phone-a");
+    assert_eq!(close[0]["phone"], serde_json::json!(["visible"]));
+}
+
+/// The session's device is the install id from `Hello`, the journal's is the paired-device id:
+/// when no journal line ever carried the incident's device the two are different ids, and the
+/// phone's lines must still count (never silently dropped).
+#[tokio::test]
+async fn journal_lines_under_another_id_still_count_when_none_matches_the_sessions_device() {
+    let dir = tempfile::tempdir().unwrap();
+    let r = rig(dir.path(), sample(Some(2), true));
+    r.observe(0, &[phone_view("a", true, 2, "install-a")]);
+    r.observe(1_000, &[phone_view("a", false, 2, "install-a")]);
+    r.run_until(10_000).await;
+    r.observe(10_000, &[phone_view("a", true, 2, "install-a")]);
+    r.watch.lock().phone_line("registry-7", &format!("{} page hidden", iso(500)));
+    r.run_until(10_000 + PHONE_WAIT_MS).await;
+    let recs = records(dir.path());
+    let close = of(&recs, "incident_close");
+    assert_eq!(close[0]["verdict"], "phone_hidden");
+    assert_eq!(close[0]["dev"], "registry-7");
 }
 
 /// The same line from the vanished phone itself still counts.

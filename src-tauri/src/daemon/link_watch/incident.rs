@@ -174,14 +174,6 @@ struct Incident {
     ended: Option<(u64, Ended)>,
 }
 
-impl Incident {
-    /// Whether a journal line came from this incident's phone. A phone that names no
-    /// device (an older APK) cannot be told apart, so every phone's lines count.
-    fn is_phone(&self, e: &PhoneEvent) -> bool {
-        self.device.as_deref().is_none_or(|d| d == e.dev)
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PhoneKind {
     Hidden,
@@ -617,7 +609,7 @@ impl Tracker {
             .phone
             .iter()
             .rev()
-            .filter(|e| inc.is_phone(e))
+            .filter(|e| self.is_phone(inc, e))
             .find(|e| e.t <= start + CLOSE_REASON_MS && matches!(e.kind, PhoneKind::Hidden | PhoneKind::Visible));
         if last_visibility.is_some_and(|e| e.kind == PhoneKind::Hidden) {
             return (Verdict::PhoneHidden, "page hidden".into());
@@ -656,7 +648,19 @@ impl Tracker {
     /// The journal lines of the incident's own phone inside the window: a second paired
     /// phone's `page hidden` says nothing about why this one vanished.
     fn phone_in<'a>(&'a self, inc: &'a Incident, from: u64, to: u64) -> impl Iterator<Item = &'a PhoneEvent> {
-        self.phone.iter().filter(move |e| e.t >= from && e.t <= to && inc.is_phone(e))
+        self.phone.iter().filter(move |e| e.t >= from && e.t <= to && self.is_phone(inc, e))
+    }
+
+    /// Whether a journal line came from this incident's phone. The session's device is the
+    /// install id the phone named in its `Hello`; a journal line is keyed by the paired-device
+    /// id its token belongs to (`methods/link_journal.rs`). Where the two are the same id the
+    /// lines are told apart per phone. Where no line ever carried the incident's device they are
+    /// different ids (or the phone names none), so every phone's lines count rather than none.
+    fn is_phone(&self, inc: &Incident, e: &PhoneEvent) -> bool {
+        match inc.device.as_deref() {
+            Some(d) if self.phone.iter().any(|p| p.dev == d) => d == e.dev,
+            _ => true,
+        }
     }
 }
 
