@@ -18,6 +18,18 @@ describe("the header avatar's status", () => {
     }
   });
 
+  // pc-2058: a box-shadow animation costs ~60 style recalcs a second on the main thread while a chat
+  // works (measured with CDP RecalcStyleCount), so the pulse may only touch opacity or transform.
+  it("pulses with opacity or transform only, never box-shadow or another paint property", () => {
+    const frames = [...css.matchAll(/@keyframes\s+header-char-pulse\s*\{([\s\S]*?\})\s*\}/g)];
+    expect(frames).toHaveLength(1);
+    const props = [...frames[0][1].matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]);
+    expect(props.length).toBeGreaterThan(0);
+    for (const p of props) expect(["opacity", "transform"], p).toContain(p);
+    const users = css.match(/animation\s*:\s*header-char-pulse/g) ?? [];
+    expect(users.length).toBeGreaterThan(0);
+  });
+
   it.each(["st-question", "st-waiting", "st-rate-limited", "st-external", "st-done", "st-your-turn", "st-working", "st-attention"])(
     "%s tints the icon itself",
     (st) => {
