@@ -9,6 +9,7 @@ import { openCounts, PREVIEW_SLUG_RE, type MessageKind } from "../chat-message-k
 import { ticketIdIn } from "./topic-keys";
 import { isOwnMessage, messageKindOf } from "./plan-record";
 import { AUQ_SKIPPED_TEXT, extractAuqAnswerText } from "../chat-event-to-message";
+import { blocksToText } from "../content-blocks";
 import { buildAnswerItems, isLivePending, type AnswerItem } from "./answers-model";
 import type { FeedCandidate, FeedState, FeedWriter } from "./feed-model";
 import { feedStateOf } from "./topic-feed";
@@ -347,9 +348,30 @@ function visualsOf(m: RenderedMessage): { visuals?: Visual[] } {
   return m.card?.visuals?.length ? { visuals: m.card.visuals } : {};
 }
 
-/** The project a message of this chat says it is about, as the one field a Feed candidate carries it in (nothing when it names none). */
-function projectTagOf(m: RenderedMessage): { projectTag?: string } {
-  return m.card?.project ? { projectTag: m.card.project } : {};
+/** The folder a project's draft box tags its ask with (`jarvisTag` in project-main-chats.ts: "For project X (path):"). */
+const ASK_TAG_RE = /^\s*For project [^\n]*?\(([^)\n]+)\):/;
+
+/** For each row, the project folder named by the latest tagged ask of Joe's at or before it. A tag rides a turn until Joe
+ *  speaks again, so a reply to an untagged follow-up never wears the earlier ask's project. */
+function askTagsByRow(msgs: readonly RenderedMessage[]): (string | undefined)[] {
+  const tags: (string | undefined)[] = new Array(msgs.length);
+  let current: string | undefined;
+  msgs.forEach((m, i) => {
+    if (m.kind === "user" && !m.authorSessionId) {
+      const text = m.text ?? blocksToText(m.content ?? []);
+      current = ASK_TAG_RE.exec(text)?.[1]?.trim() || undefined;
+    }
+    tags[i] = current;
+  });
+  return tags;
+}
+
+/** The project a message of this chat says it is about, as the one field a Feed candidate carries it in (nothing when it names
+ *  none): the `project` it passed to send_message, else the folder of the "For project X (path):" ask it answers, so Jarvis's
+ *  answer to a project's own box wears that project's icon even when the model forgot to name it. */
+function projectTagOf(m: RenderedMessage, asked?: string): { projectTag?: string } {
+  const tag = m.card?.project || asked;
+  return tag ? { projectTag: tag } : {};
 }
 
 /** The fold fields of a sub's blocker row: the stamped message, else the sub's task line, else nothing to read. */
@@ -386,11 +408,12 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
   const touch = lastJoeTouch(msgs, typed);
   const own: FeedWriter = { id: input.sessionId ?? null, name: "this chat", own: true };
   const turns = turnKeys(msgs);
+  const askTags = askTagsByRow(msgs);
   const rowAt = new Map<RenderedMessage, number>();
   msgs.forEach((m, i) => rowAt.set(m, i));
   const cands: FeedCandidate[] = [];
   const base = (m: RenderedMessage, i: number, key: string) => ({
-    key, at: rowMs(m), order: i, turn: turns[i] ?? null, writer: own, live: false, contextKey: m.id ?? null, ...detailsOf(m), ...visualsOf(m), ...projectTagOf(m),
+    key, at: rowMs(m), order: i, turn: turns[i] ?? null, writer: own, live: false, contextKey: m.id ?? null, ...detailsOf(m), ...visualsOf(m), ...projectTagOf(m, askTags[i]),
   });
 
   for (const item of answerItems(ctx)) {
@@ -416,7 +439,7 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
       joeText: item.author ? item.stamp?.joe?.text ?? (item.typed || null) : null,
       // No message of Joe's anywhere: the fold says what the sub was started for instead of staying empty.
       startedFor: item.author && !item.stamp?.joe && !item.askId && !item.typed ? item.stamp?.startedFor ?? null : null,
-      ...detailsOf(item.message), ...visualsOf(item.message), ...(item.author ? {} : projectTagOf(item.message)),
+      ...detailsOf(item.message), ...visualsOf(item.message), ...(item.author ? {} : projectTagOf(item.message, askTags[i])),
     });
   }
 

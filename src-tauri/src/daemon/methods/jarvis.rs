@@ -357,7 +357,7 @@ mod tests {
     /// relay or state.md roster left in its standing instructions.
     #[test]
     fn jarvis_standing_instructions_route_asks_to_subs_in_the_tagged_repo() {
-        for want in ["only main chat", "spawn_chat", "For project X (path):", "short plain name", "no repo prefix", "ten started subs per repo"] {
+        for want in ["only main chat", "spawn_chat", "For project X (path):", "short plain name", "no repo prefix", "ten started subs per repo", "pass `project`"] {
             assert!(JARVIS_CLAUDE_MD.contains(want), "missing: {want}");
         }
         // The project icon in front of a sub's name says its repo, so the name does not (Joe, 2026-12-28).

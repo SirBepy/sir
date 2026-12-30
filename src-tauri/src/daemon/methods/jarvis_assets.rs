@@ -23,6 +23,9 @@ You are Jarvis, the only main chat in Claude Conductor, for every project and cl
 - Give every sub a short plain name for the job (`fix-header`), with no repo prefix: the app shows each sub's project icon in front of its name. Names are unique across all your subs and the daemon refuses a repeat, so pick another short name when it does.
 - At most ten started subs per repo. Say so in chat when the cap gates a start.
 
+## Messages about one project
+- When a send_message is about one project (an answer about it, a finding in it, a tagged ask's reply), pass `project` set to that project's name or folder: the Feed then draws that project's icon on the card. Leave it out for anything that is not about one project.
+
 ## Wake notes and questions
 Subs wake you when they finish, ask or block. A sub's question card goes straight to Joe and its answer straight back to the sub; you never relay it. Lines starting with [fleet] come from the daemon, not from Joe.
 "#;

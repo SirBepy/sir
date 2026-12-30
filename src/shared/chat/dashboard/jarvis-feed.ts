@@ -96,11 +96,44 @@ export function projectOfTag(tag: string, side: JarvisSide): FeedProjectRef | nu
   return hit && only.size === 1 ? { cwd: hit.cwd, projectName: hit.name, machineId: hit.machineId, openId: hit.openId } : null;
 }
 
+/** Shortest project name that counts as a mention: a three-letter name ("app", "sir") is a plain word in most sentences. */
+const MIN_MENTION_CHARS = 4;
+
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** The one listed project a row's own words talk about, by name or folder name as a whole word ("hubbub", "Sir Piggy",
+ *  "claude_conductor" also as "claude conductor"). Null when it names none or more than one: a name that sits inside a longer
+ *  matched one ("Sir" in "Sir Piggy") does not count, but two different projects in one sentence leave the card plain. */
+export function projectMentionedIn(words: string, side: JarvisSide, jarvisId: string | null | undefined): FeedProjectRef | null {
+  const hay = words.toLowerCase();
+  const found = new Map<string, { len: number; ref: FeedProjectRef }>();
+  for (const p of side.projects) {
+    if (p.openId === jarvisId) continue;
+    const leaf = folderKey(p.cwd).split("/").pop() ?? "";
+    for (const raw of [p.name.trim(), leaf]) {
+      const name = raw.toLowerCase();
+      if (name.length < MIN_MENTION_CHARS) continue;
+      const spaced = name.replace(/[_-]+/g, " ");
+      const re = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${escapeRe(name)}|${escapeRe(spaced)})(?![\\p{L}\\p{N}_])`, "u");
+      if (re.test(hay) && (found.get(p.openId)?.len ?? 0) < name.length) found.set(p.openId, { len: name.length, ref: { cwd: p.cwd, projectName: p.name, machineId: p.machineId, openId: p.openId } });
+    }
+  }
+  const hits = [...found.values()];
+  const names = hits.map((h) => h.ref.projectName.toLowerCase());
+  const outer = hits.filter((_h, i) => !names.some((n, j) => j !== i && n.length > names[i]!.length && n.includes(names[i]!)));
+  return outer.length === 1 ? outer[0]!.ref : null;
+}
+
 /** A tiny yes/no another project's chat asked: its card names that project, and its face opens it. Jarvis's own stay as they are,
- *  unless the message says which project it is about (`projectTag`: Jarvis's answer to a question about one). */
+ *  unless the message says which project it is about (`projectTag`: Jarvis's answer to a question about one, or the project of the
+ *  ask it answers) or, with no tag, its words name exactly one listed project. */
 function withProject<C extends FeedCandidate>(c: C, side: JarvisSide, jarvisId: string | null | undefined): C {
   const tagged = c.projectTag ? projectOfTag(c.projectTag, side) : null;
   if (tagged && tagged.openId !== jarvisId) return { ...c, project: tagged };
+  if (!c.projectTag && c.writer.own && !c.tiny) {
+    const named = projectMentionedIn(`${c.verdict ?? ""}\n${c.text ?? ""}`, side, jarvisId);
+    if (named) return { ...c, project: named };
+  }
   const asker = c.tiny?.asker;
   if (asker) {
     if (asker === jarvisId) return c;

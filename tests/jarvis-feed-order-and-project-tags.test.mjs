@@ -161,6 +161,59 @@ describe("a message's project tag", () => {
     expect(tagged.writer).toEqual(own);
   });
 
+  // Joe, 2026-12-30: "you literally talked about Sir Piggy, so shouldn't I have had that project icon."
+  describe("when the model names no project", () => {
+    const withSide = {
+      ...side,
+      projects: [
+        ...side.projects,
+        { key: "m-sir", projectId: "p3", name: "Sir", cwd: "C:/Users/tecno/Desktop/Projects/sir", machineId: null, openId: "m-sir", chats: [] },
+        { key: "m-piggy", projectId: "p4", name: "Sir Piggy", cwd: "C:/Users/tecno/Desktop/Projects/sir_piggy", machineId: null, openId: "m-piggy", chats: [] },
+        { key: "m-cc", projectId: "p5", name: "claude_conductor", cwd: "C:/Users/tecno/Desktop/Projects/claude_conductor", machineId: null, openId: "m-cc", chats: [] },
+      ],
+    };
+    const rowFor = (verdict, text) => withJarvisAsks([cand("m", "answer", at(0, 18), { verdict, text })], withSide, "jarvis")[0];
+
+    it("faces the one project its words name, by name or folder, as a whole word", () => {
+      expect(rowFor("Nothing real", "On Dec 29 the Sir Piggy chat said it was waiting.").project?.openId).toBe("m-piggy");
+      expect(rowFor("hubbub is done", "Nothing else.").project?.openId).toBe("m-hub");
+      expect(rowFor("Chat done", "The claude conductor chat has nothing to do.").project?.openId).toBe("m-cc");
+    });
+
+    it("draws no face when two projects are named, none, or only part of a word", () => {
+      expect(rowFor("Both", "hubbub and claude_conductor both finished.").project).toBeUndefined();
+      expect(rowFor("Plain", "Nothing about a project here.").project).toBeUndefined();
+      expect(rowFor("Plain", "The hubbubs of the city.").project).toBeUndefined();
+    });
+
+    it("never overrides an explicit tag and leaves a helper chat's row to its own face", () => {
+      const [tagged] = withJarvisAsks([cand("t", "answer", at(0, 18), { verdict: "About hubbub", text: "t", projectTag: "claude_conductor" })], withSide, "jarvis");
+      expect(tagged.project?.openId).toBe("m-cc");
+      const [helper] = withJarvisAsks([cand("h", "answer", at(0, 18), { verdict: "About hubbub", text: "t", writer: proj("zng") })], withSide, "jarvis");
+      expect(helper.project).toBeUndefined();
+    });
+  });
+
+  describe("the ask a project's box sends", () => {
+    const tagged = (userText, input) => [
+      userEvent(userText, 1_000),
+      toolUseEvent("mcp__cc_conductor__send_message", input, "a1", 2_000),
+      { type: "tool_result", tool_use_id: "a1", output: { type: "text", text: "{\"ok\":true}" }, is_error: false, timestamp: 0 },
+    ];
+    const candsOf = (events) => {
+      const r = new ChatRenderer(document.createElement("div"));
+      for (const ev of events) r.handleEvent(ev);
+      return feedCandidates({ input: { messages: r.messages, plans: [], sessionId: "jarvis", now: 10_000, busy: false }, lastJoe: 0 });
+    };
+
+    it("gives Jarvis's answer the tag's folder as its project, unless it names one itself", () => {
+      const ask = "For project Sir Piggy (C:/Users/tecno/Desktop/Projects/sir_piggy):\nwhat is left?";
+      expect(candsOf(tagged(ask, { kind: "answer", verdict: "Two things", text: "Nothing named." })).map((c) => c.projectTag)).toEqual(["C:/Users/tecno/Desktop/Projects/sir_piggy"]);
+      expect(candsOf(tagged(ask, { kind: "answer", verdict: "Two things", text: "x", project: "hubbub" })).map((c) => c.projectTag)).toEqual(["hubbub"]);
+      expect(candsOf(tagged("what is left?", { kind: "answer", verdict: "Two things", text: "x" })).map((c) => c.projectTag)).toEqual([undefined]);
+    });
+  });
+
   it("never faces a row as the Jarvis chat itself", () => {
     const self = { ...side, projects: [{ ...side.projects[0], openId: "jarvis" }] };
     const [row] = withJarvisAsks([cand("t", "answer", at(0, 18), { projectTag: "hubbub" })], self, "jarvis");
