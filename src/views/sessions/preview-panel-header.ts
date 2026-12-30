@@ -3,7 +3,9 @@
 // selection; PreviewTab owns the events.
 
 import { composerFieldHtml } from "../../shared/chat/composer-field";
-import { versionsOf } from "./preview-panel-history";
+import { groupByProject, groupFaceHtml, versionsOf } from "./preview-panel-history";
+import { hydrateProjectTechIcons } from "../../shared/projects";
+import { isHubScope } from "./shared-mockup-scope";
 import type { PreviewSelection } from "./preview-panel-selection";
 
 export function renderCanvasEmpty(root: HTMLElement): void {
@@ -32,6 +34,7 @@ export function renderShell(root: HTMLElement): void {
   root.innerHTML = `
       <header class="pv-head">
         <button type="button" class="icon-btn pv-back" data-act="back" title="Back to the shared mockup" hidden><i class="ph ph-arrow-left"></i></button>
+        <button type="button" class="pv-pick pv-pick-proj" data-act="projects" title="Switch project" hidden></button>
         <button type="button" class="pv-pick pv-pick-name" data-act="previews" title="Switch preview" data-single>
           <i class="ph ph-monitor-play"></i><span class="pv-name">No previews yet</span><i class="ph-fill ph-caret-down pv-tri"></i>
         </button>
@@ -59,9 +62,27 @@ export function renderHeader(root: HTMLElement, sel: PreviewSelection): void {
   const nameEl = root.querySelector<HTMLElement>(".pv-name");
   const verEl = root.querySelector<HTMLElement>(".pv-ver");
   if (nameEl) nameEl.textContent = selected.slug;
+  // The Jarvis panel picks the project by its face and then the page among that project's; a project chat has no
+  // project picker and its page picker lists every page.
+  const hub = isHubScope(sel.sessionId);
+  const projectBtn = root.querySelector<HTMLElement>(".pv-pick-proj");
+  const groups = hub ? groupByProject(sel.snapshots) : [];
+  const group = groups.find((g) => g.pages.some((p) => p.id === selected.id));
+  if (projectBtn) {
+    projectBtn.hidden = !hub;
+    if (hub) {
+      projectBtn.innerHTML = `${groupFaceHtml(group?.tag ?? null)}<i class="ph-fill ph-caret-down pv-tri"></i>`;
+      void hydrateProjectTechIcons(projectBtn);
+      projectBtn.title = group?.tag ? `Project: ${group.tag.project}` : "Switch project";
+      projectBtn.toggleAttribute("data-single", groups.length <= 1);
+      // A push of another project is reached through this picker, so it carries the dot.
+      projectBtn.toggleAttribute("data-new", [...sel.unseenIds].some((id) => group ? !group.pages.some((p) => p.id === id) && sel.snapshots.some((s) => s.id === id) : false));
+    }
+  }
+  const pages = group ? group.pages : sel.snapshots;
   // A lone preview has nothing to switch to, so its name is a plain label.
-  nameBtn?.toggleAttribute("data-single", sel.snapshots.length <= 1);
-  nameBtn?.toggleAttribute("data-new", [...sel.unseenIds].some((id) => id !== selected.id && sel.snapshots.some((s) => s.id === id)));
+  nameBtn?.toggleAttribute("data-single", pages.length <= 1);
+  nameBtn?.toggleAttribute("data-new", [...sel.unseenIds].some((id) => id !== selected.id && pages.some((s) => s.id === id)));
   const current = sel.snapshots.find((s) => s.id === selected.id);
   const versions = current ? versionsOf(current) : [];
   if (verEl) verEl.textContent = sel.selectedVersion === null ? "Latest" : `v${sel.selectedVersion}`;
@@ -78,6 +99,7 @@ export function renderHeaderEmpty(root: HTMLElement): void {
   if (nameEl) nameEl.textContent = "No previews yet";
   nameBtn?.setAttribute("data-single", "");
   nameBtn?.removeAttribute("data-new");
+  root.querySelector<HTMLElement>(".pv-pick-proj")?.setAttribute("hidden", "");
   // Nothing to open a version list on, so the picker isn't offered.
   if (verBtn) verBtn.hidden = true;
 }

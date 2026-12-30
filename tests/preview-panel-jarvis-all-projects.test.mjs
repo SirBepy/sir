@@ -4,6 +4,7 @@
 // so the daemon answers with the whole store.
 // asserts: src/views/sessions/preview-panel-selection.ts
 // asserts: src/views/sessions/preview-panel-history.ts
+// asserts: src/views/sessions/preview-panel-header.ts
 // asserts: src/views/sessions/shared-mockup-scope.ts
 // asserts: src/views/sessions/shared-mockup-bar.ts
 // asserts: src/views/sessions/chat-dashboard/feed-html.ts
@@ -26,6 +27,7 @@ const { PreviewSelection } = await import("../src/views/sessions/preview-panel-s
 const { previewsOfSession, togglePvPicker, closePvHistory, groupByProject } = await import("../src/views/sessions/preview-panel-history.ts");
 const { projectTagOf, scopeArg, isHubScope } = await import("../src/views/sessions/shared-mockup-scope.ts");
 const { renderKindTag } = await import("../src/views/sessions/shared-mockup-bar.ts");
+const { renderShell, renderHeader } = await import("../src/views/sessions/preview-panel-header.ts");
 const { previewOfRow } = await import("../src/views/sessions/chat-dashboard/feed-html.ts");
 const { state } = await import("../src/views/sessions/state.ts");
 
@@ -108,56 +110,73 @@ describe("a page says which project and chat pushed it", () => {
     expect(groups[1].pages.map((p) => p.id)).toEqual(["hub-page", "hub-main-page"]);
   });
 
-  it("the Jarvis picker asks for the project first, then lists that project's pages with their chats", () => {
-    const anchor = document.createElement("button");
-    document.body.appendChild(anchor);
-    const snaps = store.slice(0, 3);
+  const text = () => [...document.querySelectorAll(".pv-history-popover button")].map((r) => r.textContent.replace(/\s+/g, " ").trim());
+  const deps = (scope, snaps, selectedId, picked = []) => ({ getScope: () => scope, getSnapshots: () => snaps, getSelectedId: () => selectedId, getSelectedVersion: () => null, onSelectPreview: (id) => picked.push(id), onSelectVersion() {} });
+  const anchor = () => {
+    const a = document.createElement("button");
+    document.body.appendChild(a);
+    return a;
+  };
+
+  it("the project picker lists a row per project with its page count, and a pick opens that project's newest page", () => {
     const picked = [];
-    const text = () => [...document.querySelectorAll(".pv-history-popover button")].map((r) => r.textContent.replace(/\s+/g, " ").trim());
-    togglePvPicker("previews", anchor, { getScope: () => "jarvis", getSnapshots: () => snaps, getSelectedId: () => undefined, getSelectedVersion: () => null, onSelectPreview: (id) => picked.push(id), onSelectVersion() {} });
-    // Step one: a row per project, no page yet.
-    const projects = text();
-    expect(projects).toHaveLength(3);
-    expect(projects[0]).toContain("zng-app");
-    expect(projects[0]).toContain("1 page");
-    expect(document.querySelectorAll(".pv-proj").length).toBe(3);
-    expect(document.querySelector("[data-id]")).toBeNull();
-    // Step two: the project's pages under a back row; the popover stays open.
+    togglePvPicker("projects", anchor(), deps("jarvis", [...store.slice(0, 3), meta("hub-new", "hub-main")], undefined, picked));
+    const rows = text();
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toContain("zng-app");
+    expect(rows[0]).toContain("1 page");
+    expect(rows.find((r) => r.includes("hubbub"))).toContain("2 pages");
     document.querySelectorAll(".pv-proj")[1].click();
-    expect(document.querySelector(".pv-history-popover")).not.toBeNull();
-    const pages = text();
-    expect(pages[0]).toContain("hubbub");
-    expect(pages[1]).toContain("hub-page");
-    expect(pages[1]).toContain("Live run");
-    // Back returns to the projects.
-    document.querySelector(".pv-hub-back").click();
-    expect(document.querySelectorAll(".pv-proj").length).toBe(3);
-    document.querySelectorAll(".pv-proj")[0].click();
-    document.querySelector(".pv-snap[data-id]").click();
-    expect(picked).toEqual(["zng-page"]);
+    expect(picked).toEqual(["hub-page"]);
     expect(document.querySelector(".pv-history-popover")).toBeNull();
   });
 
+  it("the page picker lists only the pages of the project in view, each with the chat that pushed it", () => {
+    const picked = [];
+    const snaps = [...store.slice(0, 3), meta("hub-new", "hub-main")];
+    togglePvPicker("previews", anchor(), deps("jarvis", snaps, "hub-page", picked));
+    const rows = text();
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain("hub-page");
+    expect(rows[0]).toContain("Live run");
+    expect(rows[1]).toContain("Besties run");
+    document.querySelectorAll(".pv-snap[data-id]")[1].click();
+    expect(picked).toEqual(["hub-new"]);
+  });
+
   it("a project chat's picker is still one flat list of its own pages", () => {
-    const anchor = document.createElement("button");
-    document.body.appendChild(anchor);
-    togglePvPicker("previews", anchor, { getScope: () => "zng-main", getSnapshots: () => [store[0]], getSelectedId: () => undefined, getSelectedVersion: () => null, onSelectPreview() {}, onSelectVersion() {} });
+    togglePvPicker("previews", anchor(), deps("zng-main", [store[0]], undefined));
     expect(document.querySelectorAll(".pv-proj").length).toBe(0);
     expect(document.querySelectorAll(".pv-snap[data-id]").length).toBe(1);
     closePvHistory();
   });
 
-  it("the header chip names the project and chat for another project's page, and nothing for Jarvis's own", () => {
+  it("the header has a project picker showing the project's face in the Jarvis panel, and none in a project chat", () => {
     const root = document.createElement("div");
-    root.innerHTML = `<button class="pv-back"></button><span class="pv-kind" hidden></span>`;
+    renderShell(root);
+    const snaps = store.slice(0, 3);
+    const sel = (sessionId, selected) => ({ sessionId, snapshots: snaps, selected, selectedVersion: null, unseenIds: new Set() });
+    renderHeader(root, sel("jarvis", snaps[1]));
+    const proj = root.querySelector(".pv-pick-proj");
+    expect(proj.hidden).toBe(false);
+    expect(proj.querySelector("[data-proj-face]").dataset.projFace).toBe("C:/p/hubbub");
+    expect(proj.hasAttribute("data-single")).toBe(false);
+    // One page in that project: the name is a label, the project still opens a list.
+    expect(root.querySelector(".pv-pick-name").hasAttribute("data-single")).toBe(true);
+    // Another project's push is reached through the project picker's dot, the project's own through the name's.
+    renderHeader(root, { ...sel("jarvis", snaps[1]), unseenIds: new Set(["zng-page"]) });
+    expect(proj.hasAttribute("data-new")).toBe(true);
+    expect(root.querySelector(".pv-pick-name").hasAttribute("data-new")).toBe(false);
+    renderHeader(root, sel("zng-main", snaps[0]));
+    expect(proj.hidden).toBe(true);
+  });
+
+  it("no tag names the project beside the header's pickers for another project's page", () => {
+    const root = document.createElement("div");
+    root.innerHTML = `<button class="pv-back"></button><span class="pv-kind" hidden>x</span>`;
     renderKindTag(root, { ...meta("zng-page", "zng-main"), html: "" }, false, "jarvis");
-    const kind = root.querySelector(".pv-kind");
-    expect(kind.hidden).toBe(false);
-    expect(kind.className).toContain("from-project");
-    expect(kind.textContent).toContain("zng-app");
-    expect(kind.textContent).toContain("Earnin compare");
-    renderKindTag(root, { ...meta("own-page", "jarvis"), html: "" }, false, "jarvis");
-    expect(kind.hidden).toBe(true);
+    expect(root.querySelector(".pv-kind").hidden).toBe(true);
+    expect(root.querySelector(".pv-back").hidden).toBe(true);
   });
 });
 

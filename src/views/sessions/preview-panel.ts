@@ -267,6 +267,7 @@ class PreviewTab implements RailTabHandle {
     if (!actBtn) return;
     switch (actBtn.dataset.act) {
       case "more": togglePvMoreMenu(actBtn as HTMLButtonElement, this.pvMoreMenuDeps()); return;
+      case "projects": togglePvPicker("projects", actBtn, this.pvPickerDeps()); return;
       case "previews": togglePvPicker("previews", actBtn, this.pvPickerDeps()); return;
       case "versions": togglePvPicker("versions", actBtn, this.pvPickerDeps()); return;
       case "back": {

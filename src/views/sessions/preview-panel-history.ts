@@ -53,7 +53,7 @@ export function previewsOfSession(list: unknown, sessionId: string | null): Prev
   return (Array.isArray(list) ? (list as PreviewMeta[]) : []).filter((m) => inFamily(m.session_id, sessionId) || onScopeHost(m.session_id, sessionId));
 }
 
-type PickerKind = "previews" | "versions";
+type PickerKind = "projects" | "previews" | "versions";
 
 const shell = new PopoverShell();
 let openKind: PickerKind | null = null;
@@ -82,36 +82,48 @@ export function groupByProject(snapshots: readonly PreviewMeta[]): ProjectGroup[
   return [...groups.values()];
 }
 
+/** A group's face: the project's own, or a folder for pages whose chat is no longer listed. */
+export function groupFaceHtml(tag: ProjectTag | null): string {
+  return tag ? projectFaceHtml(tag) : `<span class="proj-face pvh-face"><i class="ph ph-folder"></i></span>`;
+}
+
 function pagesWord(n: number): string {
   return `${n} ${n === 1 ? "page" : "pages"}`;
 }
 
-/** The Jarvis panel picks the project first (`projectKey` null), then one of its pages (Joe, 2026-12-30). */
-function hubPreviewsHtml(deps: PvPickerDeps, projectKey: string | null): string {
+/** The pages of the project the page `selectedId` belongs to, which is what the Jarvis panel's page picker lists
+ *  (the project picker chooses the project); every page when none is in view. */
+export function projectPagesOf(snapshots: readonly PreviewMeta[], selectedId: string | undefined): PreviewMeta[] {
+  const group = groupByProject(snapshots).find((g) => g.pages.some((p) => p.id === selectedId));
+  return group ? group.pages : [...snapshots];
+}
+
+/** The Jarvis panel's project picker: one row per project, a pick opens that project's newest page (Joe, 2026-12-30). */
+function projectsHtml(deps: PvPickerDeps): string {
   const selectedId = deps.getSelectedId();
-  const groups = groupByProject(deps.getSnapshots());
-  const group = projectKey === null ? undefined : groups.find((g) => g.key === projectKey);
-  if (!group) {
-    return `<div class="pv-hist-lbl">Projects</div>${groups.map((g) => {
-      const sel = g.pages.some((p) => p.id === selectedId) ? " sel" : "";
-      const face = g.tag ? projectFaceHtml(g.tag) : `<span class="proj-face pvh-face"><i class="ph ph-folder"></i></span>`;
-      return `<button type="button" class="pv-snap pv-proj${sel}" data-project="${escapeHtml(g.key)}">${face}`
-        + `<div class="pv-proj-body"><div class="pv-snap-title">${escapeHtml(g.tag?.project ?? "Closed chats")}</div>`
-        + `<div class="pv-snap-meta"><span class="pvh-from">${pagesWord(g.pages.length)}</span><span class="pvh-ago">${agoText(g.pages[0]!.created_at)}</span></div></div></button>`;
-    }).join("")}`;
-  }
-  const back = `<button type="button" class="pv-hub-back" data-back><i class="ph ph-caret-left"></i>${escapeHtml(group.tag?.project ?? "Closed chats")}</button>`;
-  return back + group.pages.map((s) => {
+  return `<div class="pv-hist-lbl">Projects</div>${groupByProject(deps.getSnapshots()).map((g) => {
+    const sel = g.pages.some((p) => p.id === selectedId) ? " sel" : "";
+    return `<button type="button" class="pv-snap pv-proj${sel}" data-id="${escapeHtml(g.pages[0]!.id)}">${groupFaceHtml(g.tag)}`
+      + `<div class="pv-proj-body"><div class="pv-snap-title">${escapeHtml(g.tag?.project ?? "Closed chats")}</div>`
+      + `<div class="pv-snap-meta">${pagesWord(g.pages.length)}</div></div></button>`;
+  }).join("")}`;
+}
+
+/** The Jarvis panel's page picker: the pages of the project in view, each with the chat that pushed it. */
+function hubPagesHtml(deps: PvPickerDeps): string {
+  const selectedId = deps.getSelectedId();
+  return `<div class="pv-hist-lbl">Previews</div>${projectPagesOf(deps.getSnapshots(), selectedId).map((s) => {
     const from = projectTagOf(s.session_id);
     const sel = selectedId === s.id ? " sel" : "";
     return `<button type="button" class="pv-snap${sel}" data-id="${escapeHtml(s.id)}">
       <div class="pv-snap-title">${escapeHtml(s.title || s.slug)}</div>
       <div class="pv-snap-meta"${chatMenuAttr(from?.chatId)}><span class="pvh-from">${escapeHtml(from?.chat ?? "Closed chat")}</span><span class="pvh-ago">${agoText(s.created_at)}</span></div>
     </button>`;
-  }).join("");
+  }).join("")}`;
 }
 
 function previewsHtml(deps: PvPickerDeps): string {
+  if (isHubScope(deps.getScope())) return hubPagesHtml(deps);
   const selectedId = deps.getSelectedId();
   const snapshots = deps.getSnapshots();
   const row = (s: PreviewMeta): string => {
@@ -156,29 +168,15 @@ export function togglePvPicker(kind: PickerKind, anchor: HTMLElement, deps: PvPi
     return;
   }
   openKind = kind;
-  // The Jarvis panel's list is two steps in one popover: the project, then its pages.
-  const hub = kind === "previews" && isHubScope(deps.getScope());
-  shell.open(anchor, kind === "previews" ? (hub ? hubPreviewsHtml(deps, null) : previewsHtml(deps)) : versionsHtml(deps), {
+  shell.open(anchor, kind === "projects" ? projectsHtml(deps) : kind === "previews" ? previewsHtml(deps) : versionsHtml(deps), {
     className: "pv-history-popover",
     onClose: () => { openKind = null; },
     wire: (el) => {
       void hydrateProjectTechIcons(el);
       el.addEventListener("click", (e) => {
-        const target = e.target as HTMLElement;
-        const step = hub ? target.closest<HTMLElement>(".pv-proj, .pv-hub-back") : null;
-        if (step) {
-          // The rebuilt list replaces the clicked row, so the outside-click listener must not see it as a click outside.
-          e.stopPropagation();
-          el.innerHTML = hubPreviewsHtml(deps, step.dataset.project ?? null);
-          // A new step starts at its top, not where the last list was scrolled to.
-          el.scrollTop = 0;
-          void hydrateProjectTechIcons(el);
-          shell.reanchor();
-          return;
-        }
-        const snap = target.closest<HTMLElement>(".pv-snap");
+        const snap = (e.target as HTMLElement).closest<HTMLElement>(".pv-snap");
         if (!snap) return;
-        if (kind === "previews") {
+        if (kind !== "versions") {
           if (!snap.dataset.id) return;
           deps.onSelectPreview(snap.dataset.id);
         } else {

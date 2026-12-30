@@ -119,19 +119,7 @@
   font-weight: 700;
   line-height: 1;
 }
-.pv-kind.from-project {
-  min-width: 0;
-  overflow: hidden;
-}
-.pv-kind.from-project b,
-.pv-kind .pvh-chat {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.pv-kind .pvh-chat {
-  min-width: 0;
-}
-/* The picker's two steps: a row per project, then the project's pages under a back row. */
+/* The project picker's rows and the page picker's rows under it. */
 .pv-history-popover .pvh-from {
   flex: 1 1 auto;
   min-width: 0;
@@ -161,27 +149,6 @@
 .pv-proj-body {
   flex: 1 1 auto;
   min-width: 0;
-}
-.pv-hub-back {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  width: 100%;
-  padding: 3px 4px;
-  border: 0;
-  background: none;
-  color: var(--color-text-muted);
-  font: inherit;
-  font-size: 11px;
-  font-weight: 700;
-  text-align: left;
-  cursor: pointer;
-  border-radius: 6px;
-  transition: color 0.15s ease, background-color 0.15s ease;
-}
-.pv-hub-back:hover {
-  color: var(--color-text);
-  background: var(--color-surface-alt);
 }
 
 /* ── Controls popover ─────────────────────────────────────────────────── */
