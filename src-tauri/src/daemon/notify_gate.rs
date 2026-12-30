@@ -260,7 +260,8 @@ impl<T> NotifyGate<T> {
 }
 
 impl<T> NotifyGate<T> {
-    /// Starts holding a push for `session_id`, replacing any earlier hold; the token says whether it still stands.
+    /// Registers a push about to fire for `session_id`, replacing any earlier hold (a newer push supersedes it); the
+    /// token says whether it still stands. Taken before the sink runs, so an answer that lands meanwhile cancels it.
     fn hold(&self, session_id: &str) -> u64 {
         let token = self.next_token.fetch_add(1, Ordering::Relaxed);
         self.held.lock().unwrap().insert(session_id.to_string(), token);
@@ -285,12 +286,12 @@ impl<T> NotifyGate<T> {
 pub(crate) async fn hold_until_away<T>(
     gate: &NotifyGate<T>,
     key: &str,
+    token: u64,
     idle_secs: impl Fn() -> u64,
     threshold: u64,
     hold: Duration,
     poll: Duration,
 ) -> bool {
-    let token = gate.hold(key);
     let deadline = Instant::now() + hold;
     let sent = loop {
         tokio::time::sleep(poll).await;
@@ -363,11 +364,16 @@ fn request(state: &Arc<DaemonState>, key: &str, channel: Channel, chat: ChatStat
                 Taken::Wait(later) => due = later,
                 Taken::Gone => return,
                 Taken::Fire(action, undo) => {
-                    let held_copy = matches!(action, Action::Push { .. }).then(|| action.clone());
-                    if !fire(&state, &key, action).await {
+                    let held = matches!(action, Action::Push { .. })
+                        .then(|| (action.clone(), state.notify_gate.hold(&key)));
+                    if fire(&state, &key, action).await {
+                        if let Some((_, token)) = held {
+                            state.notify_gate.release_hold(&key, token);
+                        }
+                    } else {
                         state.notify_gate.declined(&key, channel, undo);
-                        if let Some(action) = held_copy {
-                            hold_push(&state, &key, action).await;
+                        if let Some((action, token)) = held {
+                            hold_push(&state, &key, action, token).await;
                         }
                     }
                     return;
@@ -378,14 +384,17 @@ fn request(state: &Arc<DaemonState>, key: &str, channel: Channel, chat: ChatStat
 }
 
 /// A push the sink refused: when the reason was Joe being at the PC, send it once he has left.
-async fn hold_push(state: &Arc<DaemonState>, key: &str, action: Action) {
-    let Some(pm) = state.push.get().cloned() else { return };
-    if !pm.refused_for_active_pc() {
+async fn hold_push(state: &Arc<DaemonState>, key: &str, action: Action, token: u64) {
+    let pm = state.push.get().cloned();
+    // A session-less prompt has no answer path that reaches the gate to cancel its hold, so it is not held.
+    if key.starts_with("prompt:") || !pm.is_some_and(|pm| pm.refused_for_active_pc()) {
+        state.notify_gate.release_hold(key, token);
         return;
     }
     let away = hold_until_away(
         &state.notify_gate,
         key,
+        token,
         crate::daemon::idle::idle_secs,
         crate::daemon::push::IDLE_THRESHOLD_SECS,
         HOLD,
@@ -665,10 +674,11 @@ mod tests {
     async fn a_held_push_is_sent_once_the_pc_goes_idle_within_the_window() {
         let g: Arc<NotifyGate<&'static str>> = Arc::new(NotifyGate::new());
         let idle = Arc::new(AtomicU64::new(5));
+        let token = g.hold("chat");
         let waiting = {
             let (g, idle) = (g.clone(), idle.clone());
             tokio::spawn(async move {
-                hold_until_away(&*g, "chat", || idle.load(Ordering::Relaxed), 180, HOLD, HOLD_POLL).await
+                hold_until_away(&*g, "chat", token, || idle.load(Ordering::Relaxed), 180, HOLD, HOLD_POLL).await
             })
         };
         tokio::time::sleep(secs(120)).await;
@@ -682,10 +692,11 @@ mod tests {
     async fn a_held_push_whose_chat_was_answered_is_never_sent() {
         let g: Arc<NotifyGate<&'static str>> = Arc::new(NotifyGate::new());
         let idle = Arc::new(AtomicU64::new(5));
+        let token = g.hold("chat");
         let waiting = {
             let (g, idle) = (g.clone(), idle.clone());
             tokio::spawn(async move {
-                hold_until_away(&*g, "chat", || idle.load(Ordering::Relaxed), 180, HOLD, HOLD_POLL).await
+                hold_until_away(&*g, "chat", token, || idle.load(Ordering::Relaxed), 180, HOLD, HOLD_POLL).await
             })
         };
         tokio::time::sleep(secs(30)).await;
@@ -697,21 +708,24 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_held_push_expires_after_the_window_and_a_newer_hold_replaces_it() {
         let g: Arc<NotifyGate<&'static str>> = Arc::new(NotifyGate::new());
-        let expired = hold_until_away(&*g, "chat", || 5, 180, HOLD, HOLD_POLL).await;
+        let token = g.hold("chat");
+        let expired = hold_until_away(&*g, "chat", token, || 5, 180, HOLD, HOLD_POLL).await;
         assert!(!expired, "never left within the window");
 
         let idle = Arc::new(AtomicU64::new(5));
+        let first_token = g.hold("chat");
         let first = {
             let (g, idle) = (g.clone(), idle.clone());
             tokio::spawn(async move {
-                hold_until_away(&*g, "chat", || idle.load(Ordering::Relaxed), 180, HOLD, HOLD_POLL).await
+                hold_until_away(&*g, "chat", first_token, || idle.load(Ordering::Relaxed), 180, HOLD, HOLD_POLL).await
             })
         };
         tokio::time::sleep(secs(1)).await;
+        let token = g.hold("chat");
         let second = {
             let (g, idle) = (g.clone(), idle.clone());
             tokio::spawn(async move {
-                hold_until_away(&*g, "chat", || idle.load(Ordering::Relaxed), 180, HOLD, HOLD_POLL).await
+                hold_until_away(&*g, "chat", token, || idle.load(Ordering::Relaxed), 180, HOLD, HOLD_POLL).await
             })
         };
         tokio::time::sleep(secs(1)).await;
