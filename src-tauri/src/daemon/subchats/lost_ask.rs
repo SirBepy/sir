@@ -65,7 +65,11 @@ fn is_plain_user_message(line: &str) -> bool {
     if v["type"].as_str() != Some("user") || v["isMeta"].as_bool() == Some(true) {
         return false;
     }
-    let says = |t: &str| !t.trim().is_empty() && !t.starts_with("[Request interrupted");
+    // A daemon line reaches the transcript as plain text led by the sentinel, never as `isMeta`.
+    let says = |t: &str| {
+        let t = t.trim_start_matches('\u{200B}').trim();
+        !t.is_empty() && !t.starts_with("[daemon-meta]") && !t.starts_with("[Request interrupted")
+    };
     match &v["message"]["content"] {
         Value::String(s) => says(s),
         Value::Array(blocks) => blocks.iter().any(|b| b["type"].as_str() == Some("text") && says(b["text"].as_str().unwrap_or_default())),
@@ -302,7 +306,8 @@ mod tests {
         let (st, sub) = sub_state("la-nudge");
         let nudge = json!({"type": "user", "isMeta": true, "message": {"content": "You stopped without finishing."}});
         let interrupt = json!({"type": "user", "message": {"content": [{"type": "text", "text": "[Request interrupted by user]"}]}});
-        let path = write(dir.path(), &[stamp_ask("toolu_nu1"), result("toolu_nu1"), nudge, interrupt]);
+        let daemon = json!({"type": "user", "message": {"content": format!("{}You stopped without finishing.", crate::types::chat::DAEMON_META_SENTINEL)}});
+        let path = write(dir.path(), &[stamp_ask("toolu_nu1"), result("toolu_nu1"), nudge, daemon, interrupt]);
         assert_eq!(sweep_with(&st, later(), &|_| Some(path.clone())).await, [sub]);
     }
 
