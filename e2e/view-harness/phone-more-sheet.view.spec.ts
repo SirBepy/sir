@@ -233,6 +233,11 @@ test.describe("view-harness / the phone's chat sheet", () => {
       await expect(p.locator('[data-rows="main"] .msheet-row-label')).toHaveText([...rows]);
       await expect.poll(() => p.locator(".msheet-tile").evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.tile))).toEqual([...tiles]);
       await capture(p, `phone-sheet-kind-${id}`);
+      // Jarvis's More page carries only what acts on Jarvis itself (pc-2096): no Code, Move or Dismiss.
+      if (id === "jarvis") {
+        await p.locator('[data-row="more"]').tap();
+        await expect(p.locator('[data-rows="more"] .msheet-row-label')).toHaveText(["Auto-accept"]);
+      }
       await p.close();
     }
   });

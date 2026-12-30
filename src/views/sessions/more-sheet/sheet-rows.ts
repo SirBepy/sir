@@ -67,12 +67,15 @@ export function moreRows(ctx: ChatMenuCtx, openCode: () => void): SheetRow[] {
   const chat = buildChatItems(ctx);
   const configure = buildConfigureItems(ctx);
   const live = ctx.kind === "live";
-  const rows: SheetRow[] = [{ id: "code", icon: "code", label: "Code", run: openCode }];
+  const rows: SheetRow[] = ctx.isJarvis ? [] : [{ id: "code", icon: "code", label: "Code", run: openCode }];
 
   const auto = configure.find((i) => i.label === "Auto-accept");
   if (auto && (auto.run || ctx.isJarvis)) {
     rows.push({ ...actionRow("auto-accept", auto), on: !!ctx.isJarvis || !!auto.isOn, stays: true });
   }
+  // Jarvis is the home, not a project chat: it has no code changes of its own to review, is no
+  // sub to move or main chat to turn into, and is never dismissed. Only its own switch applies.
+  if (ctx.isJarvis) return rows;
 
   const subchats = configure.find((i) => i.label === "Use subchats");
   if (subchats) {

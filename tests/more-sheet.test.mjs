@@ -71,6 +71,10 @@ describe("what the sheet carries", () => {
     toggleMoreSheet();
     expect(rowLabels("main")).toEqual(["More", "Settings"]);
     expect([...document.querySelectorAll(".msheet-tile")].map((t) => t.dataset.tile)).toEqual(["preview"]);
+
+    // Its More page carries only what acts on Jarvis itself: Auto-accept, locked on.
+    expect(rowLabels("more")).toEqual(["Auto-accept"]);
+    expect(document.querySelector('[data-rows="more"] input[role="switch"]').checked).toBe(true);
   });
 
   it("shuts and opens a panel from its tile", () => {
