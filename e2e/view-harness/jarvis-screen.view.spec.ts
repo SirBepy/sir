@@ -1,3 +1,4 @@
+// Reviewed 2026-12-30 (jarvisProjects keeps a put-away project's asking chat; no fixture here is put away): contract unchanged.
 // Reviewed 2026-12-29 (the phone reads the attention queue, so its Jarvis Feed draws every project's asks: jarvis-source.ts, jarvis-model.ts): contract unchanged, run and passing.
 // asserts: src/views/sessions/chat-dashboard/jarvis-zones.ts, src/views/sessions/chat-dashboard/jarvis-source.ts, src/views/sessions/chat-dashboard/jarvis-facts.ts, src/views/sessions/chat-dashboard/projects-card-pops.ts, src/views/sessions/chat-dashboard/jarvis-card.css, src/views/sessions/chats-by-project-model.ts
 // asserts: src/shared/chat/dashboard/jarvis-feed.ts, src/shared/chat/dashboard/jarvis-model.ts, src/shared/chat/dashboard/dashboard-model.ts, src/views/sessions/chat-dashboard/dashboard-zones.ts, src/views/sessions/chat-dashboard/tiny-source.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts

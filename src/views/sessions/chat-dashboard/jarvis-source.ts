@@ -46,9 +46,12 @@ const GROUPS_GAP_MS = 60_000;
 const NOTE_OF: Record<JarvisSlot, string> = { asking: "asks you", working: "working", queued: "queued", finished: "finished, not opened yet" };
 
 /** Every project with an open chat, or a chat that finished inside the day and that Joe has not opened. Put-away
- *  projects stay out: Joe set them aside. */
+ *  projects stay out, except for a chat that asks Joe: its question card is on the Jarvis window whatever its project's
+ *  state, so the project keeps a row with that chat alone (Joe, 2026-12-30: a question for a project with no row). */
 export function jarvisProjects(sessions: readonly Instance[], now: number = Date.now()): JarvisProject[] {
-  const listed = chatsByProject(sessions, loadHiddenSessions()).filter((p) => !p.putAway);
+  const listed = chatsByProject(sessions, loadHiddenSessions())
+    .map((p) => (p.putAway ? { ...p, chats: p.chats.filter((c) => c.state === "asking") } : p))
+    .filter((p) => !p.putAway || p.chats.length > 0);
   const { open, mains } = openMains(sessions);
   const byKey = new Map<string, JarvisProject>();
   const out: JarvisProject[] = [];
