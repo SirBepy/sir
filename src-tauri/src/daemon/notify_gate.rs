@@ -19,6 +19,11 @@
 //!   outranks a finished turn.
 //! - **Floor.** At most one notification per chat per [`FLOOR`]. A request inside
 //!   the floor is held to its end, not dropped, so a real question is never lost.
+//!
+//! A phone push the sink refused because Joe was at the PC is not dropped either:
+//! [`hold_until_away`] holds it for [`HOLD`] and sends it once he has left, unless
+//! he answered the chat meanwhile ([`NotifyGate::reset`]) or a newer push for the
+//! chat replaced it.
 
 use crate::daemon::state::DaemonState;
 use serde_json::Value;
@@ -29,6 +34,10 @@ use tokio::time::{Duration, Instant};
 
 pub const SETTLE: Duration = Duration::from_millis(1500);
 pub const FLOOR: Duration = Duration::from_secs(10);
+/// How long a push refused for an active PC waits for Joe to leave.
+pub const HOLD: Duration = Duration::from_secs(10 * 60);
+/// How often a held push looks at the idle time.
+const HOLD_POLL: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Channel {
@@ -110,12 +119,20 @@ pub struct NotifyGate<T = Action> {
     /// Per chat: the turn count, and whether the current turn was opened by
     /// [`NotifyGate::turn_started`] and has not ended yet.
     turns: Mutex<HashMap<String, (u64, bool)>>,
+    /// Per chat: the token of the push held for an active PC. One per chat, so a newer
+    /// hold replaces the older one and an answer ([`Self::reset`]) cancels it.
+    held: Mutex<HashMap<String, u64>>,
     next_token: AtomicU64,
 }
 
 impl<T> Default for NotifyGate<T> {
     fn default() -> Self {
-        Self { slots: Mutex::new(HashMap::new()), turns: Mutex::new(HashMap::new()), next_token: AtomicU64::new(1) }
+        Self {
+            slots: Mutex::new(HashMap::new()),
+            turns: Mutex::new(HashMap::new()),
+            held: Mutex::new(HashMap::new()),
+            next_token: AtomicU64::new(1),
+        }
     }
 }
 
@@ -213,6 +230,7 @@ impl<T> NotifyGate<T> {
     /// stays, since a turn-end `question` has no prompt behind it. The floor
     /// stays too: it counts notifications, not states.
     pub fn reset(&self, session_id: &str) {
+        self.held.lock().unwrap().remove(session_id);
         let mut slots = self.slots.lock().unwrap();
         for ((sid, channel), slot) in slots.iter_mut() {
             if sid == session_id {
@@ -230,6 +248,7 @@ impl<T> NotifyGate<T> {
     /// closed for good leaves nothing behind. A resumed chat starts counting again.
     pub fn forget(&self, session_id: &str) {
         self.turns.lock().unwrap().remove(session_id);
+        self.held.lock().unwrap().remove(session_id);
         self.slots.lock().unwrap().retain(|(sid, _), _| sid != session_id);
     }
 
@@ -238,6 +257,52 @@ impl<T> NotifyGate<T> {
         let slots = self.slots.lock().unwrap().keys().filter(|(sid, _)| sid == session_id).count();
         (self.turns.lock().unwrap().contains_key(session_id), slots)
     }
+}
+
+impl<T> NotifyGate<T> {
+    /// Starts holding a push for `session_id`, replacing any earlier hold; the token says whether it still stands.
+    fn hold(&self, session_id: &str) -> u64 {
+        let token = self.next_token.fetch_add(1, Ordering::Relaxed);
+        self.held.lock().unwrap().insert(session_id.to_string(), token);
+        token
+    }
+
+    fn still_held(&self, session_id: &str, token: u64) -> bool {
+        self.held.lock().unwrap().get(session_id) == Some(&token)
+    }
+
+    /// The hold ended (sent, expired or superseded): forget it unless a newer one took its place.
+    fn release_hold(&self, session_id: &str, token: u64) {
+        let mut held = self.held.lock().unwrap();
+        if held.get(session_id) == Some(&token) {
+            held.remove(session_id);
+        }
+    }
+}
+
+/// Waits for Joe to leave the PC: `true` once `idle_secs()` reaches `threshold` with the hold still standing, `false`
+/// when he answered the chat, a newer push replaced this one, or `hold` ran out. The caller sends on `true`.
+pub(crate) async fn hold_until_away<T>(
+    gate: &NotifyGate<T>,
+    key: &str,
+    idle_secs: impl Fn() -> u64,
+    threshold: u64,
+    hold: Duration,
+    poll: Duration,
+) -> bool {
+    let token = gate.hold(key);
+    let deadline = Instant::now() + hold;
+    let sent = loop {
+        tokio::time::sleep(poll).await;
+        if !gate.still_held(key, token) || Instant::now() >= deadline {
+            break false;
+        }
+        if idle_secs() >= threshold {
+            break true;
+        }
+    };
+    gate.release_hold(key, token);
+    sent
 }
 
 /// The turn that names a daemon-run chat's state; `None` for a session the
@@ -298,14 +363,38 @@ fn request(state: &Arc<DaemonState>, key: &str, channel: Channel, chat: ChatStat
                 Taken::Wait(later) => due = later,
                 Taken::Gone => return,
                 Taken::Fire(action, undo) => {
+                    let held_copy = matches!(action, Action::Push { .. }).then(|| action.clone());
                     if !fire(&state, &key, action).await {
                         state.notify_gate.declined(&key, channel, undo);
+                        if let Some(action) = held_copy {
+                            hold_push(&state, &key, action).await;
+                        }
                     }
                     return;
                 }
             }
         }
     });
+}
+
+/// A push the sink refused: when the reason was Joe being at the PC, send it once he has left.
+async fn hold_push(state: &Arc<DaemonState>, key: &str, action: Action) {
+    let Some(pm) = state.push.get().cloned() else { return };
+    if !pm.refused_for_active_pc() {
+        return;
+    }
+    let away = hold_until_away(
+        &state.notify_gate,
+        key,
+        crate::daemon::idle::idle_secs,
+        crate::daemon::push::IDLE_THRESHOLD_SECS,
+        HOLD,
+        HOLD_POLL,
+    )
+    .await;
+    if away {
+        fire(state, key, action).await;
+    }
 }
 
 async fn fire(state: &Arc<DaemonState>, key: &str, action: Action) -> bool {
@@ -569,6 +658,67 @@ mod tests {
         let slots = g.slots.lock().unwrap();
         assert!(!slots.contains_key(&("prompt:a".to_string(), Channel::Sound)));
         assert!(slots.contains_key(&("s".to_string(), Channel::Sound)), "a chat's state is kept");
+    }
+
+    /// A push refused while Joe was at the PC: it waits and is sent once he has been idle long enough.
+    #[tokio::test(start_paused = true)]
+    async fn a_held_push_is_sent_once_the_pc_goes_idle_within_the_window() {
+        let g: Arc<NotifyGate<&'static str>> = Arc::new(NotifyGate::new());
+        let idle = Arc::new(AtomicU64::new(5));
+        let waiting = {
+            let (g, idle) = (g.clone(), idle.clone());
+            tokio::spawn(async move {
+                hold_until_away(&*g, "chat", || idle.load(Ordering::Relaxed), 180, HOLD, HOLD_POLL).await
+            })
+        };
+        tokio::time::sleep(secs(120)).await;
+        assert!(!waiting.is_finished(), "still at the desk: held, not sent");
+        idle.store(200, Ordering::Relaxed);
+        tokio::time::sleep(HOLD_POLL + secs(1)).await;
+        assert!(waiting.await.unwrap(), "away: sent");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_held_push_whose_chat_was_answered_is_never_sent() {
+        let g: Arc<NotifyGate<&'static str>> = Arc::new(NotifyGate::new());
+        let idle = Arc::new(AtomicU64::new(5));
+        let waiting = {
+            let (g, idle) = (g.clone(), idle.clone());
+            tokio::spawn(async move {
+                hold_until_away(&*g, "chat", || idle.load(Ordering::Relaxed), 180, HOLD, HOLD_POLL).await
+            })
+        };
+        tokio::time::sleep(secs(30)).await;
+        g.reset("chat"); // answered on the PC
+        idle.store(500, Ordering::Relaxed); // and then he walks away
+        assert!(!waiting.await.unwrap());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_held_push_expires_after_the_window_and_a_newer_hold_replaces_it() {
+        let g: Arc<NotifyGate<&'static str>> = Arc::new(NotifyGate::new());
+        let expired = hold_until_away(&*g, "chat", || 5, 180, HOLD, HOLD_POLL).await;
+        assert!(!expired, "never left within the window");
+
+        let idle = Arc::new(AtomicU64::new(5));
+        let first = {
+            let (g, idle) = (g.clone(), idle.clone());
+            tokio::spawn(async move {
+                hold_until_away(&*g, "chat", || idle.load(Ordering::Relaxed), 180, HOLD, HOLD_POLL).await
+            })
+        };
+        tokio::time::sleep(secs(1)).await;
+        let second = {
+            let (g, idle) = (g.clone(), idle.clone());
+            tokio::spawn(async move {
+                hold_until_away(&*g, "chat", || idle.load(Ordering::Relaxed), 180, HOLD, HOLD_POLL).await
+            })
+        };
+        tokio::time::sleep(secs(1)).await;
+        idle.store(500, Ordering::Relaxed);
+        assert!(!first.await.unwrap(), "replaced by the newer hold");
+        assert!(second.await.unwrap());
+        assert!(g.held.lock().unwrap().is_empty(), "nothing left held");
     }
 
     fn state() -> Arc<DaemonState> {

@@ -32,7 +32,7 @@ use web_push_native::{
 };
 
 /// Only notify once the PC has been idle this long (user stepped away).
-const IDLE_THRESHOLD_SECS: u64 = 180;
+pub(crate) const IDLE_THRESHOLD_SECS: u64 = 180;
 
 /// VAPID requires a contact (RFC8292); push services use it to reach the app
 /// owner about abuse. Joe is the sole user.
@@ -159,6 +159,14 @@ impl PushManager {
     /// Stops every outgoing buzz and clear; registration and storage keep working.
     pub fn disable_outbound(&self) {
         self.outbound_off.store(true, Ordering::Relaxed);
+    }
+
+    /// A push that `maybe_notify_blocked` just refused is worth holding only when the
+    /// refusal was Joe being at the PC, not outbound being off.
+    pub fn refused_for_active_pc(&self) -> bool {
+        cfg!(windows) // elsewhere idle_secs is always 0, so a hold could never end in a send
+            && !self.outbound_off.load(Ordering::Relaxed)
+            && crate::daemon::idle::idle_secs() < IDLE_THRESHOLD_SECS
     }
 
     pub fn vapid_public(&self) -> &str {
