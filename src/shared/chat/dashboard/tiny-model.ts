@@ -4,7 +4,7 @@
 // daemon's pending prompts (`list_pending_prompts`) and turns each tiny one into a card here. Pure: no DOM,
 // no daemon.
 
-import type { FeedCandidate, FeedWriter, TinyRef } from "./feed-model";
+import type { AskPick, FeedCandidate, FeedWriter, TinyRef } from "./feed-model";
 import type { TopicCandidate } from "./topic-keys";
 
 /** An open tiny yes/no, read from one stored prompt. */
@@ -30,6 +30,11 @@ export interface TinyAnswered extends TinyPrompt {
 export interface TinySide {
   open: readonly TinyPrompt[];
   answered: readonly TinyAnswered[];
+  /** The ordinary question cards of any chat that a button can answer (`askPicksOf`): the Jarvis Feed draws them on the ask. */
+  picks?: readonly AskPick[];
+  /** Prompt ids Joe answered with a button on an ask card, still held for the undo window or sent: the queue still lists such an
+   *  ask for a moment (it only drops it once the daemon closed the prompt), and the card must not come back in between. */
+  hidden?: readonly string[];
 }
 
 /** A question this short is the card's title; a longer one is its body under a plain title, so the title is never cut mid-question. */
@@ -67,6 +72,35 @@ export function tinyPromptsOf(prompts: unknown, chatId: string, seen: ReadonlyMa
     if (!question) continue;
     const choices = choicesOf(payload.tiny_choices);
     out.push({ id: p.id, asker, question, ...(choices ? { choices } : {}), at: seen.get(p.id) ?? now });
+  }
+  return out;
+}
+
+/** Most options a Feed card draws as buttons; a longer list is a choice that wants the real card (its descriptions, its note). */
+const PICK_MAX = 5;
+
+/** The ordinary question cards of one `list_pending_prompts` snapshot that one tap can answer: one single-pick question whose
+ *  options are plain labels. Everything else (several questions, a multi-select or ordered list, an option with a preview, a
+ *  daemon or broker card, the final stamp, a quiet stall card, a tiny yes/no which has its own card) is left to the real card,
+ *  which Reply brings up. Pure. */
+export function askPicksOf(prompts: unknown): AskPick[] {
+  if (!Array.isArray(prompts)) return [];
+  const out: AskPick[] = [];
+  for (const raw of prompts) {
+    const p = raw as { id?: unknown; event?: unknown; payload?: Record<string, unknown> | null } | null;
+    const payload = p?.payload;
+    if (!payload || typeof p?.id !== "string" || !p.id || p.event !== "question-requested") continue;
+    if (payload.tiny === true || payload.daemon_card === true || payload.broker_card || payload.final_stamp || payload.quiet === true) continue;
+    const asker = typeof payload.session_id === "string" ? payload.session_id : "";
+    const qs = payload.questions;
+    if (!asker || !Array.isArray(qs) || qs.length !== 1) continue;
+    const q = qs[0] as { question?: unknown; multiSelect?: unknown; ordered?: unknown; options?: unknown; preview?: unknown; preview_slug?: unknown } | null;
+    const question = typeof q?.question === "string" ? q.question.trim() : "";
+    // A picture of its own is what the choice is about, and a card in a Feed row cannot show it.
+    if (!question || q?.multiSelect === true || q?.ordered === true || q?.preview || q?.preview_slug) continue;
+    const options = Array.isArray(q?.options) ? (q.options as Array<{ label?: unknown; preview?: unknown }>) : [];
+    if (options.length === 0 || options.length > PICK_MAX || options.some((o) => !o || typeof o.label !== "string" || !o.label.trim() || o.preview)) continue;
+    out.push({ id: p.id, asker, question, labels: options.map((o) => (o.label as string).trim()) });
   }
   return out;
 }

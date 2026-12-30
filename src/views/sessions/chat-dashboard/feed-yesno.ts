@@ -23,6 +23,15 @@ export function yesNoHtml(row: FeedRow): string {
     + `<button type="button" class="fd-yn-b" data-act="fd-yn" data-answer="no"><i class="ph ph-x"></i>No</button></div></div>`;
 }
 
+/** The options of another chat's question as buttons under its Feed card (the Jarvis Feed): one tap answers it. A card that was
+ *  answered or sits in History has none, and a question with no buttons (several questions, a multi-select) stays with Reply. */
+export function askPickHtml(row: FeedRow): string {
+  const pick = row.ask?.pick;
+  if (!pick || row.reason !== null || row.tiny) return "";
+  const buttons = pick.labels.map((l) => `<button type="button" class="fd-yn-b" data-act="fd-ask" data-choice="${escapeHtml(l)}">${escapeHtml(l)}</button>`);
+  return `<div class="fd-yn" data-yn><div class="fd-yn-btns" role="group" aria-label="Answer ${escapeHtml(pick.question)}">${buttons.join("")}</div></div>`;
+}
+
 /** What a pressed answer button says: a card's own label as it is, or the word of Yes and No. */
 export function tinyButtonAnswer(button: HTMLElement): string {
   return button.dataset.choice ?? (button.dataset.answer === "no" ? "no" : "yes");

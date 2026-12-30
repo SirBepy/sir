@@ -30,7 +30,7 @@ import { clearableByDay } from "./feed-clear-all";
 import { asksHeaderHtml, ASKS_KEY, dayHeaderHtml, pinMarksHtml, pinnedHeaderHtml, PINNED_KEY } from "./feed-pins";
 import { trayHtml } from "./feed-swipe";
 import { tabsHtml, type FeedTab } from "./feed-tabs";
-import { yesNoHtml } from "./feed-yesno";
+import { askPickHtml, yesNoHtml } from "./feed-yesno";
 import { reminderHtml } from "./feed-reminder";
 import { FACE_SLOT_HTML, faceHtml, type FaceMode } from "./feed-face";
 
@@ -391,7 +391,7 @@ export function rowHtml(row: FeedRow, h: FeedHtmlCtx): string {
   return `<div class="fd-item${side ? " has-face" : ""}" data-fd-item="${escapeHtml(row.key)}">${side ? face || FACE_SLOT_HTML : ""}<div class="${cls}" role="listitem" tabindex="0" data-fd-key="${escapeHtml(row.headKey ?? row.key)}" data-tone="${tone}" data-kind="${row.kind}" data-topic-kind="${topicKind}"${noteOn ? ` data-ctab="note"` : ""}${chatMenuAttr(chat)} aria-label="${escapeHtml(verdict || "Message")}">`
     + `<div class="fd-top">${lead}<span class="fd-verdict">${escapeHtml(verdict)}</span>${reason}<span class="fd-meta">${spin}${pinMarksHtml(row)}${draftSentMetaHtml(dcard)}<time class="fd-at"${row.at ? ` title="${escapeHtml(new Date(row.at).toLocaleString())}"` : ""}>${escapeHtml(time)}</time><span class="fd-acts">${act}</span></span></div>`
     + (notes.length ? cardTabsHtml(notes.length, noteOn, !h.noteRead?.has(row.key)) : "")
-    + `${isDraft ? draftBodyHtml(row, dcard, open, plainOf) : midHtml(textHtml, visualSlotHtml(row.visuals, !!h.visOpen?.has(row.key)))}${isDraft ? "" : visualFoldHtml(row.visuals, !!h.visOpen?.has(row.key))}${isDraft ? "" : checklistHtml(row.checklist)}${notes.length ? notePaneHtml(notes, h) : ""}${updatesHtml(rest, !!h.updOpen?.has(row.key), h.updOpen?.has(row.key) ? updateEntriesHtml(rest, h) : "")}${replyPictureHtml(row, chat)}${open ? inlineCards(row, h) : ""}${earlier}${openPreviewRowBtnHtml(row, h)}${row.kind === "preview" ? previewHtml(row, h) : ""}${offersHtml(row, h)}${yesNoHtml(row)}${reminderHtml(row)}`
+    + `${isDraft ? draftBodyHtml(row, dcard, open, plainOf) : midHtml(textHtml, visualSlotHtml(row.visuals, !!h.visOpen?.has(row.key)))}${isDraft ? "" : visualFoldHtml(row.visuals, !!h.visOpen?.has(row.key))}${isDraft ? "" : checklistHtml(row.checklist)}${notes.length ? notePaneHtml(notes, h) : ""}${updatesHtml(rest, !!h.updOpen?.has(row.key), h.updOpen?.has(row.key) ? updateEntriesHtml(rest, h) : "")}${replyPictureHtml(row, chat)}${open ? inlineCards(row, h) : ""}${earlier}${openPreviewRowBtnHtml(row, h)}${row.kind === "preview" ? previewHtml(row, h) : ""}${offersHtml(row, h)}${yesNoHtml(row)}${askPickHtml(row)}${reminderHtml(row)}`
     + (noContext(row, h.ctx.get(row.key)) ? "" : `<div class="fd-ctx${row.sources ? " fd-orig" : ""}${ctxOpen ? " is-open" : ""}"><button type="button" class="fd-ctx-t" data-act="fd-ctx" aria-expanded="${ctxOpen}"><span>${fold}</span><i class="ph ph-caret-down"></i></button>`
       + `<div class="fd-ctx-w"><div class="fd-ctx-in">${ctxOpen ? ctxBodyHtml(row, h.ctx.get(row.key), h) : ""}</div></div></div>`)
     + `</div>${trayHtml(row)}</div>`;

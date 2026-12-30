@@ -30,6 +30,8 @@ const CLASSES = {
   list_done_history: [PM],
   list_pending_prompts: [PM],
   respond_tiny_question: [PM],
+  // An option pressed on another chat's question card (tiny-source.ts `sendPick`): the question card's own answer call.
+  respond_question: [PM],
   send_message: [PM],
   cancel_turn: [PM],
   context_status: [PM],

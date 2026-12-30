@@ -114,6 +114,20 @@ export interface FeedAskRef {
   /** The prompt a question, permission or secret ask stands for (the queue's `SourceRef.id`): the Jarvis window offers its
    *  card itself, and Reply brings that one up. Empty for an ask with no prompt. */
   promptId?: string;
+  /** Only a question whose answer is one of a few buttons (tiny-model.ts `askPicksOf`): the card draws them and the answer goes to
+   *  the asking chat from the Feed. Any other question stays with Reply, which brings its own card up. */
+  pick?: AskPick;
+}
+
+/** An open question card of another chat that one tap can answer: a single question with a short list of plain options. */
+export interface AskPick {
+  /** The prompt's id: `respond_question` takes it. */
+  id: string;
+  /** The chat that asked (a sub's own id, not the main chat its card shows in): the answer goes to it. */
+  asker: string;
+  question: string;
+  /** The options' labels, one button each; the answer is the label as written. */
+  labels: string[];
 }
 
 /** The daemon's reminder a card stands for (`remind_me`, daemon/reminders/). */

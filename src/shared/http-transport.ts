@@ -105,7 +105,7 @@ const CHAT_STREAM_WATCHDOG_MS = 5_000;
 const WS_CONNECTING = 0;
 const WS_OPEN = 1;
 
-const READ_ONLY_METHOD = /^(list_|get_|load_|read_|resolve_|count_|tail_)|^(context_status|transcript_stats|chat_drains|character_asset_url|project_last_activity_at|answers_state|feed_context|reminders_list|picks_state|chat_quick_view)$/;
+const READ_ONLY_METHOD = /^(list_|get_|load_|read_|resolve_|count_|tail_)|^(context_status|transcript_stats|chat_drains|character_asset_url|project_last_activity_at|answers_state|feed_context|reminders_list|picks_state|chat_quick_view|attention_queue)$/;
 
 /** Safe to retry: the daemon methods that only read. */
 export function isReadOnlyMethod(method: string): boolean {
@@ -677,6 +677,10 @@ export class HttpTransport implements Transport {
       // `ok:false` text naming the fix, and the caller reads it.
       case "reminders_list":
         return this.rpc<T>("reminders_list", { session_id: args.sessionId ?? args.session_id }, opts);
+      // The Jarvis Feed's every-project asks (daemon/attention/rpc.rs, a `P` row): without this case the phone threw RemoteUnavailableError
+      // before any request left, so its Jarvis Feed never held another project's question, permission or secret card.
+      case "attention_queue":
+        return this.rpc<T>("attention_queue", null, opts);
       case "reminder_done":
         return this.rpc<T>("reminder_done", { id: args.id, session_id: args.sessionId ?? args.session_id ?? null });
       case "reminder_snooze":

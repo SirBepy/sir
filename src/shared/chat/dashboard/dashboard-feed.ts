@@ -523,7 +523,7 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
   cands.push(...tinyCandidates(input.tiny, input.sessionId ?? null));
   cands.push(...reminderCandidates(input.reminders, input.sessionId ?? null));
   const joined = (input.joinDraftNotes ?? JOIN_DRAFT_NOTES) ? joinSameTurnNotes(cands, input) : cands;
-  const all = input.jarvis ? scopeFeed(withJarvisAsks(joined, input.jarvis, input.sessionId, input.projectFeeds), input.projectScope) : joined;
+  const all = input.jarvis ? scopeFeed(withJarvisAsks(joined, input.jarvis, input.sessionId, input.projectFeeds, input.tiny?.picks, input.tiny?.hidden), input.projectScope) : joined;
   return applyPlacement(all, input.feedKinds, input.projectFeedKinds);
 }
 

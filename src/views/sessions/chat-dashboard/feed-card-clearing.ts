@@ -50,6 +50,8 @@ export class FeedClearing {
   private readonly undo: UndoStep[] = [];
   /** Closes the toast of the last Clear all (an undo by key closes it too). */
   private closeClearedToast: (() => void) | null = null;
+  /** Prompt id to the key of the ask card its option was pressed on (see `pickKey`). */
+  private readonly pickKeys = new Map<string, string>();
 
   constructor(private readonly host: ClearingHost, private readonly m: FeedMarks) {}
 
@@ -58,6 +60,7 @@ export class FeedClearing {
     this.closeClearedToast?.();
     this.closeClearedToast = null;
     this.undo.length = 0;
+    this.pickKeys.clear();
   }
 
   /** Dismisses rows: they animate out at once, the daemon keeps the mark, and Ctrl+Z can bring them back. */
@@ -212,6 +215,22 @@ export class FeedClearing {
     const question = isLongTitle(row.verdict) ? (row.text ?? "").trim() : row.verdict;
     const held = this.host.deps.tiny.answer(tiny, question, text);
     if (!this.clearAs([key], "answered", { cancel: held.undo })) held.undo();
+  }
+
+  /** An option pressed on another chat's question card (the Jarvis Feed): the card leaves as any answered card does and the answer is
+   *  sent after the same undo window as a yes/no's. A label the card does not carry is no answer. */
+  answerPick(key: string, text: string): void {
+    const row = this.host.rows.get(key);
+    const pick = row?.ask?.pick;
+    if (!row || !pick || row.reason || !pick.labels.includes(text) || !this.host.deps.tiny?.answerPick) return;
+    const held = this.host.deps.tiny.answerPick(pick, text);
+    this.pickKeys.set(pick.id, key);
+    if (!this.clearAs([key], "answered", { cancel: held.undo })) held.undo();
+  }
+
+  /** The card key an option of prompt `id` was pressed on: that row is not drawn while the answer is held, so its key comes from here. */
+  pickKey(id: string): string | undefined {
+    return this.pickKeys.get(id);
   }
 
   /** Done or Snooze on a reminder card: the card leaves at once, as any cleared card does, and the daemon is told in the same breath.

@@ -1,6 +1,6 @@
 // What the Feed card needs from the dashboard around it (chat-dashboard.ts builds it, the phone mockup fakes it).
 
-import type { FeedRow, TinyRef } from "../../../shared/chat/dashboard/feed-model";
+import type { AskPick, FeedRow, TinyRef } from "../../../shared/chat/dashboard/feed-model";
 import type { DraftCard } from "../../../shared/chat/dashboard/draft-card-model";
 import type { MessageDraft, PreviewMeta, RodgeDraftPointer } from "../../../types/ipc.generated";
 
@@ -43,7 +43,11 @@ export interface FeedDeps {
   /** A rodge draft was saved or sent: the dashboard reads rodge's list again. */
   refreshRodge(): void;
   /** The tiny yes/no questions' source: an answer is held for its undo window before it is sent (tiny-source.ts). */
-  tiny?: { answer(ref: TinyRef, question: string, text: string): { undo: () => boolean } };
+  tiny?: {
+    answer(ref: TinyRef, question: string, text: string): { undo: () => boolean };
+    /** An option of another chat's ordinary question card, held and sent the same way (the Jarvis Feed). */
+    answerPick(pick: AskPick, text: string): { undo: () => boolean };
+  };
   /** True in the Jarvis chat, whose Feed holds every project's cards and leads each with its project's face (feed-face.ts). */
   jarvis?(): boolean;
   /** The reminder cards' source: Done and Snooze go to the daemon at once and `undo` sends the one step back (reminder-source.ts). */

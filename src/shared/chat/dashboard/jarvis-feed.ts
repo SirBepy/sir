@@ -4,7 +4,7 @@
 // The Feed's own rules then place them (feed-contract.ts) and its topic model sorts them above the news. Pure: no DOM,
 // no daemon.
 
-import type { FeedAskRef, FeedCandidate, FeedKind, FeedProjectRef, FeedTone } from "./feed-model";
+import type { AskPick, FeedAskRef, FeedCandidate, FeedKind, FeedProjectRef, FeedTone } from "./feed-model";
 import type { TopicCandidate } from "./topic-keys";
 import type { TopicKind } from "./topic-kind";
 import type { JarvisAsk, JarvisAskKind, JarvisParkedDraft, JarvisSide } from "./jarvis-model";
@@ -29,10 +29,12 @@ export const WAITS_IN_ITS_CHAT: ReadonlySet<string> = new Set<JarvisAskKind>(["q
 
 /** One queue item as its Feed card. Its topic is its own key (`ask:<item id>`, topic-keys.ts: no writer id), so two asks of
  *  one chat stay two cards; `ask` says which chat it waits in. */
-export function askCandidate(a: JarvisAsk): TopicCandidate {
+export function askCandidate(a: JarvisAsk, picks?: ReadonlyMap<string, AskPick>): TopicCandidate {
   // A kind the daemon added after this build reads as a question: something waits on Joe, whatever it is.
   const s = SHAPE[a.kind] ?? SHAPE.question;
-  const ask: FeedAskRef = { chatId: a.chatId, kind: a.kind, cwd: a.cwd, projectName: a.projectName, machineId: a.machineId, openId: a.openId, ...(WAITS_IN_ITS_CHAT.has(a.kind) && a.sourceId ? { promptId: a.sourceId } : {}) };
+  // A question one tap can answer carries its buttons; any other waits for Reply, which brings its card up.
+  const pick = a.kind === "question" && a.sourceId ? picks?.get(a.sourceId) : undefined;
+  const ask: FeedAskRef = { chatId: a.chatId, kind: a.kind, cwd: a.cwd, projectName: a.projectName, machineId: a.machineId, openId: a.openId, ...(WAITS_IN_ITS_CHAT.has(a.kind) && a.sourceId ? { promptId: a.sourceId } : {}), ...(pick ? { pick } : {}) };
   // A draft names its id (`SourceRef.id`): its card is a real draft row, read and edited in the store of `ask.chatId`
   // (chat-dashboard.ts reads that store for the Jarvis chat), so Joe opens and copies it here. Without an id it stays a plain card.
   const draft = a.kind === "draft" && a.sourceId ? { kind: "draft" as const, draftId: a.sourceId, draftRecipient: a.text } : null;
@@ -55,9 +57,11 @@ export function askCandidate(a: JarvisAsk): TopicCandidate {
  *  Feed. A yes/no is always a tiny prompt (daemon/attention/sources.rs), which the Feed's tiny source reads for every chat on
  *  Jarvis and draws with its buttons, so the queue's copy is skipped even before that source's first read lands: drawing it
  *  then would flash a second card that turns into the tiny one. */
-export function jarvisAskCandidates(side: JarvisSide | undefined, jarvisId: string | null | undefined): TopicCandidate[] {
+export function jarvisAskCandidates(side: JarvisSide | undefined, jarvisId: string | null | undefined, picks?: readonly AskPick[], hidden?: readonly string[]): TopicCandidate[] {
   if (!side?.asks) return [];
-  return side.asks.filter((a) => a.chatId !== jarvisId && a.kind !== "yes_no").map(askCandidate);
+  const byId = new Map((picks ?? []).map((p) => [p.id, p]));
+  const answered = new Set(hidden ?? []);
+  return side.asks.filter((a) => a.chatId !== jarvisId && a.kind !== "yes_no" && !(a.kind === "question" && a.sourceId && answered.has(a.sourceId))).map((a) => askCandidate(a, byId));
 }
 
 /** The verdict a put-aside draft's card leads with when nothing was typed on its first line. */
@@ -157,8 +161,8 @@ export function projectFeedCandidates(feeds: readonly ProjectFeed[] | undefined,
 /** The Jarvis chat's Feed candidates: its own, with every tiny yes/no from another project named, plus every project's asks,
  *  every project's own rows (`feeds`) and every put-aside new-chat draft. */
 export function withJarvisAsks(
-  cands: readonly FeedCandidate[], side: JarvisSide, jarvisId: string | null | undefined, feeds?: readonly ProjectFeed[],
+  cands: readonly FeedCandidate[], side: JarvisSide, jarvisId: string | null | undefined, feeds?: readonly ProjectFeed[], picks?: readonly AskPick[], hidden?: readonly string[],
 ): FeedCandidate[] {
   const parked = (side.parked ?? []).map((d, i) => parkedDraftCandidate(d, i));
-  return [...cands.map((c) => withProject(c, side, jarvisId)), ...jarvisAskCandidates(side, jarvisId), ...projectFeedCandidates(feeds, jarvisId), ...parked];
+  return [...cands.map((c) => withProject(c, side, jarvisId)), ...jarvisAskCandidates(side, jarvisId, picks, hidden), ...projectFeedCandidates(feeds, jarvisId), ...parked];
 }

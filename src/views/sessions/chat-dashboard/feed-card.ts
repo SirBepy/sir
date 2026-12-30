@@ -228,7 +228,9 @@ export class FeedCard {
 
   /** A tiny answer never reached the daemon: the question stands again. */
   restoreTiny(id: string): void {
-    this.restore([`tiny:${id}`]);
+    // Another chat's question answered by a button on its ask card comes back as that card (its row is not drawn while held).
+    const ask = this.clearing.pickKey(id);
+    this.restore([`tiny:${id}`, ...(ask ? [ask] : [])]);
   }
 
   /** Called after every derive: the zone's fixed host and the feed it holds (null when the zone is not drawn). */
@@ -773,6 +775,7 @@ export class FeedCard {
       case "fd-rem-done": this.clearing.actReminder(key, "done"); break;
       case "fd-rem-snooze": this.clearing.actReminder(key, "snooze"); break;
       case "fd-yn": this.clearing.answerTiny(key, tinyButtonAnswer(el)); break;
+      case "fd-ask": this.clearing.answerPick(key, el.dataset.choice ?? ""); break;
       case "fd-face": openFace(el); break;
       default: break;
     }

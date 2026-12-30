@@ -22,7 +22,7 @@ beforeEach(() => {
 const COMMANDS = [
   "get_sub_brief", "list_session_images", "list_chat_questions", "list_done_history", "list_previews",
   "list_message_drafts", "load_history_page", "answers_state", "picks_state", "load_dashboard_digest",
-  "context_status", "get_settings", "read_image_file",
+  "context_status", "get_settings", "read_image_file", "attention_queue",
 ];
 
 describe("HttpTransport background reads", () => {
@@ -30,6 +30,13 @@ describe("HttpTransport background reads", () => {
     await new HttpTransport().call(command, { sessionId: "s1" }, { background: true });
     expect(globalThis.fetch).toHaveBeenCalled();
     expect(trackRequest).not.toHaveBeenCalled();
+  });
+
+  it("the phone asks the daemon for the attention queue instead of refusing the command", async () => {
+    await new HttpTransport().call("attention_queue", {}, { background: true });
+    const [url, init] = globalThis.fetch.mock.calls[0];
+    expect(String(url)).toContain("/api/rpc");
+    expect(JSON.parse(init.body).method).toBe("attention_queue");
   });
 
   it("still tracks a read the user waits on", async () => {

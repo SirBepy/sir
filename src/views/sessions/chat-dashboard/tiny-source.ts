@@ -13,8 +13,9 @@
 import { invoke } from "../../../shared/ipc";
 import { lastPendingSnapshot, onPendingSnapshot, pendingFeedActive, requestPendingSnapshot } from "../permission-modal/pending-snapshot";
 import { showToast } from "../../../shared/toast";
-import type { TinyRef } from "../../../shared/chat/dashboard/feed-model";
-import { tinyAnswerWords, tinyPromptsOf, type TinyAnswered, type TinyPrompt, type TinySide } from "../../../shared/chat/dashboard/tiny-model";
+import type { AskPick, TinyRef } from "../../../shared/chat/dashboard/feed-model";
+import { askPicksOf, tinyAnswerWords, tinyPromptsOf, type TinyAnswered, type TinyPrompt, type TinySide } from "../../../shared/chat/dashboard/tiny-model";
+import { isPromptClosedError } from "../../../shared/prompt-closed-error";
 
 /** How long an answer waits for an undo. */
 export const TINY_UNDO_MS = 6000;
@@ -40,6 +41,8 @@ interface Pending {
   ref: TinyRef;
   question: string;
   text: string;
+  /** An ordinary question's button (not a tiny yes/no): sent through `respond_question`, like the question card's own answer. */
+  pick?: AskPick;
 }
 
 /** What `respond_tiny_question` answers (daemon/methods/tiny_question.rs). */
@@ -51,6 +54,10 @@ interface TinyReply {
 
 export class TinySource {
   private open: TinyPrompt[] = [];
+  /** The ordinary questions a button can answer, on the Jarvis chat only (its Feed holds every chat's asks). */
+  private picks: AskPick[] = [];
+  /** Prompt ids answered by a button, hidden from the queue's asks until the daemon drops them (see `TinySide.hidden`). */
+  private readonly hidden = new Set<string>();
   private readonly answered = new Map<string, TinyAnswered>();
   private readonly firstSeen = new Map<string, number>();
   private readonly pending = new Map<string, Pending>();
@@ -71,7 +78,7 @@ export class TinySource {
 
   /** What the derive reads. */
   side(): TinySide {
-    return { open: this.open, answered: [...this.answered.values()] };
+    return { open: this.open, answered: [...this.answered.values()], picks: this.picks, hidden: [...this.hidden] };
   }
 
   /** Called before each derive: follows the shown chat and reads again when the last read is old enough. */
@@ -114,6 +121,8 @@ export class TinySource {
     this.flush();
     this.chat = sid;
     this.open = [];
+    this.picks = [];
+    this.hidden.clear();
     this.answered.clear();
     this.firstSeen.clear();
     this.readAt = 0;
@@ -146,11 +155,15 @@ export class TinySource {
   private apply(list: unknown): void {
     const sid = this.chat;
     if (this.disposed || !sid) return;
-    const next = tinyPromptsOf(list, sid, this.firstSeen, Date.now(), this.deps.everyChat?.() ?? false);
+    const every = this.deps.everyChat?.() ?? false;
+    const next = tinyPromptsOf(list, sid, this.firstSeen, Date.now(), every);
     for (const p of next) this.firstSeen.set(p.id, p.at);
+    const picks = every ? askPicksOf(list) : [];
     const sig = (l: readonly TinyPrompt[]): string => l.map((p) => `${p.id}@${p.at}`).join("|");
-    if (sig(next) === sig(this.open)) return;
+    const pickSig = (l: readonly AskPick[]): string => l.map((p) => `${p.id}:${p.labels.join(",")}`).join("|");
+    if (sig(next) === sig(this.open) && pickSig(picks) === pickSig(this.picks)) return;
     this.open = next;
+    this.picks = picks;
     this.deps.schedule();
   }
 
@@ -176,6 +189,28 @@ export class TinySource {
     };
   }
 
+  /** Joe pressed an option on another chat's ordinary question card: held for the same undo window as a yes/no, then answered the
+   *  way that chat's own question card answers (`respond_question`, then the answer message unless the model already has it). The
+   *  card's own row leaves through the Feed's clearing, so nothing is added to `answered`. */
+  answerPick(pick: AskPick, text: string): { undo: () => boolean } {
+    const ref: TinyRef = { id: pick.id, asker: pick.asker };
+    const timer = setTimeout(() => void this.send(pick.id), TINY_UNDO_MS);
+    const mine: Pending = { chat: this.chat, timer, ref, question: pick.question, text, pick };
+    this.pending.set(pick.id, mine);
+    this.hidden.add(pick.id);
+    this.deps.schedule();
+    return {
+      undo: () => {
+        if (this.pending.get(pick.id) !== mine) return false;
+        clearTimeout(mine.timer);
+        this.pending.delete(pick.id);
+        this.hidden.delete(pick.id);
+        this.deps.schedule();
+        return true;
+      },
+    };
+  }
+
   /** Sends every answer still waiting (the dashboard is going, or the window is hidden). */
   flush(): void {
     for (const id of [...this.pending.keys()]) void this.send(id);
@@ -186,6 +221,10 @@ export class TinySource {
     if (!p) return;
     clearTimeout(p.timer);
     this.pending.delete(id);
+    if (p.pick) {
+      await this.sendPick(id, p);
+      return;
+    }
     let reply: TinyReply;
     try {
       reply = await invoke<TinyReply>("respond_tiny_question", { id, sessionId: p.ref.asker, answer: p.text });
@@ -208,6 +247,36 @@ export class TinySource {
     }
     // The answer reaches the model as the ordinary answer message, unless the daemon already put it in-band.
     if (reply.delivered !== true) await this.tell(p);
+    this.readAt = 0;
+    void this.read(true);
+  }
+
+  /** The ordinary question card's answer path (permission-modal/question-submit.ts `deliverAnswer`), for a card that is not the
+   *  one on screen: `respond_question` settles it, and the answer travels as the usual message unless it went in-band. */
+  private async sendPick(id: string, p: Pending): Promise<void> {
+    try {
+      const delivered = (await invoke<boolean>("respond_question", {
+        id, sessionId: p.ref.asker, answers: { [p.question]: p.text }, skipped: false, requireOpen: true,
+      })) === true;
+      // The floating card of the Jarvis window, if it is up, must not come back from a snapshot read before this answer.
+      const { markPendingPromptAnswered } = await import("../permission-modal/gating");
+      markPendingPromptAnswered(p.ref.asker, id);
+      if (!delivered) await this.tell(p);
+    } catch (err) {
+      if (isPromptClosedError(err)) {
+        showToast("Nothing was sent: this question was already closed on your PC.");
+        return;
+      }
+      console.warn("[feed] answering a question failed", err);
+      if (this.disposed || p.chat !== this.chat) {
+        showToast("Your answer could not be sent. The question is still waiting in its chat.");
+        return;
+      }
+      showToast("Your answer could not be sent. The question is back in the Feed.");
+      this.hidden.delete(id);
+      this.deps.unsent(id);
+      return;
+    }
     this.readAt = 0;
     void this.read(true);
   }

@@ -188,3 +188,4 @@ test.describe("@shot", () => {
 // Reviewed 2026-12-24 (a question can carry a copy block and an option a sound play chip, pc-2027 and pc-2010): nothing this spec asserts changed, and it passes.
 // Contract re-checked 2026-12-26 after F1: background reads queue 4 at a time and the heads read drafts per shown project.
 // Reviewed 2026-12-28 (the question card's head is the asking chat's project icon with its chat type on the corner, then the card's title or the chat's name; it stays beside the askers picker): run after the change and it passes.
+// Reviewed 2026-12-30 (http-transport.ts gained an attention_queue case for the phone's Jarvis Feed): what this spec asserts is unchanged.
