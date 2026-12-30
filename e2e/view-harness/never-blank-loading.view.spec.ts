@@ -10,7 +10,8 @@ import { capture, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INV
 test.use({ serviceWorkers: "block" });
 
 const MAIN = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc" });
-const T = Date.parse("2026-12-16T09:00:00Z");
+// Recent, not a fixed day: a finish that does not wait on Joe leaves the Feed for History after two days (topic-model.ts `olderThanCutoff`).
+const T = Date.now() - 2 * 3_600_000;
 const DEAD = sessionInstance({
   session_id: "gate", name: "release-gate-dec16b", pid: 202, cwd: "C:/Projects/conductor", project_id: "p-cc", subchat_of: "main",
   busy: false, progress: { plan: null, state_since: new Date(Date.now() - 10 * 60_000).toISOString() },
@@ -18,7 +19,7 @@ const DEAD = sessionInstance({
 const CARDS = [{
   id: "left", ts: T + 1000, parent_id: "main", kind: "finish", sub_id: "sub-left", sub_name: "Job left", round: 1, tone: null, points: [],
   done: [], not_done: ["Push to origin: the network was down"], waiting_on: [], your_move: ["Push it once the network is back"],
-  facts: { merged: true, uncommitted: 0 }, sum: null, set_key: null, verdict: "Gate passed, push left", text: "All checks are green.",
+  facts: { merged: true, uncommitted: 2 }, sum: null, set_key: null, verdict: "Gate passed, push left", text: "All checks are green.",
 }];
 const HISTORY = [{ type: "user_message", content: [{ type: "text", text: "run the release gate" }], timestamp: T / 1000 }];
 const INVOKE = {
@@ -202,3 +203,4 @@ test.describe("a main chat's Plan card never sits blank while its subs' briefs a
 // Reviewed 2026-12-29 (a project's page is Jarvis's dashboard scoped to the project, project-page.ts): what this spec asserts is unchanged, run after the change; failures that remain here reproduce without it.
 // Reviewed 2026-12-29 (the phone Jarvis dashboard is kept while a project page has the pane, phone-pages.ts park/adopt): what this spec asserts is unchanged, run after the change.
 // Reviewed 2026-12-30 (the Jarvis Feed's question cards carry their options as answer buttons, askPickHtml and TinySource.answerPick): what this spec asserts is unchanged, run after the change (jarvis-screen's desktop Feed-order case is red on pristine HEAD too).
+// Reviewed 2026-12-30 (a finish is a Feed card only when its facts show trouble, never a Needs you row): the "left" fixture carries uncommitted files so it still draws.

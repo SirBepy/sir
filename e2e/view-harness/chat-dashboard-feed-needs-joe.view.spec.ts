@@ -6,10 +6,12 @@ import { capture, installFeedMarks, mountView, mountViewPhone, SESSIONS_BASE_INV
 
 // Joe, 2026-12-16: an important item "was already in the history, but I never even saw it in the feed". A finish that lists
 // work left undone and a sub that died without finishing (an API error ended its first turn) are Feed cards that wait on him;
-// a finish that only names a move of his, with clean facts, stays a History line.
+// a finish that only names a move of his, with clean facts, stays a History line. A finish is a live Feed card only when its facts
+// show trouble (uncommitted files here), and even then it is never a Needs you row (2026-12-30).
 
 const MAIN = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc" });
-const T = Date.parse("2026-12-16T09:00:00Z");
+// Recent, not a fixed day: a finish that does not wait on Joe leaves the Feed for History after two days (topic-model.ts `olderThanCutoff`).
+const T = Date.now() - 2 * 3_600_000;
 
 const card = (id: string, ts: number, kind: string, over: Record<string, unknown>) => ({
   id, ts, parent_id: "main", kind, sub_id: `sub-${id}`, sub_name: `Job ${id}`, round: 1, tone: null, points: [],
@@ -25,7 +27,7 @@ function fixtures() {
   });
   const cards = [
     card("left", T + 1000, "finish", {
-      verdict: "Gate passed, push left", text: "All checks are green.", not_done: ["Push to origin: the network was down"], your_move: ["Push it once the network is back"], facts: { merged: true, uncommitted: 0 },
+      verdict: "Gate passed, push left", text: "All checks are green.", not_done: ["Push to origin: the network was down"], your_move: ["Push it once the network is back"], facts: { merged: true, uncommitted: 2 },
     }),
     // Work left with no move named for Joe is only a note: History, never a card (Joe, 2026-12-21: "build committed, not pushed").
     card("notes", T + 3000, "finish", { verdict: "Built, committed, not pushed", text: "Done.", not_done: ["Push"], facts: { merged: true, uncommitted: 0 } }),
@@ -99,3 +101,4 @@ test.describe("Feed shows what needs Joe on a phone", () => {
 // Reviewed 2026-12-28 (Jarvis's subs list under the project they run in, chats-by-project-model.ts chatHome): contract unchanged, run and passing.
 // Reviewed 2026-12-29 (a project's page is Jarvis's dashboard scoped to the project, project-page.ts): what this spec asserts is unchanged, run after the change; failures that remain here reproduce without it.
 // Reviewed 2026-12-30 (the Jarvis Feed's question cards carry their options as answer buttons, askPickHtml and TinySource.answerPick): what this spec asserts is unchanged, run after the change (jarvis-screen's desktop Feed-order case is red on pristine HEAD too).
+// Reviewed 2026-12-30 (a finish is never a Needs you row; the "left" finish now carries uncommitted files, the one trouble that keeps it a Feed card): contract otherwise unchanged.

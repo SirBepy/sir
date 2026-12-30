@@ -84,10 +84,12 @@ describe("the shipped release card", () => {
     expect(said("Replaces 0.2.9 with 0.2.10.")).toBe("0.2.10");
   });
 
-  it("a release finish that also names a move for Joe keeps its checklist and is not the quiet card", () => {
+  it("a release finish that also names a move for Joe is still the quiet release card, with the move as text (a finish is never a Needs you row)", () => {
     const withMove = cardsOf(feedOf({ ...FINISH, not_done: ["Mac not run"], your_move: ["Try the Mac update"] }));
-    expect(shipped(withMove.live)).toHaveLength(0);
+    expect(shipped(withMove.live)).toHaveLength(1);
     expect(withMove.live).toHaveLength(1);
+    expect(withMove.live[0].text).toContain("Try the Mac update");
+    expect(withMove.live[0].needsJoe).toBeFalsy();
   });
 
   it("is a live Feed card of kind release_shipped by default, quiet and not asking Joe", () => {

@@ -48,12 +48,9 @@
       ],
       "expected_needs_joe": [
         "draft:d1",
-        "job:feed-cards",
         "reminder:r1:1798026600000",
-        "sub:s10",
         "sub:s20",
         "sub:s8",
-        "ticket:pc-1969",
         "ticket:sc-57021"
       ]
     },
@@ -63,7 +60,12 @@
       "marks": {},
       "cards": [
         { "id": "do-b1", "ts": 1798020000000, "parent_id": "main-b", "kind": "do_this", "sub_id": "t1", "sub_name": "pc-2001 other", "round": 1, "verdict": "Sign in", "tone": "neutral", "text": "Sign in to the console.", "points": [], "done": [], "not_done": [], "waiting_on": [], "your_move": [] },
-        { "id": "blk-b2", "ts": 1798024000000, "parent_id": "main-b", "kind": "blocker", "sub_id": "t2", "sub_name": "Plain blocker", "round": 1, "verdict": "Needs Joe", "tone": "danger", "text": "Waiting on you to merge.", "points": [], "done": [], "not_done": [], "waiting_on": ["Joe's approval"], "your_move": [] }
+        { "id": "blk-b2", "ts": 1798024000000, "parent_id": "main-b", "kind": "blocker", "sub_id": "t2", "sub_name": "Plain blocker", "round": 1, "verdict": "Needs Joe", "tone": "danger", "text": "Waiting on you to merge.", "points": [], "done": [], "not_done": [], "waiting_on": ["Joe's approval"], "your_move": [] },
+        { "id": "shot-1", "ts": 1798021000000, "parent_id": "main-b", "kind": "finish", "sub_id": "u1", "sub_name": "Start does nothing below minPlayers", "round": 1, "verdict": "Cause fixed, built, not pushed", "tone": "neutral", "text": "Commit e8176e0 in hubbub only.", "points": [], "done": ["Relay says why"], "not_done": ["Not pushed"], "waiting_on": [], "your_move": ["Push it"], "facts": { "merged": true, "uncommitted": 0, "test": { "state": "passed" } } },
+        { "id": "shot-2", "ts": 1798021100000, "parent_id": "main-b", "kind": "finish", "sub_id": "u2", "sub_name": "Back closes the top screen", "round": 1, "verdict": "Built and committed, not pushed", "tone": "neutral", "text": "Tests added.", "points": [], "done": ["Back closes the top screen"], "not_done": ["Not pushed"], "waiting_on": [], "your_move": [], "facts": { "merged": true, "uncommitted": 0 } },
+        { "id": "shot-3", "ts": 1798021200000, "parent_id": "main-b", "kind": "finish", "sub_id": "u3", "sub_name": "Git chip redone", "round": 1, "verdict": "Git chip redone, on master", "tone": "good", "text": "Your pick A is built.", "points": [], "done": ["Git chip"], "not_done": [], "waiting_on": [], "your_move": ["Look at it after the release"], "facts": { "merged": true, "uncommitted": 0 } },
+        { "id": "shot-4", "ts": 1798021300000, "parent_id": "main-b", "kind": "finish", "sub_id": "u4", "sub_name": "Todo batch A1", "round": 1, "verdict": "All 3 todos done, committed", "tone": "good", "text": "3 view specs fail, likely pre-existing.", "points": [], "done": ["pc-2100"], "not_done": ["Two specs red on HEAD"], "waiting_on": [], "your_move": [], "facts": { "merged": true, "uncommitted": 0, "test": { "state": "failed" } } },
+        { "id": "shot-5", "ts": 1798021400000, "parent_id": "main-b", "kind": "finish", "sub_id": "u5", "sub_name": "Not merged job", "round": 1, "verdict": "Built, not merged", "tone": "neutral", "text": "The merge did not land.", "points": [], "done": [], "not_done": [], "waiting_on": [], "your_move": ["Resolve the conflict"], "facts": { "merged": false } }
       ],
       "subs": [],
       "drafts": [],

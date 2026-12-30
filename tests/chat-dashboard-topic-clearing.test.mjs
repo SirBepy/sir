@@ -141,15 +141,17 @@ describe("the checklist of a card, from real messages", () => {
     expect(lone.cands().find((x) => x.key === "d2").steps).toBeUndefined();
   });
 
-  it("gives a sub's finish with two or more moves of Joe's those moves as steps, and one move none", () => {
-    // Only a finish whose facts show trouble is a row Joe acts on (dashboard-feed.ts `finishNeedsJoe`).
+  it("gives a sub's finish no checklist, however many moves of Joe's it lists: they are text on its card (a sub that needs him asks on a card)", () => {
+    // A finish whose facts show trouble is a Feed row, never a Needs you one (dashboard-feed.ts `finishLeftLoose`).
     const finish = (id, moves) => ({
       kind: "message", text: "x", id, ts: T0, parentToolUseId: null,
       subCard: { id, ts: T0, parent_id: "main", kind: "finish", sub_id: "s1", sub_name: "writer", verdict: "Built", text: "It works.", your_move: moves, facts: { merged: false } },
     });
     const c = chat();
     c.r.messages.push(finish("f1", ["Paste the key", "Press Save"]));
-    expect(c.cands().find((x) => x.key.includes("f1")).steps).toEqual(["Paste the key", "Press Save"]);
+    const row = c.cands().find((x) => x.key.includes("f1"));
+    expect(row.steps).toBeUndefined();
+    expect(row.text).toContain("Press Save");
     const one = chat();
     one.r.messages.push(finish("f2", ["Paste the key"]));
     expect(one.cands().find((x) => x.key.includes("f2")).steps).toBeUndefined();

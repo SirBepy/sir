@@ -176,9 +176,11 @@ describe("marks stored before cards folded by job", () => {
     const hist = c.topics(marks).history;
     expect(hist.map((x) => x.key)).toEqual(["ticket:sc-57021"]);
     expect(hist[0].reason).toBe("Dismissed");
-    // A later finish of the job that needs Joe is a change he must see.
+    // A later finish never reopens it (it waits on nobody), but a blocker of the job on Joe is a change he must see.
     c.sub(finishCard("newer", "sub-a", "sc-57021 fixed", { your_move: ["Look again"], facts: { merged: false } }));
-    expect(c.topics(marks).feed.flatMap((x) => x.members.map((m) => m.key))).toEqual(["newer"]);
+    expect(c.topics(marks).feed).toEqual([]);
+    c.sub(finishCard("stuck", "sub-a", "sc-57021 fixed", { kind: "blocker", tone: "bad", verdict: "Stuck", text: "Needs a call.", waiting_on: ["Joe"] }));
+    expect(c.topics(marks).feed.flatMap((x) => x.members.map((m) => m.key))).toEqual(["stuck"]);
   });
 
   it("keeps a per-message dismissal hiding the row it hid", () => {
@@ -207,9 +209,12 @@ describe("the phone's Needs you number", () => {
   it("counts a job's rows once, as the one card they are", async () => {
     const { waitsOnJoe } = await import("../src/shared/chat/dashboard/phone-counts.ts");
     const c = chat();
-    c.sub(finishCard("f1", "sub-a", "sc-57021 filed", { your_move: ["Look"], facts: { merged: false } }));
-    c.sub(finishCard("f2", "sub-b", "sc-57021 fixed", { your_move: ["Check it"], facts: { merged: false } }));
-    c.sub(finishCard("f3", "sub-c", "sc-57057 copy", { your_move: ["Check it"], facts: { merged: false } }));
+    // Only a blocker or a do_this waits on Joe: a finish, even one with trouble in its facts, is not counted.
+    const stuck = { kind: "blocker", tone: "bad", verdict: "Stuck", text: "Needs a call.", waiting_on: ["Joe"] };
+    c.sub(finishCard("f1", "sub-a", "sc-57021 filed", stuck));
+    c.sub(finishCard("f2", "sub-b", "sc-57021 fixed", stuck));
+    c.sub(finishCard("f3", "sub-c", "sc-57057 copy", stuck));
+    c.sub(finishCard("f4", "sub-d", "sc-57099 built", { your_move: ["Look"], facts: { merged: false } }));
     const input = { messages: c.r.messages, plans: c.r.dashPlans, subCards: c.r.subCardPool };
     expect(waitsOnJoe(deriveDashboard(input), input)).toBe(2);
   });

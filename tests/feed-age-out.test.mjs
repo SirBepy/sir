@@ -167,12 +167,13 @@ describe("the Feed zone", () => {
     expect(only.hidden.find((x) => keysOf([x]).includes("old"))?.reason).toBe(OLDER_THAN_CUTOFF);
   });
 
-  it("keeps a sub's blocker on Joe, its unread answer and a finish stored before facts existed that lists his move, a week old", () => {
+  it("keeps a sub's blocker on Joe and its unread answer a week old, and sends a finish stored before facts existed that lists his move to History", () => {
     const blocker = card("b", ago(7), { kind: "blocker", tone: "bad", verdict: "Needs approval", waiting_on: ["Joe's approval"] });
     const answer = card("a", ago(7), { kind: "answer", verdict: "Yes" });
     const old = card("o", ago(7), { not_done: ["The phone check"], your_move: ["Look"] });
     expect("facts" in old).toBe(false);
     const f = feedWith({ cards: [blocker, answer, old] });
-    expect(keysOf(f.live).sort()).toEqual(["a", "b", "o"]);
+    expect(keysOf(f.live).sort()).toEqual(["a", "b"]);
+    expect(f.hidden.some((x) => keysOf([x]).includes("o"))).toBe(true);
   });
 });

@@ -186,18 +186,12 @@ function finishFactsTrouble(card: SubCardEntry): boolean {
   return card.facts?.merged === false || (card.facts?.uncommitted ?? 0) > 0 || (!!run && run.state === TEST_RED);
 }
 
-/** A finish that needs Joe: its facts show trouble, or it lists work it did not do AND names a move of his. A finish that
- *  only lists what it left ("built, committed, not pushed") is its own quiet kind, `finish_notes` (History by default): 300 of
- *  496 real finishes were such caveat lists, and none of them is a thing only Joe can do (Joe, 2026-12-21: "a whole lot of
- *  unnecessary updates like build committed, not pushed"). Any other finish is the sub saying it is done; the main chat tells
- *  Joe what matters. */
-export function finishNeedsJoe(card: SubCardEntry): boolean {
-  return finishFactsTrouble(card) || (!!card.not_done?.length && !!card.your_move?.length);
-}
-
-/** A finish that only lists what it did not do: no trouble in its facts and no move named for Joe. */
-function finishOnlyNotes(card: SubCardEntry): boolean {
-  return !!card.not_done?.length && !card.your_move?.length && !finishFactsTrouble(card);
+/** A finish whose facts show trouble is a Feed row that stands until Joe dismisses it, but it is never a Needs you row: a
+ *  finish is a sub saying it is done, the main chat acts on a merge that did not land or a red run, and nothing in it waits
+ *  on Joe. Whatever Joe must decide or do is a question card the sub asked before it finished (Joe, 2026-12-30: "most of what
+ *  I'm looking at right now doesn't need me ... cause fixed, built but not pushed? How does that need me?"). */
+function finishLeftLoose(card: SubCardEntry): boolean {
+  return finishFactsTrouble(card);
 }
 
 /** A finish whose only trouble is in its facts (it listed nothing) is a row for this long after it was written. */
@@ -206,11 +200,11 @@ const FACTS_ONLY_WINDOW_MS = 3 * 24 * 3_600_000;
 export { FINISH_CLEAN };
 
 /** A sub's card the Feed has no row for yet, as that row: its `do_this` (something only Joe can do) and
- *  `correction` stand until Joe dismisses them. A finish that names a move of Joe's or work left undone is
- *  a Feed row when its facts show trouble or it lists work left undone AND names a move of his (`finishNeedsJoe`), and then also stands until he
- *  dismisses it (except a list that a newer finish of the same sub replaced); one that only names a move of his, with clean facts, is a row of History
- *  (`FINISH_CLEAN`), read from the start, so the cards an older build stored with no mark are not unread. One that only lists
- *  work left, with clean facts, is the quiet `finish_notes` kind (History by default).
+ *  `correction` stand until Joe dismisses them. A finish is never a Needs you row (`finishLeftLoose`): one whose facts show trouble
+ *  (a merge that did not land, uncommitted files, a red run) is a plain warning-edged Feed row that stands until he dismisses it
+ *  (except a list that a newer finish of the same sub replaced); one that lists work left undone is the quiet `finish_notes` kind
+ *  and any other is a row of History (`FINISH_CLEAN`), read from the start, so the cards an older build stored with no mark are not
+ *  unread. Its "Your move" rows are text on the card, never a checklist: a sub that needs Joe asks on a question card.
  *  A finish that answers a question is the answer row instead (answers-model.ts). Null for any other card. */
 function subNoteRow(m: RenderedMessage, i: number, msgs: readonly RenderedMessage[], now: number): Pick<FeedCandidate, "kind" | "tone" | "verdict" | "text" | "cleared" | "steps" | "needsJoe" | "feedKind" | "topicKind" | "releaseVersion"> | null {
   const card = m.subCard;
@@ -220,31 +214,28 @@ function subNoteRow(m: RenderedMessage, i: number, msgs: readonly RenderedMessag
   if (card.kind === "correction") return { kind: "other", tone: "border", verdict, text: card.text, cleared: null };
   if (card.kind !== "finish" || card.question?.trim()) return null;
   const move = !!card.your_move?.length;
-  const clean = !finishNeedsJoe(card);
+  const loose = finishLeftLoose(card);
   // The gate sub that published a version is a quiet Feed card (default Feed, Joe's choice in Settings), whatever caveats it lists:
   // "Released 0.2.176" with a "macOS not run" line is still a release, never a grey note. A release that did not push (releaseVersionOf)
-  // or whose facts show trouble stays the problem card it is.
-  // A release that names a move for Joe is not quiet: the move would be dropped with the card's checklist.
-  const shipped = finishFactsTrouble(card) || move ? null : releaseVersionOf(card);
+  // or whose facts show trouble stays the warning card it is.
+  const shipped = loose ? null : releaseVersionOf(card);
   if (shipped) return { kind: "other", tone: "success", verdict, text: finishRowsText(card), cleared: null, feedKind: "release_shipped", releaseVersion: shipped };
   // A newer finish of the same sub speaks for its state, so the older one never stays a card beside it (a red finish that
-  // a later clean one answered sat in the Feed for good). Its checklist of Joe's moves goes with it.
+  // a later clean one answered sat in the Feed for good).
   const replaced = msgs.some((n, j) => j > i && n.kind === "message" && !n.retracted && n.subCard?.kind === "finish" && n.subCard.sub_id === card.sub_id);
-  // A finish that only lists what it left undone (no trouble, no move for Joe) is `finish_notes`: History by default, the card
-  // itself stays readable there and Joe may put the kind back in the Feed or hide it (Settings > Feed, or right-click a card).
-  if (finishOnlyNotes(card)) return { kind: "other", tone: "border", verdict, text: finishRowsText(card), cleared: replaced ? "Replaced" : null, feedKind: "finish_notes" };
+  if (!loose) {
+    // A finish that lists what it left undone is `finish_notes`: History by default, the card itself stays readable there and Joe
+    // may put the kind back in the Feed or hide it (Settings > Feed, or right-click a card). One that names a move of his is
+    // History's own `sub_clean`; one with nothing to say draws no row at all.
+    if (card.not_done?.length) return { kind: "other", tone: "border", verdict, text: finishRowsText(card), cleared: replaced ? "Replaced" : null, feedKind: "finish_notes" };
+    if (!move) return null;
+    return { kind: "other", tone: "border", verdict, text: finishRowsText(card), cleared: FINISH_CLEAN, feedKind: "sub_clean" };
+  }
   // A finish with trouble in its facts is a row even when the sub listed nothing: a merge that did not land, a red run and
-  // uncommitted files are Joe's whatever the sub's words say.
-  // The window keeps every old card of a log (hundreds, each with facts) from coming up unread the day this rule lands.
-  if (!move && (clean || (!card.not_done?.length && now - card.ts > FACTS_ONLY_WINDOW_MS))) return null;
-  // A clean finish is History's: its own words stay readable there, but nothing waits on Joe.
-  if (clean) return { kind: "other", tone: "border", verdict, text: finishRowsText(card), cleared: FINISH_CLEAN, feedKind: "sub_clean" };
-  // Two or more things named for Joe to do are a checklist; one is the card's own business. A finish that names no move but left
-  // its work loose (not merged, files uncommitted, a red run) draws the warning triangle, not a grey note.
-  return {
-    kind: move ? "do_this" : "other", tone: "warning", verdict, text: finishRowsText(card), cleared: replaced ? "Replaced" : null, needsJoe: true,
-    ...(move ? stepsField("", card.your_move) : { topicKind: "loose" as const }),
-  };
+  // uncommitted files draw the warning triangle. The window keeps every old card of a log (hundreds, each with facts) from
+  // coming up unread the day this rule lands. `feedKind: "report"` keeps it a Feed row that does not ask Joe for anything.
+  if (!move && !card.not_done?.length && now - card.ts > FACTS_ONLY_WINDOW_MS) return null;
+  return { kind: "other", tone: "warning", verdict, text: finishRowsText(card), cleared: replaced ? "Replaced" : null, feedKind: "report", topicKind: "loose" };
 }
 
 /** A stop settles this long before it is a card: a turn that ends and a next one that starts reads `stopped` for a moment. */
@@ -488,13 +479,12 @@ export function feedCandidates(ctx: DeriveCtx): FeedCandidate[] {
       } else if (FEED_REPORT_KINDS.has(k) && turnEnded(msgs, i, input.busy)) {
         // "You replied" is Joe typing after it: answering some other question card covers nothing (feed contract).
         const cleared = i < typed ? "You replied" : i < newestReport ? "Replaced" : restatesPlan(m, input) ? FINISH_CLEAN : null;
-        // A report that lists a move of Joe's or work left undone brings back a topic he closed; a plain one is news.
+        // A report that lists a move of Joe's or work left undone is still news, never a Needs you row (Joe, 2026-12-30): what
+        // waits on him is a question card. It is drawn neutral, not as the green done check, so the open rows still read.
         const open = m.card ? openCounts(m.card) : null;
         const waits = !!open && open.yours + open.notDone > 0;
-        // A report that still waits on Joe is drawn like an only-you-can-do card (amber), never as the green done check.
         cands.push({
-          ...base(m, i, key), kind: k === "report" ? "report" : "other", tone: k === "report" ? (waits ? "warning" : "success") : "border", verdict, text, cleared,
-          ...(waits ? { needsJoe: true } : {}),
+          ...base(m, i, key), kind: k === "report" ? "report" : "other", tone: k === "report" ? (waits ? "border" : "success") : "border", verdict, text, cleared,
         });
       }
     } else if (m.subCard?.kind === "blocker" && m.kind === "message" && !m.failed && !m.retracted && !isGoodNews(m.subCard)) {

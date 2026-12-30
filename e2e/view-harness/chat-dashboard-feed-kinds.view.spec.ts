@@ -94,17 +94,14 @@ test.describe("Feed card kinds, desktop", () => {
     await capture(feed(page), "feed-kinds-desktop");
   });
 
-  test("a report that still lists a move for Joe is an amber only-you card, never the done check", async ({ page }) => {
+  test("a report that lists a move for Joe is a plain done card: no amber, no hand, never a Needs you row, its rows kept as text (Joe, 2026-12-30)", async ({ page }) => {
     await open(page, REPORT_WITH_MOVE, 1);
-    expect(await kinds(page)).toEqual(["only_you"]);
+    expect(await kinds(page)).toEqual(["done"]);
     const report = '.fd-row[data-kind="report"]';
-    // The amber of a real only-you card (the first test pins it as different from stuck and done), the
-    // hand mark and its words, never the done check.
     const row = feed(page).locator(report);
-    const amber = await row.evaluate((e) => getComputedStyle(e).borderLeftColor);
-    expect(amber).toBe("rgb(229, 160, 64)");
-    await expect(feed(page).locator(`${report} .fd-top > .fd-kind`)).toHaveAttribute("data-tip-name", "Only you can do this");
-    await expect(feed(page).locator(`${report} .fd-top .fd-kind .ph`)).toHaveClass(/ph-hand-pointing/);
+    const edge = await row.evaluate((e) => getComputedStyle(e).borderLeftColor);
+    expect(edge).not.toBe("rgb(229, 160, 64)");
+    await expect(feed(page).locator(`${report} .fd-top .fd-kind .ph`)).not.toHaveClass(/ph-hand-pointing/);
     await expect(feed(page).locator(report)).toContainText("Your move: Check it on the phone");
   });
 
@@ -211,3 +208,4 @@ test.describe("Feed card kinds, phone", () => {
 // Reviewed 2026-12-27 (a same-turn report that lists a move of Joe's joins its draft's card and the draft leads it, dashboard-feed.ts joinSameTurnNotes, topic-model.ts cardOf): this spec's contract holds, run green.
 // Reviewed 2026-12-29 (a project's page is Jarvis's dashboard scoped to the project, project-page.ts): what this spec asserts is unchanged, run after the change; failures that remain here reproduce without it.
 // Reviewed 2026-12-30 (the Jarvis Feed's question cards carry their options as answer buttons, askPickHtml and TinySource.answerPick): what this spec asserts is unchanged, run after the change (jarvis-screen's desktop Feed-order case is red on pristine HEAD too).
+// Reviewed 2026-12-30 (a report that lists a move for Joe is a plain done card, never only-you or a Needs you row): the one case that asserted the amber hand was rewritten.

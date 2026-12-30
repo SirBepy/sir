@@ -18,8 +18,6 @@ use std::sync::OnceLock;
 const DAY_MS: i64 = 24 * 3_600_000;
 /// `topic-keys.ts` JOB_ID_RE prefixes: a word and a number ("look-1969", "UTF-8") is no ticket.
 const TICKET_PREFIXES: [&str; 4] = ["sc", "pc", "mac", "linux"];
-/// `dashboard-feed.ts` FACTS_ONLY_WINDOW_MS.
-const FACTS_ONLY_WINDOW_MS: i64 = 3 * DAY_MS;
 /// `dashboard-feed.ts` STOPPED_SETTLE_MS and STOPPED_WINDOW_MS.
 pub(super) const STOPPED_SETTLE_MS: i64 = 60_000;
 pub(super) const STOPPED_WINDOW_MS: i64 = DAY_MS;
@@ -114,36 +112,6 @@ fn joe_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"(?i)\b(joe|you|your|yours|user|human)\b").expect("joe regex"))
 }
 
-fn release_words_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?i)\b(releas(?:e|ed|es)|publish(?:ed)?|shipp?(?:ed)?)\b").expect("release regex"))
-}
-
-fn version_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"\bv?(\d+\.\d+\.\d+)\b").expect("version regex"))
-}
-
-/// `feed-release.ts` `releaseVersionOf`: a pushed finish that talks of a release and names a version.
-fn is_release_finish(c: &CardEntry) -> bool {
-    if c.kind != "finish" || c.facts.as_ref().and_then(|f| f.pushed) != Some(true) {
-        return false;
-    }
-    let said = format!("{}\n{}", c.verdict, c.text);
-    release_words_re().is_match(&format!("{} {}", c.sub_name.as_deref().unwrap_or(""), c.verdict)) && version_re().is_match(&said)
-}
-
-/// `dashboard-feed.ts` `finishFactsTrouble`: a merge that did not land, uncommitted files or a red run.
-fn finish_facts_trouble(c: &CardEntry) -> bool {
-    let Some(f) = c.facts.as_ref() else { return false };
-    f.merged == Some(false) || f.uncommitted.unwrap_or(0) > 0 || f.test.state == "failed"
-}
-
-/// `dashboard-feed.ts` `finishNeedsJoe`.
-fn finish_needs_joe(c: &CardEntry) -> bool {
-    finish_facts_trouble(c) || (!c.not_done.is_empty() && !c.your_move.is_empty())
-}
-
 /// A blocker the app drew about something that is already fine (`isGoodNews`).
 fn is_good_news(c: &CardEntry) -> bool {
     c.tone.as_deref() == Some("good") || matches!(c.verdict.as_str(), "Moved with its worktree" | "Build folder left")
@@ -153,22 +121,6 @@ fn is_good_news(c: &CardEntry) -> bool {
 /// Joe makes it his; rows that all name something else make it a quiet "waiting" card.
 fn blocker_waits_elsewhere(c: &CardEntry) -> bool {
     !c.waiting_on.is_empty() && !c.waiting_on.iter().any(|r| joe_re().is_match(r))
-}
-
-/// The text a finish's Feed row draws (`finishRowsText`).
-fn finish_rows_text(c: &CardEntry) -> String {
-    let list = |title: &str, rows: &[String]| {
-        if rows.is_empty() {
-            String::new()
-        } else {
-            format!("**{title}**\n{}", rows.iter().map(|r| format!("- {r}")).collect::<Vec<_>>().join("\n"))
-        }
-    };
-    [c.text.trim().to_string(), list("Your move", &c.your_move), list("Not done", &c.not_done)]
-        .into_iter()
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n\n")
 }
 
 /// Whether Joe's marks hide a card: a dismissed card id that was not restored, or a gone topic whose mark is
@@ -191,7 +143,7 @@ pub(super) fn sub_card_candidates(
     cards: &[CardEntry],
     marks: &AnswerState,
     finished_at: &HashMap<String, i64>,
-    now_ms: i64,
+    _now_ms: i64,
 ) -> Vec<Candidate> {
     let mut out = Vec::new();
     for (i, c) in cards.iter().enumerate() {
@@ -211,32 +163,8 @@ pub(super) fn sub_card_candidates(
                 (AttentionKind::Stuck, c.text.clone())
             }
             "do_this" => (AttentionKind::OnlyYou, c.text.clone()),
-            "finish" => {
-                if !finish_needs_joe(c) && !finish_facts_trouble(c) {
-                    // A clean finish or a finish that only lists what it left is History's.
-                    continue;
-                }
-                if c.question.as_deref().is_some_and(|q| !q.trim().is_empty()) {
-                    continue;
-                }
-                // Mirrors `dashboard-feed.ts` `subNoteRow`: a release that names a move for Joe is not the quiet card.
-                if !finish_facts_trouble(c) && c.your_move.is_empty() && is_release_finish(c) {
-                    continue;
-                }
-                // `finish_notes`: only lists what it left, no trouble, no move for Joe.
-                if !c.not_done.is_empty() && c.your_move.is_empty() && !finish_facts_trouble(c) {
-                    continue;
-                }
-                let mv = !c.your_move.is_empty();
-                // A finish whose only trouble is in its facts is a row for a while, not for good.
-                if !mv && c.not_done.is_empty() && now_ms.saturating_sub(c.ts) > FACTS_ONLY_WINDOW_MS {
-                    continue;
-                }
-                if later(&|n| n.kind == "finish") {
-                    continue; // a newer finish of the same sub speaks for its state
-                }
-                (if mv { AttentionKind::OnlyYou } else { AttentionKind::Stuck }, finish_rows_text(c))
-            }
+            // A finish is a sub saying it is done: never an item that waits on Joe (`dashboard-feed.ts` `subNoteRow`). A merge
+            // that did not land or a red run is a plain Feed row, and what Joe must decide is a question card the sub asked.
             _ => continue,
         };
         let name = c.sub_name.clone().unwrap_or_default();

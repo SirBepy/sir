@@ -9,6 +9,9 @@
 //   2. A sub whose turn died (an API error) draws nothing at all: no finish card, no blocker.
 //   3. A topic Joe closed came back only for a blocker, do_this or draft, never for a finish or report that names trouble.
 //   4. A blocker whose `waiting_on` names Joe read as the quiet waiting kind.
+// Joe, 2026-12-30: "most of what I'm looking at right now doesn't need me" - so a finish and a report are never a Needs you row
+// (needsJoe, the hand icon): what waits on him is a question card, a blocker or a do_this. A finish whose facts show trouble is
+// still a live Feed row, drawn with the warning triangle.
 
 import { describe, it, expect, beforeEach } from "vitest";
 import { userEvent, toolUseEvent } from "./helpers/chat-events.mjs";
@@ -17,7 +20,7 @@ const { ChatRenderer } = await import("../src/shared/chat/chat-renderer.ts");
 const { resetTransportForTests } = await import("../src/shared/transport.ts");
 const { deriveDashboard } = await import("../src/shared/chat/dashboard/dashboard-model.ts");
 const { subCardEvent } = await import("../src/shared/chat/subchat-cards.ts");
-const { finishNeedsJoe, FINISH_CLEAN, STOPPED_SETTLE_MS, STOPPED_WINDOW_MS } = await import("../src/shared/chat/dashboard/dashboard-feed.ts");
+const { FINISH_CLEAN, STOPPED_SETTLE_MS, STOPPED_WINDOW_MS } = await import("../src/shared/chat/dashboard/dashboard-feed.ts");
 const { drawnState } = await import("../src/shared/chat/dashboard/topic-feed.ts");
 const { collectSubItems } = await import("../src/views/sessions/chat-dashboard/subs-source.ts");
 
@@ -61,31 +64,32 @@ const histOf = (f, id) => (f ? f.hidden.find((x) => (x.memberKeys ?? [x.key]).in
 const marks = (o = {}) => ({ dismissed: new Set(o.dismissed ?? []), restored: new Set(), gone: o.gone ?? {} });
 
 describe("a finish that lists work left undone", () => {
-  it("is a live row when it lists work left AND a move of Joe's, with clean facts; work left alone is the finished-with-notes kind in History (Joe, 2026-12-21)", () => {
+  it("is History's whatever it lists: work left (finish_notes) or a move of Joe's, with or without both, when its facts are clean", () => {
     const both = card("both", { not_done: ["Push to develop"], your_move: ["Say if it ships"], facts: { merged: true, uncommitted: 0 } });
     const left = card("left", { not_done: ["Push to develop"], facts: { merged: true, uncommitted: 0 } });
     const move = card("move", { your_move: ["Open the app and look"], facts: { merged: true, uncommitted: 0 } });
     const f = feedWith({ cards: [both, left, move] });
-    expect(liveKeys(f)).toEqual(["both"]);
+    expect(liveKeys(f)).toEqual([]);
     expect(histOf(f, "move")?.reason).toBe(FINISH_CLEAN);
     expect(histOf(f, "left")?.reason).toBe("Set to History");
     expect(histOf(f, "left")?.feedKind).toBe("finish_notes");
-    expect(finishNeedsJoe(both)).toBe(true);
-    expect(finishNeedsJoe(left)).toBe(false);
-    expect(finishNeedsJoe(move)).toBe(false);
+    expect(histOf(f, "both")?.feedKind).toBe("finish_notes");
   });
 
-  it("reads the old stored shape with no facts and a not_done plus move row as live too, and not_done alone as a History line", () => {
+  it("reads the old stored shape with no facts the same way", () => {
     const old = card("old", { not_done: ["The phone check"], your_move: ["Look"] });
     expect("facts" in old).toBe(false);
-    expect(liveKeys(feedWith({ cards: [old] }))).toEqual(["old"]);
-    expect(liveKeys(feedWith({ cards: [card("nul", { not_done: ["x"], your_move: ["y"], facts: null })] }))).toEqual(["nul"]);
+    expect(liveKeys(feedWith({ cards: [old] }))).toEqual([]);
+    expect(liveKeys(feedWith({ cards: [card("nul", { not_done: ["x"], your_move: ["y"], facts: null })] }))).toEqual([]);
     expect(liveKeys(feedWith({ cards: [card("oldleft", { not_done: ["The phone check"] })] }))).toEqual([]);
   });
 
-  it("is a live row for a refused merge, a red run or uncommitted files even when the sub listed nothing", () => {
+  it("is a live Feed row, but never a Needs you one, for a refused merge, a red run or uncommitted files even when the sub listed nothing", () => {
     for (const facts of [{ merged: false }, { test: { state: "failed" } }, { uncommitted: 2 }]) {
-      expect(liveKeys(feedWith({ cards: [card("t", { facts })] }))).toEqual(["t"]);
+      const f = feedWith({ cards: [card("t", { facts, your_move: ["Look"], not_done: ["Push"] })] });
+      expect(liveKeys(f)).toEqual(["t"]);
+      expect(liveCards(f)[0]).toMatchObject({ topicKind: "loose", tone: "warning", feedKind: "report" });
+      expect(liveCards(f)[0].needsJoe).toBeFalsy();
     }
     expect(liveKeys(feedWith({ cards: [card("ok", { facts: { merged: true, uncommitted: 0, test: { state: "passed" } } })] }))).toEqual([]);
   });
@@ -164,10 +168,10 @@ describe("a topic Joe closed", () => {
   const old = card("old", { sub_id: "w1", sub_name: "sc-57021 build", ts: 1796040697134 - 5000, your_move: ["look"] });
   const newer = (id, over) => card(id, { sub_id: "w1", sub_name: "sc-57021 build", ts: 1796040697134, ...over });
 
-  it("reopens for a finish that lists work left undone, a refused merge, a red run or uncommitted files", () => {
+  it("stays closed for a finish, even one that lists work left undone, a refused merge, a red run or uncommitted files: none waits on him", () => {
     for (const over of [{ not_done: ["Push"], your_move: ["Say yes"] }, { facts: { merged: false } }, { facts: { test: { state: "failed" } } }, { facts: { uncommitted: 3 } }]) {
       const f = feedWith({ cards: [old, newer("n", over)], marks: marks({ dismissed: ["old"], gone }) });
-      expect(liveKeys(f)).toContain("n");
+      expect(liveKeys(f)).not.toContain("n");
     }
   });
 
@@ -186,27 +190,28 @@ describe("a topic Joe closed", () => {
     }
   });
 
-  it("reopens for the chat's own report that lists a move or work left, and stays closed for a plain one", () => {
+  it("stays closed for the chat's own report even when it lists a move or work left", () => {
     const goneOwn = { "own:report": { reason: "dismissed", at: 1 } };
     const withMove = { id: "r1", text: "x", verdict: "Built", done: ["a"], your_move: ["Merge it"] };
     const withLeft = { id: "r2", text: "x", verdict: "Built", not_done: ["Tests"] };
     const plain = { id: "r3", text: "x", verdict: "Built", done: ["a"] };
-    expect(liveKeys(feedWith({ reports: [withMove], marks: marks({ gone: goneOwn }) }))).toContain("r1");
-    expect(liveKeys(feedWith({ reports: [withLeft], marks: marks({ gone: goneOwn }) }))).toContain("r2");
+    expect(liveKeys(feedWith({ reports: [withMove], marks: marks({ gone: goneOwn }) }))).not.toContain("r1");
+    expect(liveKeys(feedWith({ reports: [withLeft], marks: marks({ gone: goneOwn }) }))).not.toContain("r2");
     expect(liveKeys(feedWith({ reports: [plain], marks: marks({ gone: goneOwn }) }))).not.toContain("r3");
   });
 
-  it("draws the chat's own report that lists work left as an amber only-you card, not the green done one", () => {
+  it("draws the chat's own report that lists work left as a plain done card with no hand and no Needs you, not the green one", () => {
     const withLeft = { id: "r2", text: "x", verdict: "Tests failed", tone: "bad", not_done: ["Fix the red specs"] };
     const plain = { id: "r3", text: "x", verdict: "Built", done: ["a"] };
     const left = liveCards(feedWith({ reports: [withLeft] })).find((x) => (x.memberKeys ?? [x.key]).includes("r2"));
-    expect([left.topicKind, left.tone]).toEqual(["only_you", "warning"]);
+    expect([left.topicKind, left.tone]).toEqual(["done", "border"]);
+    expect(left.needsJoe).toBeFalsy();
     const done = liveCards(feedWith({ reports: [plain] })).find((x) => (x.memberKeys ?? [x.key]).includes("r3"));
     expect([done.topicKind, done.tone]).toEqual(["done", "success"]);
   });
 
   it("never fades a card that needs him once he has seen it", () => {
-    const left = card("left", { not_done: ["Push"], your_move: ["Say yes"] });
+    const left = card("left", { kind: "blocker", tone: "bad", verdict: "Stuck", text: "Needs a decision", waiting_on: ["Joe"] });
     const f = feedWith({ cards: [left], marks: { ...marks(), seen: { "sub:sub-left": NOW } } });
     expect(liveCards(f)[0].faded).toBeFalsy();
   });
@@ -229,8 +234,8 @@ describe("a blocker whose waiting_on names Joe", () => {
 
 describe("an item that arrives after the baseline pass", () => {
   it("is live: marks are by id, so only a card with a mark is read", () => {
-    const seen = card("seen", { not_done: ["x"], your_move: ["a"] });
-    const fresh = card("fresh", { not_done: ["y"], your_move: ["b"], ts: 1796040697134 + 500 });
+    const seen = card("seen", { facts: { merged: false }, your_move: ["a"] });
+    const fresh = card("fresh", { facts: { merged: false }, your_move: ["b"], ts: 1796040697134 + 500 });
     const f = feedWith({ cards: [seen, fresh], marks: marks({ dismissed: ["seen"] }) });
     expect(liveKeys(f)).toEqual(["fresh"]);
     expect(histOf(f, "seen")?.reason).toBe("Dismissed");

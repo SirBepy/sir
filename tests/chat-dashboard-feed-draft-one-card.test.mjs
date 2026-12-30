@@ -167,7 +167,8 @@ describe("a note and a draft of the same turn are one card (the join itself, swi
 
 // Joe, 2026-12-27: "why is this 2 separated cards". The main chat wrote a draft to Dane, filed a todo, then sent a report
 // whose `your_move` was "send Dane the draft", all in turn 119, ending on a "working" status. A report that lists a move of
-// Joe's waits on him (`needsJoe`), and that kept it out of the join.
+// Joe's was `needsJoe`, and that kept it out of the join. It is plain news now (Joe, 2026-12-30: a report is never a Needs you
+// row), so the draft is the one card that waits on him and the report is its Note tab.
 describe("a report that still lists a move of Joe's joins its draft too", () => {
   const waiting = (c) => c
     .draft("dr1", 119)
@@ -179,7 +180,8 @@ describe("a report that still lists a move of Joe's joins its draft too", () => 
   it("is one card, the draft leading and still waiting on Joe", () => {
     const c = waiting(chat());
     const note = NOTE(c.cands());
-    expect(note.needsJoe, "the fixture is a report that waits on Joe").toBe(true);
+    expect(note.needsJoe, "a report is never a Needs you row").toBeFalsy();
+    expect(note.kind, "the fixture is a report that lists a move of Joe's").toBe("report");
     expect(note.joinsDraft).toBe("dr1");
     const { feed } = c.topics({ joinDraftNotes: undefined });
     expect(feed.map((x) => x.key)).toEqual(["draft:dr1"]);
@@ -187,11 +189,10 @@ describe("a report that still lists a move of Joe's joins its draft too", () => 
     expect(feed[0].needsJoe).toBe(true);
   });
 
-  it("keeps its own clearing: a copied draft leaves the move Joe still owes standing", () => {
+  it("clears with its draft: a copied draft takes the report's note with it, since the report no longer waits on Joe", () => {
     const { feed, history } = waiting(chat()).topics({ draftStore: copiedStore });
-    expect(feed).toHaveLength(1);
-    expect(feed[0].head.kind).toBe("report");
-    expect(history).toHaveLength(0);
+    expect(feed).toHaveLength(0);
+    expect(history).toHaveLength(1);
   });
 });
 

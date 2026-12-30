@@ -13,7 +13,7 @@ const { ChatRenderer } = await import("../src/shared/chat/chat-renderer.ts");
 const { resetTransportForTests } = await import("../src/shared/transport.ts");
 const { deriveDashboard } = await import("../src/shared/chat/dashboard/dashboard-model.ts");
 const { subCardEvent } = await import("../src/shared/chat/subchat-cards.ts");
-const { finishNeedsJoe, FINISH_CLEAN } = await import("../src/shared/chat/dashboard/dashboard-feed.ts");
+const { FINISH_CLEAN } = await import("../src/shared/chat/dashboard/dashboard-feed.ts");
 const { drawnState } = await import("../src/shared/chat/dashboard/topic-feed.ts");
 const { PLACED_HISTORY } = await import("../src/shared/chat/dashboard/feed-contract.ts");
 
@@ -46,7 +46,7 @@ const liveKeys = (f) => (f ? drawnState(f).live.flatMap((x) => x.memberKeys ?? [
 const historyOf = (f, id) => (f ? drawnState(f).hidden.find((x) => (x.memberKeys ?? [x.key]).includes(id)) : undefined);
 
 describe("a sub's clean finish in the Feed", () => {
-  it("is no unread row when it only names a move of Joe's or only lists what it left: both are History lines (a move plus work left undone is a live row, chat-dashboard-feed-needs-joe.test.mjs)", () => {
+  it("is no unread row when it only names a move of Joe's or only lists what it left: both are History lines (trouble in the facts is a live Feed row, chat-dashboard-feed-needs-joe.test.mjs)", () => {
     const moves = card("f1", { your_move: ["Open the app and look"] });
     const f = feedWith([moves]);
     expect(liveKeys(f)).toEqual([]);
@@ -56,7 +56,10 @@ describe("a sub's clean finish in the Feed", () => {
     expect(liveKeys(caveat)).toEqual([]);
     expect(historyOf(caveat, "f2")?.reason).toBe(PLACED_HISTORY);
     expect(historyOf(caveat, "f2")?.feedKind).toBe("finish_notes");
-    expect(liveKeys(feedWith([card("f3", { not_done: ["Push"], your_move: ["Say if it ships"] })]))).toEqual(["f3"]);
+    // A move plus work left is no Needs you row either: a sub that needs Joe asks on a question card.
+    const both = feedWith([card("f3", { not_done: ["Push"], your_move: ["Say if it ships"] })]);
+    expect(liveKeys(both)).toEqual([]);
+    expect(historyOf(both, "f3")?.feedKind).toBe("finish_notes");
   });
 
   it("puts the caveat-only finish back in the Feed when Joe's Feed settings say so, and hides it when he hides the kind", () => {
@@ -91,10 +94,7 @@ describe("a sub's clean finish in the Feed", () => {
     const dirty = card("u", { not_done: ["Commit"], facts: { uncommitted: 2 } });
     const f = feedWith([refused, dirty]);
     expect(liveKeys(f).sort()).toEqual(["m", "u"]);
-    expect(finishNeedsJoe(refused)).toBe(true);
-    expect(finishNeedsJoe(card("ok", { facts: { merged: true, uncommitted: 0 } }))).toBe(false);
-    expect(finishNeedsJoe(card("left", { not_done: ["Push"], facts: { merged: true, uncommitted: 0 } }))).toBe(false);
-    expect(finishNeedsJoe(card("both", { not_done: ["Push"], your_move: ["Say yes"], facts: { merged: true, uncommitted: 0 } }))).toBe(true);
+    for (const row of drawnState(f).live) expect(row.needsJoe).toBeFalsy();
   });
 
   it("stays a live row when its test run was red, and clean when it passed", () => {
