@@ -4,7 +4,7 @@ import { mountSessionsLayout, mountView, capture } from "./harness";
 
 // The Jarvis chat's Preview panel lists the pages of every project's chats (Joe, 2026-12-30): the header's project
 // picker is the project's face alone and chooses the project, the page picker beside it lists that project's pages,
-// and the version picker is the smallest of the three. A project chat's panel keeps listing only its own family.
+// and the version picker shares the page name's font. A project chat's panel keeps listing only its own family.
 
 const PANEL = '.sp-panel[data-active="preview"]';
 const MIN = 60_000;
@@ -71,12 +71,12 @@ test.describe("view-harness / the Jarvis panel lists every project's previews", 
     await expect(page.locator(`${PANEL} .pv-kind`)).toBeHidden();
     await capture(page.locator(`${PANEL} .pv-head`), "jarvis-previews-header");
 
-    // The version picker is smaller than the page name.
-    const sizes = await page.evaluate((p) => ({
-      name: parseFloat(getComputedStyle(document.querySelector(`${p} .pv-pick-name`)!).fontSize),
-      ver: parseFloat(getComputedStyle(document.querySelector(`${p} .pv-pick-ver`)!).fontSize),
-    }), PANEL);
-    expect(sizes.ver).toBeLessThan(sizes.name);
+    // The page name and the version are one font: they differ by colour alone.
+    const fonts = await page.evaluate((p) => {
+      const of = (sel: string) => { const cs = getComputedStyle(document.querySelector(`${p} ${sel}`)!); return [cs.fontFamily, cs.fontSize, cs.fontWeight]; };
+      return { name: of(".pv-pick-name"), ver: of(".pv-pick-ver") };
+    }, PANEL);
+    expect(fonts.ver).toEqual(fonts.name);
 
     // The project picker: a row per project with its page count.
     await proj.click();
