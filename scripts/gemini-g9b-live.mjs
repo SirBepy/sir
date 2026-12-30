@@ -170,6 +170,11 @@ function journalBlocks(sid) {
       const last = out.slice(turnStart + 1).reverse().find((b) => b.role === "assistant" && b.kind === "text");
       if (!last || last.text !== e.resultText) out.push({ role: "assistant", kind: "text", text: e.resultText });
     }
+    // The daemon-run review of a Google sub is one `review_run` event; the facts scan reads it as an Agent call.
+    else if (k === "_conductor/review_run" && e.state !== "started") {
+      out.push({ role: "assistant", kind: "tool_use", id: e.reviewer, name: "Agent", input: { description: "daemon-run review" } });
+      out.push({ role: "user", kind: "tool_result", id: e.reviewer, is_error: e.state === "failed", text: e.summary || "" });
+    }
     else if (k === "tool_call") out.push({ role: "assistant", kind: "tool_use", id: e.toolCallId, name: (e._meta && e._meta.conductor && e._meta.conductor.toolName) || e.title, input: e.rawInput });
     else if (k === "tool_call_update" && (e.status === "completed" || e.status === "failed")) out.push({ role: "user", kind: "tool_result", id: e.toolCallId, is_error: e.status === "failed", text: text(e.content) });
   }
@@ -328,7 +333,8 @@ const S = {
     await send(id, `Call the send_message tool of the cc_conductor server exactly once with kind "answer", verdict "test" and the text "alpha ${EM} beta" (copy the dash character exactly). Do not call any other tool.`);
     for (let i = 0; i < 80; i++) { await answerCards(sids); const r = await row(id); if (r && !r.busy && i > 3 && journalSettled(id)) break; await sleep(2000); }
     console.log("  -- pre-tool-use arm:"); show(id, n);
-    const sm = blocks(id).slice(n).filter((b) => b.kind === "tool_use" && /send_message$/.test(b.name || ""));
+    // Only the call that carries the dash: the model may retry with a clean text, which rightly goes through.
+    const sm = blocks(id).slice(n).filter((b) => b.kind === "tool_use" && /send_message$/.test(b.name || "") && JSON.stringify(b.input ?? "").includes(EM));
     const smRes = sm.map((u) => blocks(id).find((b) => b.kind === "tool_result" && b.id === u.id)).filter(Boolean);
     check("HOOK em dash PreToolUse: the send_message call with an em dash was refused", sm.length > 0 && smRes.length > 0 && smRes.every((r) => r.is_error), JSON.stringify(smRes.map((r) => r.text.slice(0, 160))));
     // Stop arm: a final reply with an em dash gets one follow-up, and a second block is not asked again.

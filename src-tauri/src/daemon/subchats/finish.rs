@@ -296,6 +296,20 @@ pub fn has_background_work(activity: TurnActivity) -> bool {
     )
 }
 
+/// A Google or Codex sub's transcript is its driver journal, whose writer holds the running turn
+/// until the turn ends. `finish_subchat` is called inside that turn, so without this the edits and
+/// the commit the sub just made were not in the file the finish gate reads: no risky file, no review
+/// owed, the finish accepted, then dropped at the turn end when the file caught up (live g9b run,
+/// 2026-12-30). A Claude transcript has no such writer, so this does nothing for it.
+fn flush_held_journal(transcript: &Path) {
+    if !crate::chat_core::journal_fmt::is_journal_path(transcript) || !transcript.is_file() {
+        return;
+    }
+    if let Ok(writer) = crate::chat_core::journal::shared_writer(transcript) {
+        let _ = writer.lock().unwrap_or_else(|e| e.into_inner()).flush();
+    }
+}
+
 /// What a refused finish tells the sub about its missing review. Each text names
 /// the fix. They all end the same way: a fix after the review needs the review
 /// run again only when it is material (`facts::scan::TRIVIAL_EDIT_LINES`).
@@ -496,6 +510,7 @@ pub(crate) async fn request_finish_with_host(
     let waiting_transcript = transcript.clone();
     let (own_dirty, gap, scope) = match transcript {
         Some(t) => tokio::task::spawn_blocking(move || {
+            flush_held_journal(&t);
             let dirty = super::git::own_uncommitted(&t, &cwd);
             let scope = if review_required { super::facts::review_scope(&t, &cwd) } else { Default::default() };
             let gap = if scope.risky.is_empty() { None } else { super::facts::review_gap(&t, reviewer_id.as_deref()) };
@@ -752,6 +767,35 @@ mod tests {
 
     fn state() -> Arc<DaemonState> {
         DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()))
+    }
+
+    /// The journal writer holds a running turn, so a core sub's own Write is not in its file when it
+    /// calls `finish_subchat`; the gate must flush first or it sees no risky edit and owes no review.
+    #[test]
+    fn a_core_subs_held_edit_is_in_the_file_the_finish_gate_reads() {
+        use crate::chat_core::event::{CcpEvent, ToolCall, ToolConductorMeta, ToolKind, ToolMeta, ToolStatus};
+        let (dir, root) = crate::daemon::subchats::git::test_repo::init();
+        let notes = root.join("docs/migration-notes.txt");
+        let path = dir.path().join("journal").join("held-sub.jsonl");
+        let writer = crate::chat_core::journal::shared_writer(&path).unwrap();
+        for event in [
+            CcpEvent::ToolCall(ToolCall {
+                tool_call_id: "c0".into(),
+                title: "Write".into(),
+                kind: ToolKind::Edit,
+                status: ToolStatus::Pending,
+                raw_input: json!({"file_path": notes.to_string_lossy(), "content": "x"}),
+                meta: ToolMeta { conductor: ToolConductorMeta { tool_name: "Write".into(), parent_tool_use_id: None } },
+                timestamp: 1,
+            }),
+            CcpEvent::ToolCallUpdate(crate::chat_core::event::ToolCallUpdate { tool_call_id: "c0".into(), status: ToolStatus::Completed, content: Vec::new(), timestamp: 2 }),
+        ] {
+            writer.lock().unwrap().append(event).unwrap();
+        }
+        assert!(super::super::facts::review_scope(&path, &root).risky.is_empty(), "held in the writer, so the file shows nothing yet");
+        flush_held_journal(&path);
+        assert_eq!(super::super::facts::review_scope(&path, &root).risky, vec!["docs/migration-notes.txt".to_string()]);
+        drop(writer);
     }
 
     /// A parent and a sub whose cwd is `cwd`. Ids carry the test name so the
