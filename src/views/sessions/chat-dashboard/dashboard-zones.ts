@@ -287,6 +287,12 @@ function renderTests(): string {
   return `<section class="cdash-zone cdash-card cdash-tests">${head("ph-test-tube", "Tests")}<div class="tp-host"></div></section>`;
 }
 
+/** A fixed host like the Feed's: the project's Todos chart (todos-card.ts) draws its heading, range words and chart inside
+ *  `.td-host` and patches them in place, so a range pick or a re-read never rebuilds the card under the pointer. */
+function renderTodos(): string {
+  return `<section class="cdash-zone cdash-card cdash-todos"><div class="td-host"></div></section>`;
+}
+
 /** A fixed host like the Feed's: the Usage card (usage-card.ts) draws its dials inside `.ug-host` and patches them in
  *  place, so a re-derive never rebuilds a dial under the pointer. The chart button opens the Dashboard view. */
 function renderUsage(): string {
@@ -302,6 +308,7 @@ export const ZONE_VIEWS: { [K in ZoneId]: (state: ZoneState<K>, ctx: ZoneCtx) =>
   picks: renderPicks,
   plan: renderPlanZone,
   tests: renderTests,
+  todos: renderTodos,
   links: renderLinks,
   changes: renderChanges,
 };

@@ -4,6 +4,7 @@ import { ifDefined } from "lit-html/directives/if-defined.js";
 import { sameCwd, type ReportsTab } from "./format";
 import type { DashboardHistory, DashSnapshot, DashTodo, RepoRef } from "./types";
 import type { UsageState } from "./dash-usage";
+import "./dash-chart.css";
 
 /** How far back a chart card looks. */
 export type DashRange = "7d" | "30d" | "all";

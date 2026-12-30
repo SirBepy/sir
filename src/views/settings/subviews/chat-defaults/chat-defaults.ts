@@ -18,6 +18,7 @@ const DASHBOARD_SECTIONS: ReadonlyArray<{ id: string; label: string; tooltip: st
   { id: "images", label: "Images tab", tooltip: "An Images tab in the Attachments card: the images the chat produced or was sent, opening the same gallery as the Messages view." },
   { id: "picks", label: "Autopilot picks", tooltip: "The choices Claude made by itself while you were away, with Agree and Overrule on each. Only shows once a chat recorded one." },
   { id: "tests", label: "Tests", tooltip: "Live pass and fail counts, with the failing tests' names, for a test run started through scripts/test-progress.mjs. Only shows once a run reported." },
+  { id: "todos", label: "Todos chart", tooltip: "On a project's page: how many todos are open and claimed, with a chart of how many were created, done and left per day. Only shows for a project with a .claude/todos folder." },
   { id: "changes", label: "Changes", tooltip: "The files the chat edited since your last message. Off unless you turn it on." },
 ];
 

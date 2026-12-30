@@ -3,6 +3,7 @@
 // asserts: src/views/sessions/chat-dashboard/chat-dashboard.ts, src/shared/chat/dashboard/project-scope.ts, src/shared/chat/dashboard/dashboard-model.ts
 // asserts: src/views/sessions/active-session-composer.ts, src/views/sessions/state.ts
 // Reviewed 2026-12-30 (a project page narrows the Jarvis window's question cards to the project's own, permission-modal/gating.ts and page-scope.ts, project-page.ts's event constant moved): nothing this spec asserts changed; it opens no project page with another project's card waiting.
+// asserts: src/views/sessions/chat-dashboard/todos-card.ts, src/views/sessions/chat-dashboard/dashboard-zones.ts, src/views/sessions/project-dashboard/dash-todo-chart.ts
 import { test, expect, type Page } from "@playwright/test";
 import { openJarvis } from "./visual-review-scenes";
 import { openChat } from "./harness";
@@ -35,6 +36,55 @@ test("desktop: Conductor's page keeps only Conductor's cards and draws its Plan 
   await expect(pane.locator('[data-zone="plan"]')).not.toContainText("No chats yet");
   await expect(pane.locator('[data-zone="jarvisProjects"], [data-zone="usage"], .jv-projects')).toHaveCount(0);
   await page.screenshot({ path: ".for_bepy/screenshots/project-page/conductor.png" });
+});
+
+// Joe, 2026-12-30 (mock "Project page additions"): the old page's Todos chart comes back as a card in the right column under the
+// Plan card, read from the project's own daemon snapshot, and stacks to one column in a narrow window.
+test("desktop: the Todos chart sits under the Plan card with the open count, and a range word re-slices it", async ({ page }) => {
+  await openCc(page);
+  const pane = page.locator("#session-pane");
+  const card = pane.locator('[data-zone="todos"]');
+  await expect(card.locator(".td-big")).toHaveText("43");
+  await expect(card.locator(".td-sub")).toContainText("4 claimed");
+  await expect(card.locator("[data-line]")).toHaveCount(3);
+  const [plan, todos] = await Promise.all([pane.locator('[data-zone="plan"]').boundingBox(), card.boundingBox()]);
+  expect(todos!.y).toBeGreaterThan(plan!.y + plan!.height - 1);
+  expect(Math.abs(todos!.x - plan!.x)).toBeLessThan(1);
+  await expect(card.locator("[data-line-chart]")).toHaveAttribute("data-n", "30");
+  await card.locator('[data-pd-range="7d"]').click();
+  await expect(card.locator("[data-line-chart]")).toHaveAttribute("data-n", "7");
+  await card.locator('[data-pd-range="all"]').click();
+  await expect(card.locator("[data-line-chart]")).toHaveAttribute("data-n", "45");
+  await card.locator('[data-pd-range="30d"]').click();
+  // Hover draws the crosshair and the day's tooltip, and leaves the card's box alone.
+  const before = await card.boundingBox();
+  await card.locator(".pd-line-chart").hover();
+  await expect(card.locator(".pd-line-tip")).toBeVisible();
+  expect(await card.boundingBox()).toEqual(before);
+  await page.screenshot({ path: ".for_bepy/screenshots/project-page/todos-desktop.png" });
+});
+
+test("narrow window: the Todos chart stacks into the one column at the full width of the page", async ({ page }) => {
+  await openCc(page);
+  await page.setViewportSize({ width: 420, height: 900 });
+  const card = page.locator('#session-pane [data-zone="todos"]');
+  await expect(card.locator(".td-big")).toHaveText("43");
+  const [plan, todos] = await Promise.all([page.locator('#session-pane [data-zone="plan"]').boundingBox(), card.boundingBox()]);
+  expect(Math.abs(todos!.x - plan!.x)).toBeLessThan(1);
+  expect(Math.abs(todos!.width - plan!.width)).toBeLessThan(1);
+  expect(todos!.x + todos!.width).toBeLessThanOrEqual(420);
+  await card.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: ".for_bepy/screenshots/project-page/todos-narrow.png" });
+});
+
+test("desktop: a project with no todo files draws no Todos card", async ({ page }) => {
+  await openJarvis(page, "desktop", { inChats: true });
+  await page.evaluate(async () => {
+    await (await import("/views/sessions/project-page.ts")).openProjectPage("C:/Projects/sir-site", "p-site");
+  });
+  await page.locator("#session-pane .cdash-scope:not([hidden])").waitFor();
+  await expect(page.locator('#session-pane [data-zone="plan"]')).toHaveCount(1);
+  await expect(page.locator('#session-pane [data-zone="todos"]')).toHaveCount(0);
 });
 
 test("desktop: Ctrl+Shift+D on one of the project's chats opens the project's page on Jarvis", async ({ page }) => {

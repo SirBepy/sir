@@ -17,7 +17,7 @@ import type { DraftStoreSide } from "./drafts-model";
 import type { SubCardEntry } from "../subchat-cards";
 import type { JarvisSide } from "./jarvis-model";
 import type { ProjectFeed } from "./jarvis-feed";
-import type { ProjectScope } from "./project-scope";
+import type { ProjectScope, ProjectStatsSide } from "./project-scope";
 
 export interface DashboardInput {
   messages: readonly RenderedMessage[];
@@ -109,6 +109,8 @@ export interface DashboardInput {
   /** Only the Jarvis chat while Joe is on a project's page (project-scope.ts): the Feed keeps the project's rows, the Plan card
    *  is drawn with the project's work, and the Projects and Usage cards are not. */
   projectScope?: ProjectScope;
+  /** Only a project's page: the project's own daemon snapshot, once read (project-scope-source.ts); the Todos chart draws from it. */
+  projectStats?: ProjectStatsSide;
 }
 
 /** The prompt id and question strings of the answer card on screen. */

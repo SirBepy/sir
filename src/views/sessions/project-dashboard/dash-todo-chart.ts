@@ -6,7 +6,7 @@
 import { html, nothing, type TemplateResult } from "lit-html";
 import { card, hidden, rangeTabs, type DashCtx, type DashRange } from "./dash-parts";
 import { lineChart, type LineSeries } from "./dash-line-chart";
-import type { TodoDay } from "../../../types/ipc.generated";
+import type { TodoDay, TodoStats } from "../../../types/ipc.generated";
 
 // Open is the number that matters, so it is the one line in color, drawn
 // thicker and over a faint fill. Created and done are context: both thin and
@@ -23,6 +23,11 @@ export function todoDays(days: TodoDay[], range: DashRange): TodoDay[] {
   return days.slice(-(range === "7d" ? 7 : 30));
 }
 
+/** The three lines for the days `range` shows. The old project page's Todos card and the merged page's both draw it. */
+export function todoLines(stats: TodoStats, range: DashRange, cwd: string): TemplateResult {
+  return lineChart({ series: SERIES, rows: todoDays(stats.days, range), format: String, integer: true, floor: 4, legend: true, drawKey: `todos:${cwd}:${range}` });
+}
+
 export function todoChart(c: DashCtx): TemplateResult | typeof nothing {
   const stats = c.snap.todo_stats;
   // A project with no .claude/todos/ folder has nothing to chart.
@@ -35,6 +40,6 @@ export function todoChart(c: DashCtx): TemplateResult | typeof nothing {
   const trailing = rangeTabs(range, c.act.setTodoRange);
   const body = html`
     <div class="pd-usage-total">${available} available${stats.claimed_now ? html`, ${stats.claimed_now} claimed` : nothing} · ${created} created, ${done} done in this range</div>
-    ${lineChart({ series: SERIES, rows: days, format: String, integer: true, floor: 4, legend: true, drawKey: `todos:${c.snap.target.repos[0]?.cwd ?? ""}:${range}` })}`;
+    ${todoLines(stats, range, c.snap.target.repos[0]?.cwd ?? "")}`;
   return card("Todos", body, { id: "todo_chart", trailing });
 }

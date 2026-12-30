@@ -1314,10 +1314,17 @@ const JARVIS_MORE_ROWS = ["alpha", "bravo", "charlie", "delta", "echo"].map((n, 
  *  with its upstream (no git chip) and has 11 todos. */
 const jvShip = (cwd: string, branch: string, ahead: number, behind: number, has_upstream: boolean) =>
   ({ cwd, name: cwd.split("/").pop(), branch, ahead, behind, has_upstream, dirty_count: 0, recent_commits: [] });
-const jvSnap = (ship: ReturnType<typeof jvShip>, open_now: number, claimed_now: number) =>
-  ({ ship: [ship], todo_stats: { days: [], open_now, claimed_now } });
+/** `n` days ending at the scenes' fixed day, with a backlog that grows and drains, so a project's Todos chart has a shape. */
+const jvDays = (n: number) => Array.from({ length: n }, (_, i) => {
+  const d = new Date(NOW - (n - 1 - i) * 86_400_000);
+  // The last day is the figure the project's chips read (43), so the chart's end label agrees with the card's count.
+  const open = i === n - 1 ? 43 : 30 + Math.round(12 * Math.sin(i / 3) + i * 0.2);
+  return { date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`, created: 1 + (i % 3), done: i % 2 + (i % 5 === 0 ? 2 : 0), open };
+});
+const jvSnap = (ship: ReturnType<typeof jvShip>, open_now: number, claimed_now: number, days: unknown[] = []) =>
+  ({ ship: [ship], todo_stats: { days, open_now, claimed_now } });
 const JARVIS_SNAPSHOTS: Record<string, unknown> = {
-  [CC]: jvSnap(jvShip(CC, "master", 11, 0, true), 43, 4),
+  [CC]: jvSnap(jvShip(CC, "master", 11, 0, true), 43, 4, jvDays(45)),
   [SITE]: jvSnap(jvShip(SITE, "main", 0, 0, false), 0, 0),
   [RODGE]: jvSnap(jvShip(RODGE, "develop", 3, 1, true), 25, 0),
   [REC]: jvSnap(jvShip(REC, "main", 0, 0, true), 11, 0),

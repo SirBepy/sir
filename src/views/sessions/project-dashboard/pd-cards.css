@@ -3,17 +3,7 @@
 .pd-fetched { font-size: 12px; font-weight: 400; color: var(--sb-muted, var(--color-text-muted)); }
 .pd-err { color: var(--color-danger); opacity: 0.85; font-size: 12px; padding: 4px 0; overflow-wrap: anywhere; }
 
-/* Past results modal tabs (and the Usage card's ranges): words, the chosen
-   one underlined, never a filled pill. */
-.pd-rtabs { display: flex; gap: 12px; }
-.pd-rtab {
-  box-sizing: border-box; height: var(--control-h-sm); display: inline-flex; align-items: center;
-  border: 0; border-bottom: 1px solid transparent; border-radius: 0; padding: 0; background: transparent; cursor: pointer;
-  color: var(--sb-muted, var(--color-text-muted)); font-family: inherit; font-size: 12.5px; font-weight: 500;
-  transition: color 0.15s ease, border-color 0.15s ease;
-}
-.pd-rtab:hover { color: var(--color-text); }
-.pd-rtab.on { color: var(--color-text); border-bottom-color: color-mix(in srgb, var(--color-text) 55%, transparent); }
+/* The range words and the past-results modal's tabs (.pd-rtab) live in dash-chart.css. */
 
 .pd-outs, .pd-gal { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 @media (max-width: 900px) { .pd-outs, .pd-gal { grid-template-columns: 1fr 1fr; } }

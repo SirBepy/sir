@@ -2,8 +2,9 @@
 // (shared/chat/dashboard/project-scope.ts holds the pure rules). A project's chats are the ones `chatsByProject` lists under
 // it: its own chats and the subs Jarvis ran there, a group's member repo under the group's home repo.
 
-import type { Instance } from "../../../types/ipc.generated";
-import { chatIdsHomedIn, type ProjectScope } from "../../../shared/chat/dashboard/project-scope";
+import type { Instance, TodoStats } from "../../../types/ipc.generated";
+import { invoke } from "../../../shared/ipc";
+import { chatIdsHomedIn, type ProjectScope, type ProjectStatsSide } from "../../../shared/chat/dashboard/project-scope";
 import { groupOfProject, listCachedRepoGroups } from "../../../shared/repo-groups";
 import { cwdToProjectName } from "../sessions-helpers";
 import { chatsByProject, homedIn } from "../chats-by-project-model";
@@ -31,4 +32,56 @@ export function scopeOf(ref: ProjectPageRef, sessions: readonly Instance[], hidd
     // Jarvis lists under no project, so a project it shares a folder with does not take its own cards.
     chatIds: chatIdsHomedIn(sessions.filter((s) => s.jarvis !== true), (s) => homedIn(s, projectId, null)),
   };
+}
+
+/** The page's figures are read again once the last read is this old. */
+export const STATS_TTL_MS = 120_000;
+/** A read that has not answered by then counts as failed (the chips' read, jarvis-facts.ts, uses the same bound). */
+export const STATS_TIMEOUT_MS = 15_000;
+
+/** The daemon's dashboard snapshot of the page's project (the read the old project page and the Projects card's chips make,
+ *  so no daemon method of its own): the project page draws its Todos chart from it. One read at a time, repeated only
+ *  once the last is TTL old, with no timer of its own: a draw asks, and a stale figure stays on screen while the next read runs. */
+export class ProjectStatsSource {
+  // Keyed by project: a read that lands after Joe moved to another project's page fills its own slot and cannot clobber the
+  // page's figures or clear the in-flight mark of the read that page started.
+  private got = new Map<string, { at: number; todoStats: TodoStats | null }>();
+  private reading = new Set<string>();
+  private disposed = false;
+
+  constructor(private readonly onChange: () => void) {}
+
+  /** The figures for `cwd`, or undefined until its first read lands. Starts a read when there is none or the last is old. */
+  side(cwd: string, now: number = Date.now()): ProjectStatsSide | undefined {
+    const had = this.got.get(cwd);
+    if (!had || now - had.at >= STATS_TTL_MS) void this.read(cwd);
+    return had ? { todoStats: had.todoStats } : undefined;
+  }
+
+  private async read(cwd: string): Promise<void> {
+    if (this.disposed || this.reading.has(cwd)) return;
+    this.reading.add(cwd);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let todoStats: TodoStats | null;
+    try {
+      const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("dashboard_snapshot timed out")), STATS_TIMEOUT_MS); });
+      const snap = await Promise.race([invoke<{ todo_stats?: TodoStats } | null>("dashboard_snapshot", { target: { kind: "project", id: cwd } }, { background: true }), late]);
+      todoStats = snap?.todo_stats ?? null;
+    } catch {
+      // A failed read keeps the figures it had and tries again after the gap.
+      todoStats = this.got.get(cwd)?.todoStats ?? null;
+    } finally {
+      clearTimeout(timer);
+      this.reading.delete(cwd);
+    }
+    if (this.disposed) return;
+    const prev = this.got.get(cwd);
+    const before = prev ? JSON.stringify(prev.todoStats) : undefined;
+    this.got.set(cwd, { at: Date.now(), todoStats });
+    if (before !== JSON.stringify(todoStats)) this.onChange();
+  }
+
+  dispose(): void {
+    this.disposed = true;
+  }
 }

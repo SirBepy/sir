@@ -14,7 +14,7 @@
 import type { RenderedMessage } from "../chat-classifiers";
 import { headlineOf } from "../chat-message-kinds";
 import { isOwnMessage, isReport, messageKindOf, stepFinished, type DashboardPlan, type PlanStep } from "./plan-record";
-import type { PreviewMeta } from "../../../types/ipc.generated";
+import type { PreviewMeta, TodoStats } from "../../../types/ipc.generated";
 import { plainUserText } from "./answers-model";
 import { type SubCardItem } from "./subs-model";
 import { buildDoneFeatures, buildFeatures, type DoneSubRecord, type FeatureSource, type FeaturesState } from "./features-model";
@@ -41,7 +41,7 @@ export {
 /** Zones Joe can switch off or on in Settings. The value is the default when he
  *  has not chosen: Changes is off for him ("i know i wont be caring about
  *  them", 2026-11-10), the others are on. Any other zone always draws. */
-export const SECTION_DEFAULTS: Readonly<Record<string, boolean>> = { links: true, preview: true, images: true, picks: true, tests: true, changes: false };
+export const SECTION_DEFAULTS: Readonly<Record<string, boolean>> = { links: true, preview: true, images: true, picks: true, tests: true, todos: true, changes: false };
 
 export function sectionOn(sections: Readonly<Record<string, boolean>> | undefined, id: string): boolean {
   return sections?.[id] ?? SECTION_DEFAULTS[id] ?? true;
@@ -504,6 +504,21 @@ export function deriveUsage({ input }: DeriveCtx): UsageZoneState | null {
   return input.jarvis && !input.jarvis.phone ? USAGE_ZONE : null;
 }
 
+/** A project's Todos chart: the daemon's per-day counts of the project's todo files (project_dashboard/todo_stats.rs). `stats` is
+ *  null while the first read is out, which the card draws as a placeholder instead of leaving a gap. */
+export interface TodosState {
+  stats: TodoStats | null;
+}
+
+/** Todos: only on a project's page, as the old project page's chart card (Joe, 2026-12-30, "little charts for how many to-dos we
+ *  have left"). A project with no todo files draws no card. Right column under the Plan card. */
+export function deriveTodos({ input }: DeriveCtx): TodosState | null {
+  if (!input.projectScope || !sectionOn(input.sections, "todos")) return null;
+  const side = input.projectStats;
+  if (!side) return { stats: null };
+  return side.todoStats?.days.length ? { stats: side.todoStats } : null;
+}
+
 export type Column = "left" | "right";
 
 interface ZoneDef<T> {
@@ -538,6 +553,7 @@ export const ZONES = {
   // The Jarvis chat draws no Plan card: its Projects card shows what every project runs. A project's page draws its own.
   plan: zone({ column: "right", order: 10, derive: (ctx) => (ctx.input.projectScope ? scopedPlan(ctx) : ctx.input.jarvis ? null : derivePlan(ctx)) }),
   tests: zone({ column: "right", order: 12, derive: unscoped(deriveTests) }),
+  todos: zone({ column: "right", order: 14, derive: deriveTodos }),
   links: zone({ column: "right", order: 40, derive: unscoped(deriveLinks) }),
   changes: zone({ column: "right", order: 50, derive: unscoped(deriveChanges) }),
 };

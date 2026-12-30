@@ -326,3 +326,4 @@ test.describe("phone", () => {
 // Reviewed 2026-12-30 (pc-2097: one shared worktree-to-repo helper): nothing this spec asserts changed; its two failures (desktop Feed cards, phone Projects card) reproduce on pristine HEAD.
 // Reviewed 2026-12-30 (the Jarvis Feed's question cards carry their options as answer buttons, askPickHtml and TinySource.answerPick): what this spec asserts is unchanged, run after the change (jarvis-screen's desktop Feed-order case is red on pristine HEAD too).
 // Reviewed 2026-12-30 (chat-dashboard.ts split into drafts-source, dashboard-nav, feed-reply-composer and dashboard-chat-info, pc-1986): what this spec asserts is unchanged; its failing cases are the ones already red on pristine HEAD.
+// Reviewed 2026-12-30 (the project page's right column gains a Todos chart card, todos zone + ProjectStatsSource): what this spec asserts is unchanged, run after the change; failures that remain here reproduce on HEAD without it.

@@ -84,7 +84,8 @@ import { openProject, pickAndOpenProject } from "./open-project";
 import { onRetainedChatDropped } from "../chat-pane-cache";
 import type { ProjectsState } from "../../../shared/chat/dashboard/jarvis-model";
 import { hydrateProjectTechIcons } from "../../../shared/projects";
-import { scopeOf } from "./project-scope-source";
+import { ProjectStatsSource, scopeOf } from "./project-scope-source";
+import { TodosCard } from "./todos-card";
 import { renderScopeHead } from "./project-scope-head";
 import { leaveProjectPage, PROJECT_PAGE_EVENT } from "../project-page";
 import type { ProjectScope } from "../../../shared/chat/dashboard/project-scope";
@@ -161,6 +162,9 @@ export class ChatDashboard {
   private readonly tests: TestProgressCard;
   /** The Jarvis chat's desktop Usage card (usage-card.ts): fills the zone's host while it is drawn. */
   private readonly usage = new UsageCard();
+  /** A project's page: the daemon's snapshot of the project (project-scope-source.ts) and the Todos chart it feeds (todos-card.ts). */
+  private projectStats: ProjectStatsSource | null = null;
+  private readonly todos = new TodosCard();
   /** A main chat's feature lines in the Plan card (features-card.ts), the finished subs the daemon still
    *  knows (done-history.ts) and the kinds it stored on the subs. */
   private readonly features: FeaturesCard;
@@ -704,6 +708,7 @@ export class ChatDashboard {
       jarvis,
       projectFeeds,
       projectScope: scope ?? undefined,
+      projectStats: this.statsOf(scope),
       doneHistory: mainChat ? this.doneHistory.data() : null,
       doneHistoryMore: mainChat && this.doneHistory.more(),
       subKinds: this.subKinds.kinds,
@@ -721,6 +726,7 @@ export class ChatDashboard {
     this.renderPicks(derived);
     this.renderTests(derived);
     this.renderUsage(derived);
+    this.renderTodos(derived, scope);
     this.renderFeatures(derived);
     // The status icon replaces the status line above the box and the Plan card's foot, on the phone
     // too: the open sheet carries the line at its foot.
@@ -744,6 +750,24 @@ export class ChatDashboard {
     const page = state.projectPage;
     if (!page || this.phone !== null || isRemote() || !isJarvisChat(this.renderer.sessionId)) return null;
     return scopeOf(page, state.sessions, loadHiddenSessions());
+  }
+
+  /** The project's own snapshot figures for the page's Todos chart; reading starts with the page and stops when it is left. */
+  private statsOf(scope: ProjectScope | null): DashboardInput["projectStats"] {
+    if (!scope) {
+      this.projectStats?.dispose();
+      this.projectStats = null;
+      return undefined;
+    }
+    this.projectStats ??= new ProjectStatsSource(() => this.schedule());
+    return this.projectStats.side(scope.cwd);
+  }
+
+  private renderTodos(state: DashboardState, scope: ProjectScope | null): void {
+    const zone = state.right.find((z) => z.id === "todos");
+    const host = this.zoneEls.get("todos")?.el.querySelector<HTMLElement>(".td-host") ?? null;
+    if (zone && zone.id === "todos" && host && scope) this.todos.update(host, zone.state, scope.cwd);
+    else this.todos.detach();
   }
 
   /** The old project page, kept for the todos, ship state, usage and charts that have no place on the new one yet. */
@@ -1233,6 +1257,8 @@ export class ChatDashboard {
     this.picks.dispose();
     this.tests.dispose();
     this.usage.detach();
+    this.todos.detach();
+    this.projectStats?.dispose();
     this.features.dispose();
     this.jarvis?.dispose();
     this.projectFeeds?.dispose();

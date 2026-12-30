@@ -100,25 +100,7 @@
 }
 .pd-head + .pd-reports { margin-top: 14px; }
 
-/* Chart cards (Usage, Todos): range words in the heading, the chart under a total. */
-.pd-usage-ranges { display: inline-flex; gap: 10px; font-weight: 400; }
-.pd-usage-total { font-size: 12px; color: var(--sb-muted, var(--color-text-muted)); margin-bottom: 6px; font-variant-numeric: tabular-nums; }
-
-/* The shared line chart (dash-line-chart.ts): a quiet legend, the line samples
-   drawn as tiny SVGs so the dashed one reads as dashed, and the gridline key
-   pushed to the right end of the same row. */
-.pd-line-legend { display: flex; gap: 14px; font-size: 11px; color: var(--sb-muted, var(--color-text-muted)); margin-bottom: 2px; }
-.pd-line-legend > span, .pd-line-key > span { display: inline-flex; align-items: center; gap: 5px; }
-.pd-line-key { display: inline-flex; gap: 10px; margin-left: auto; font-variant-numeric: tabular-nums; }
-.pd-line-sw { flex: none; display: block; overflow: visible; }
-.pd-line-chart { position: relative; min-width: 0; }
-.pd-line-tip {
-  position: absolute; top: 0; pointer-events: none; white-space: nowrap;
-  padding: 6px 8px; border-radius: 6px; font-size: 11.5px; font-variant-numeric: tabular-nums;
-  background: var(--color-background); border: 1px solid var(--color-border); color: var(--color-text);
-}
-.pd-line-tip > div { display: flex; align-items: center; gap: 6px; }
-.pd-line-tip-date { color: var(--sb-muted, var(--color-text-muted)); margin-bottom: 2px; }
+/* Chart cards (Usage, Todos) and the shared line chart: dash-chart.css. */
 
 /* The right-click menu's anchor: a point at the cursor, never seen. */
 .pd-ctx-point { position: fixed; width: 0; height: 0; pointer-events: none; }

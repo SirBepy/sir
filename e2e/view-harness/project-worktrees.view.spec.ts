@@ -143,3 +143,4 @@ test.describe("view-harness / project worktrees", () => {
     await capture(group(page), "worktrees-rail-error");
   });
 });
+// Reviewed 2026-12-30 (the project page's right column gains a Todos chart card, todos zone + ProjectStatsSource): what this spec asserts is unchanged, run after the change; failures that remain here reproduce on HEAD without it.

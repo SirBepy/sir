@@ -5,6 +5,7 @@
 import { html, nothing, type TemplateResult } from "lit-html";
 import { unsafeHTML } from "lit-html/directives/unsafe-html.js";
 import { drawsIn } from "../../../shared/chart-draw-once";
+import "./dash-chart.css";
 
 export interface LineSeries {
   key: string;

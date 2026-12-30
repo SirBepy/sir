@@ -1,0 +1,20 @@
+/* The project page's Todos card (todos-card.ts), agreed mock "Project page additions": the open count with its claimed
+   share, the shared line chart under it, range words in the heading. The chart's own rules are project-dashboard/dash-chart.css. */
+
+/* The range words keep their own case and size inside the heading's small uppercase style. */
+.cdash-todos .td-ranges { text-transform: none; letter-spacing: 0; }
+.cdash-todos .pd-usage-ranges { gap: 8px; }
+/* The words are 24px tall hit targets; the heading row would grow past the other cards' by their height. */
+.cdash-todos .cdash-h { min-height: 24px; margin-bottom: 4px; }
+
+.td-body { animation: td-in 0.2s var(--motion-ease, ease-out); }
+@keyframes td-in { from { opacity: 0; } }
+
+.td-open { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.td-big { font-size: 22px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+.td-sub { font-size: 11.5px; color: var(--sb-muted, var(--color-text-muted)); font-variant-numeric: tabular-nums; }
+
+/* Loading: a number and a chart at the loaded card's size, so nothing shifts when the figures land. */
+.td-skel { display: flex; flex-direction: column; gap: 8px; }
+.td-skel-n { display: block; width: 72px; height: 22px; border-radius: 6px; }
+.td-skel-chart { display: block; height: 120px; border-radius: 8px; }
