@@ -274,11 +274,12 @@ export const api = {
 
   // --- Per-account usage (multi-account milestone 03/05) ---
   getUsageMap: async (opts?: CallOptions): Promise<Record<string, UsageRecord>> => {
-    try {
-      const raw = (await invoke<Record<string, UsageSnapshot>>("get_usage_map", undefined, opts)) || {};
-      return usageSnapshotMapToRecordMap(raw);
-    } catch (e) { console.error("get_usage_map failed", e); return {}; }
+    try { return await api.getUsageMapStrict(opts); }
+    catch (e) { console.error("get_usage_map failed", e); return {}; }
   },
+  /** getUsageMap that rethrows: the shared usage source tells a failed read (keep the dials drawn) from an empty map. */
+  getUsageMapStrict: async (opts?: CallOptions): Promise<Record<string, UsageRecord>> =>
+    usageSnapshotMapToRecordMap((await invoke<Record<string, UsageSnapshot>>("get_usage_map", undefined, opts)) || {}),
 
   /** Click-to-refresh for the usage dials: a REAL claude.ai poll (not a cached
    * re-read), scoped to one account when `accountId` is given. On desktop
@@ -707,9 +708,12 @@ export const api = {
     return account;
   },
   listAccounts: async (opts?: CallOptions): Promise<Account[]> => {
-    try { return (await invoke<Account[]>("list_accounts", undefined, opts)) || []; }
+    try { return await api.listAccountsStrict(opts); }
     catch (e) { console.error("list_accounts failed", e); return []; }
   },
+  /** listAccounts that rethrows: the shared usage source tells a failed read (keep the dials drawn) from no accounts. */
+  listAccountsStrict: async (opts?: CallOptions): Promise<Account[]> =>
+    (await invoke<Account[]>("list_accounts", undefined, opts)) || [],
   removeAccount: (accountId: string): Promise<void> =>
     invoke("remove_account", { accountId }),
   logoutAccount: (accountId: string): Promise<void> =>

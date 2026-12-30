@@ -18,7 +18,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 const { apiMock } = vi.hoisted(() => ({
   apiMock: {
     getProviderUsage: vi.fn(), onProviderUsageChanged: vi.fn(), setProviderUsageSwitch: vi.fn(),
-    listAccounts: vi.fn(), getUsageMap: vi.fn(), refreshUsageLive: vi.fn(),
+    listAccountsStrict: vi.fn(), getUsageMapStrict: vi.fn(), refreshUsageLive: vi.fn(),
   },
 }));
 vi.mock("../src/shared/api.ts", () => ({ api: apiMock }));
@@ -208,8 +208,8 @@ describe("the phone header dials", () => {
   });
 
   it("a Google account's dial follows Claude's behind a hairline, with no provider name", async () => {
-    apiMock.listAccounts.mockResolvedValue([sub, google]);
-    apiMock.getUsageMap.mockResolvedValue({});
+    apiMock.listAccountsStrict.mockResolvedValue([sub, google]);
+    apiMock.getUsageMapStrict.mockResolvedValue({});
     apiMock.getProviderUsage.mockResolvedValue({ usage: { "acct-google": FIXTURE }, tokens: {} });
     const host = document.createElement("div");
     const teardown = mountUsageDials(host);
@@ -221,8 +221,8 @@ describe("the phone header dials", () => {
   });
 
   it("a Claude-only setup never asks the daemon for Google figures", async () => {
-    apiMock.listAccounts.mockResolvedValue([sub]);
-    apiMock.getUsageMap.mockResolvedValue({});
+    apiMock.listAccountsStrict.mockResolvedValue([sub]);
+    apiMock.getUsageMapStrict.mockResolvedValue({});
     const host = document.createElement("div");
     const teardown = mountUsageDials(host);
     await flush();
@@ -233,8 +233,8 @@ describe("the phone header dials", () => {
 
   it("a cache written before Google dials existed still paints", async () => {
     localStorage.setItem("cc_usage_dials_v1", JSON.stringify({ accounts: [sub, google], usageMap: {} }));
-    apiMock.listAccounts.mockRejectedValue(new Error("tunnel down"));
-    apiMock.getUsageMap.mockRejectedValue(new Error("tunnel down"));
+    apiMock.listAccountsStrict.mockRejectedValue(new Error("tunnel down"));
+    apiMock.getUsageMapStrict.mockRejectedValue(new Error("tunnel down"));
     const host = document.createElement("div");
     const teardown = mountUsageDials(host);
     await flush();
@@ -244,8 +244,8 @@ describe("the phone header dials", () => {
   });
 
   it("tapping the Google dial opens its card with both groups", async () => {
-    apiMock.listAccounts.mockResolvedValue([sub, google]);
-    apiMock.getUsageMap.mockResolvedValue({});
+    apiMock.listAccountsStrict.mockResolvedValue([sub, google]);
+    apiMock.getUsageMapStrict.mockResolvedValue({});
     apiMock.getProviderUsage.mockResolvedValue({ usage: { "acct-google": FIXTURE }, tokens: {} });
     const host = document.createElement("div");
     document.body.append(host);

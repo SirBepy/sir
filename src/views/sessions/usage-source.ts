@@ -162,8 +162,10 @@ let shared: UsageSource | null = null;
 /** The one source this window's dial views share. */
 export function usageSource(): UsageSource {
   shared ??= createUsageSource({
-    listAccounts: () => api.listAccounts(),
-    getUsageMap: () => api.getUsageMap(),
+    // The strict reads throw on a failed call, so read() keeps the painted dials; the plain ones return [] / {}, which
+    // would paint "No accounts yet" over them.
+    listAccounts: () => api.listAccountsStrict(),
+    getUsageMap: () => api.getUsageMapStrict(),
     getProviderUsage: async () => (await api.getProviderUsage()).usage,
     needsProvider: (accounts) => accounts.some(isHarnessAccount),
     storage: typeof localStorage === "undefined" ? null : localStorage,

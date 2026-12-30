@@ -6,8 +6,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("../src/shared/api.ts", () => ({
   api: {
-    listAccounts: vi.fn(),
-    getUsageMap: vi.fn(),
+    listAccountsStrict: vi.fn(),
+    getUsageMapStrict: vi.fn(),
     getProviderUsage: vi.fn(),
     refreshUsageLive: vi.fn(),
   },
@@ -31,14 +31,14 @@ describe("usage card", () => {
   beforeEach(() => {
     localStorage.clear();
     document.body.innerHTML = "";
-    vi.mocked(api.listAccounts).mockReset();
-    vi.mocked(api.getUsageMap).mockReset();
+    vi.mocked(api.listAccountsStrict).mockReset();
+    vi.mocked(api.getUsageMapStrict).mockReset();
   });
 
   it("shows three dial placeholders until the first read lands", async () => {
     let release;
-    vi.mocked(api.listAccounts).mockImplementation(() => new Promise((r) => { release = r; }));
-    vi.mocked(api.getUsageMap).mockResolvedValue({});
+    vi.mocked(api.listAccountsStrict).mockImplementation(() => new Promise((r) => { release = r; }));
+    vi.mocked(api.getUsageMapStrict).mockResolvedValue({});
     const card = new UsageCard();
     const host = mountHost();
     card.update(host);
@@ -51,8 +51,8 @@ describe("usage card", () => {
   });
 
   it("a first read that fails with nothing cached says so, with no placeholders left busy", async () => {
-    vi.mocked(api.listAccounts).mockRejectedValue(new Error("daemon down"));
-    vi.mocked(api.getUsageMap).mockRejectedValue(new Error("daemon down"));
+    vi.mocked(api.listAccountsStrict).mockRejectedValue(new Error("daemon down"));
+    vi.mocked(api.getUsageMapStrict).mockRejectedValue(new Error("daemon down"));
     const card = new UsageCard();
     const host = mountHost();
     card.update(host);
