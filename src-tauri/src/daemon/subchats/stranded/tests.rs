@@ -250,6 +250,20 @@ fn tail(lines: &[String]) -> String {
 
 const SEND: &str = "mcp__cc_conductor__send_message";
 
+/// A call and a result carry their own ids, so a result only vouches for the call it answers.
+#[test]
+fn a_result_only_vouches_for_the_call_with_its_own_id() {
+    let with_id = |id: &str| {
+        serde_json::json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": id, "name": SEND, "input": {"kind": "report", "text": "done"}}]}}).to_string()
+    };
+    let answer = |id: &str, content: &str| {
+        serde_json::json!({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": id, "content": content}]}}).to_string()
+    };
+    assert!(!last_act::last_act_is_a_report(&tail(&[with_id("a"), answer("b", "ok")])), "another call's result is no answer");
+    assert!(!last_act::last_act_is_a_report(&tail(&[with_id("a"), answer("a", "{\"ok\":false}"), answer("b", "ok")])), "a later ok result must not hide a refusal");
+    assert!(last_act::last_act_is_a_report(&tail(&[with_id("a"), answer("a", "ok")])));
+}
+
 #[test]
 fn a_transcript_ending_in_a_non_blocker_send_message_is_a_report() {
     let work = call("Edit", serde_json::json!({"file_path": "a.rs"}));

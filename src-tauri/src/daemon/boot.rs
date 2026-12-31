@@ -392,7 +392,7 @@ pub async fn run_daemon_main() -> Result<(), Box<dyn std::error::Error + Send + 
     // daemon hosts it); nothing is making or importing a bundle yet.
     // Also every registered project's repo: a daemon killed mid-copy for an offloaded sub
     // leaves them where no record names yet (pc-1782).
-    let registered: Vec<std::path::PathBuf> = state.settings.snapshot().projects.iter().map(|p| p.path.clone()).collect();
+    let registered: Vec<std::path::PathBuf> = state.settings.snapshot().effective_projects().iter().map(|p| p.path.clone()).collect();
     crate::daemon::subchats::remote::sweep_at_start(&registered);
     // A remote sub's finish the daemon recorded but went down before acting on.
     crate::daemon::subchats::remote::recover_finish_steps(&state);
