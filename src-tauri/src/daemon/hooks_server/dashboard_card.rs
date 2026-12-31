@@ -27,6 +27,9 @@ pub(super) struct DashboardCardBody {
     /// `pin`: which dashboard (default: this project).
     #[serde(default)]
     scope: Option<Value>,
+    /// `builtins`: `{hide?: [ids], show?: [ids]}` for this chat's own project.
+    #[serde(default)]
+    builtins: Option<Value>,
 }
 
 pub(super) async fn on_dashboard_card(
@@ -34,7 +37,7 @@ pub(super) async fn on_dashboard_card(
     ValidatedJson(body): ValidatedJson<DashboardCardBody>,
 ) -> impl IntoResponse {
     super::mark_mcp_tool_used(&ctx, &body.session_id);
-    match cards::dashboard_card_tool(&ctx.state, &body.session_id, &body.action, body.card, body.id, body.actions, body.scope)
+    match cards::dashboard_card_tool(&ctx.state, &body.session_id, &body.action, body.card, body.id, body.actions, body.scope, body.builtins)
         .await {
         Ok(v) => (StatusCode::OK, Json(v)),
         Err(e) => rejected_sends::reply("/dashboard/card", &body.session_id, e),
@@ -62,6 +65,7 @@ mod tests {
             id: None,
             actions: None,
             scope: None,
+            builtins: None,
         };
         let resp = on_dashboard_card(AxState(ctx()), ValidatedJson(body)).await.into_response();
         assert_eq!(resp.status(), StatusCode::OK);
@@ -74,9 +78,9 @@ mod tests {
     #[test]
     fn body_accepts_explicit_nulls_for_card_and_id() {
         let b: DashboardCardBody = serde_json::from_str(
-            r#"{"session_id":"s","action":"list","card":null,"id":null,"actions":null,"scope":null}"#,
+            r#"{"session_id":"s","action":"list","card":null,"id":null,"actions":null,"scope":null,"builtins":null}"#,
         )
         .unwrap();
-        assert!(b.card.is_none() && b.id.is_none() && b.actions.is_none() && b.scope.is_none());
+        assert!(b.card.is_none() && b.id.is_none() && b.actions.is_none() && b.scope.is_none() && b.builtins.is_none());
     }
 }

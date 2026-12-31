@@ -30,6 +30,8 @@ export interface ProjectStatsSide {
   plan: PlanItem[];
   scheduled: ScheduledRow[];
   due: DueSummary | null;
+  /** The built-in card ids Joe had Jarvis hide on this project's page (`dashboard_card` action `builtins`); empty shows them all. */
+  hiddenBuiltins?: string[];
 }
 
 /** The ids of the chats `homed` says list under the project. The caller passes `homedIn` (chats-by-project-model.ts), which

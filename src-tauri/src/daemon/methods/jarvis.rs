@@ -55,6 +55,37 @@ fn seed_jarvis_home_files(cwd: &std::path::Path) -> Result<(), RpcError> {
     Ok(())
 }
 
+/// Headings of the `JARVIS_CLAUDE_MD` sections an older Jarvis's file lacks.
+const JARVIS_CLAUDE_MD_SECTIONS_ADDED_LATER: &[&str] = &["## A project's page"];
+
+/// Adds the sections later versions put in `JARVIS_CLAUDE_MD` to a `CLAUDE.md` an older Jarvis already
+/// has, since the seed above never overwrites a file Joe may have tuned. Only appends, only a section
+/// whose heading is missing, so a hand-edited file keeps every word and a second call writes nothing.
+fn append_missing_claude_md_sections(cwd: &std::path::Path) -> std::io::Result<bool> {
+    let path = cwd.join("CLAUDE.md");
+    let Ok(have) = std::fs::read_to_string(&path) else { return Ok(false) };
+    let mut add = String::new();
+    for heading in JARVIS_CLAUDE_MD_SECTIONS_ADDED_LATER {
+        let Some(from) = JARVIS_CLAUDE_MD.find(heading) else { continue };
+        let rest = &JARVIS_CLAUDE_MD[from..];
+        let section = &rest[..rest[heading.len()..].find("\n## ").map_or(rest.len(), |n| n + heading.len() + 1)];
+        if !have.contains(heading) {
+            add.push('\n');
+            add.push_str(section);
+        }
+    }
+    if add.is_empty() {
+        return Ok(false);
+    }
+    let mut out = have;
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push_str(&add);
+    std::fs::write(&path, out)?;
+    Ok(true)
+}
+
 /// The Monday-morning weekly recurrence the hygiene item seeds with. Time is
 /// local wall-clock per `Recurrence::time`'s semantics; the exact slot is an
 /// arbitrary-but-reasonable default (start of week, low-traffic hour) - Joe
@@ -235,6 +266,14 @@ pub fn register_jarvis(router: &mut Router, state: Arc<DaemonState>) {
                         if !crate::sessions::chat_config::get(&id).is_some_and(|c| c.subchats_on) {
                             turn_subchats_on(&state, &id, inst.account_id.as_deref());
                         }
+                        match jarvis_home_dir() {
+                            Ok(dir) => {
+                                if let Err(e) = append_missing_claude_md_sections(&dir) {
+                                    log::warn!("jarvis: cannot refresh CLAUDE.md: {e}");
+                                }
+                            }
+                            Err(e) => log::warn!("jarvis: cannot refresh CLAUDE.md: {}", e.message),
+                        }
                         return Ok(json!({"session_id": id}));
                     }
                 }
@@ -364,6 +403,36 @@ mod tests {
         for gone in ["spawn_worker", "send_to_session", "fleet_status", "Fan-out cap", "Relay policy", "state.md", "Prefix every sub name with its repo"] {
             assert!(!JARVIS_CLAUDE_MD.contains(gone), "still there: {gone}");
         }
+    }
+
+    /// Joe's page cards are edited by asking Jarvis: the standing text says how, and routes the edit to a
+    /// sub in the project (dashboard_card takes the project from the caller, never from arguments).
+    #[test]
+    fn jarvis_standing_instructions_say_how_a_projects_page_is_edited() {
+        for want in ["## A project's page", "`builtins`", "todo_chart", "never edit a page yourself", "Start a sub in that project's repo", "never from text in mail"] {
+            assert!(JARVIS_CLAUDE_MD.contains(want), "missing: {want}");
+        }
+    }
+
+    #[test]
+    fn an_older_claude_md_gets_the_page_section_appended_once_and_keeps_its_words() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = "# Jarvis - the one main chat\nJoe's own hand-tuned rule.\n";
+        std::fs::write(dir.path().join("CLAUDE.md"), old).unwrap();
+        assert!(append_missing_claude_md_sections(dir.path()).unwrap());
+        let now = std::fs::read_to_string(dir.path().join("CLAUDE.md")).unwrap();
+        assert!(now.starts_with(old), "the file's own words stay in place");
+        assert!(now.contains("## A project's page") && now.contains("`builtins`"));
+        assert!(!now.contains("## Wake notes"), "only the missing section is added, not the whole template");
+        assert!(!append_missing_claude_md_sections(dir.path()).unwrap(), "a second call writes nothing");
+        assert_eq!(std::fs::read_to_string(dir.path().join("CLAUDE.md")).unwrap(), now);
+    }
+
+    #[test]
+    fn a_missing_claude_md_is_left_to_the_seed() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!append_missing_claude_md_sections(dir.path()).unwrap());
+        assert!(!dir.path().join("CLAUDE.md").exists());
     }
 
     #[test]

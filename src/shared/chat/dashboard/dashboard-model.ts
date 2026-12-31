@@ -504,6 +504,12 @@ export function deriveUsage({ input }: DeriveCtx): UsageZoneState | null {
   return input.jarvis && !input.jarvis.phone ? USAGE_ZONE : null;
 }
 
+/** Whether the project's page has the built-in card `id` hidden (Jarvis's `dashboard_card` `builtins` action, written when Joe asks
+ *  for it in words). Nothing is hidden until the first read lands or for a project nobody set up, so every built-in card shows. */
+function builtinHidden(input: DashboardInput, id: string): boolean {
+  return input.projectStats?.hiddenBuiltins?.includes(id) === true;
+}
+
 /** A project's Todos chart: the daemon's per-day counts of the project's todo files (project_dashboard/todo_stats.rs). `stats` is
  *  null while the first read is out, which the card draws as a placeholder instead of leaving a gap. */
 export interface TodosState {
@@ -513,7 +519,7 @@ export interface TodosState {
 /** Todos: only on a project's page, as the old project page's chart card (Joe, 2026-12-30, "little charts for how many to-dos we
  *  have left"). A project with no todo files draws no card. Right column under the Plan card. */
 export function deriveTodos({ input }: DeriveCtx): TodosState | null {
-  if (!input.projectScope || !sectionOn(input.sections, "todos")) return null;
+  if (!input.projectScope || !sectionOn(input.sections, "todos") || builtinHidden(input, "todo_chart")) return null;
   const side = input.projectStats;
   if (!side) return { stats: null };
   return side.todoStats?.days.length ? { stats: side.todoStats } : null;
@@ -542,7 +548,7 @@ export interface ShipState {
 /** Ship: only on a project's page, as the old page's Ship state card in the mock's compact form (Joe, 2026-12-30). A placeholder
  *  until the project's snapshot lands, no card for a project with no git state. Right column under the Previews card. */
 export function deriveShip({ input }: DeriveCtx): ShipState | null {
-  if (!input.projectScope || !sectionOn(input.sections, "ship")) return null;
+  if (!input.projectScope || !sectionOn(input.sections, "ship") || builtinHidden(input, "ship")) return null;
   const side = input.projectStats;
   if (!side) return { repos: null };
   return side.ship.length > 0 ? { repos: side.ship } : null;
@@ -570,7 +576,7 @@ export interface DueState {
 /** Due: only on a project's page, as the old page's Due card (Joe, 2026-12-30, Project page additions: Due and Next up). Nothing
  *  draws until the project's first read lands or while nothing is due soon or missed: a quiet project gains no empty card. */
 export function deriveDue({ input }: DeriveCtx): DueState | null {
-  if (!input.projectScope || !sectionOn(input.sections, "due")) return null;
+  if (!input.projectScope || !sectionOn(input.sections, "due") || builtinHidden(input, "due")) return null;
   const due = input.projectStats?.due;
   // The same rule as the old page's `dueVisible` (project-dashboard/due-model.ts), which a shared file cannot import.
   return due && due.missed_ids.length + due.days.reduce((n, d) => n + d.count, 0) > 0 ? { due } : null;
@@ -585,7 +591,7 @@ export interface NextUpState {
 /** Next up: only on a project's page, as the old page's Next up card. No card until the first read lands or when the project has
  *  neither a plan nor a scheduled item. */
 export function deriveNextUp({ input }: DeriveCtx): NextUpState | null {
-  if (!input.projectScope || !sectionOn(input.sections, "nextUp")) return null;
+  if (!input.projectScope || !sectionOn(input.sections, "nextUp") || builtinHidden(input, "next_up")) return null;
   const side = input.projectStats;
   return side && (side.plan.length > 0 || side.scheduled.length > 0) ? { plan: side.plan, scheduled: side.scheduled } : null;
 }
@@ -597,7 +603,7 @@ export interface RunningState {
 
 /** Running: only on a project's page, as the old page's Running card. No card until the first read lands or while nothing runs. */
 export function deriveRunning({ input }: DeriveCtx): RunningState | null {
-  if (!input.projectScope || !sectionOn(input.sections, "running")) return null;
+  if (!input.projectScope || !sectionOn(input.sections, "running") || builtinHidden(input, "running")) return null;
   const servers = input.projectStats?.servers ?? [];
   return servers.length > 0 ? { servers } : null;
 }

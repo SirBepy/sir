@@ -42,11 +42,12 @@ interface SnapshotFigures {
   plan: PlanItem[];
   scheduled: ScheduledRow[];
   due: DueSummary;
+  hidden_builtins: string[];
 }
 
 /** The page's figures without the read's own bookkeeping (its stamp), so a changed-or-not comparison sees only the figures. */
 function figuresOf(v: ProjectStatsSide): ProjectStatsSide {
-  return { todoStats: v.todoStats, ship: v.ship, cards: v.cards, servers: v.servers, plan: v.plan, scheduled: v.scheduled, due: v.due };
+  return { todoStats: v.todoStats, ship: v.ship, cards: v.cards, servers: v.servers, plan: v.plan, scheduled: v.scheduled, due: v.due, hiddenBuiltins: v.hiddenBuiltins };
 }
 
 /** The page's figures are read again once the last read is this old. */
@@ -84,6 +85,8 @@ export class ProjectStatsSource {
       next = {
         todoStats: snap?.todo_stats ?? null, ship: snap?.ship ?? [], cards: snap?.cards ?? [],
         servers: snap?.servers ?? [], plan: snap?.plan ?? [], scheduled: snap?.scheduled ?? [], due: snap?.due ?? null,
+        // Left off for a project with nothing hidden, so its figures read as they did before the field existed.
+        hiddenBuiltins: snap?.hidden_builtins?.length ? snap.hidden_builtins : undefined,
       };
     } catch {
       // A failed read keeps the figures it had and tries again after the gap.

@@ -11,7 +11,7 @@ use crate::project_dashboard::last_run::{card_last_run_names, latest_runs};
 use crate::project_dashboard::store::{self, contains_path};
 use crate::project_dashboard::types::cwd_key;
 use crate::project_dashboard::{
-    env_secret, run_card, CardConfig, CardResult, CardView, DashboardStore, GroupDef, Scope, TemplateCtx,
+    env_secret, run_card, CardConfig, CardResult, CardView, DashboardStore, GroupDef, Scope, TemplateCtx, BUILTIN_CARDS,
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -188,6 +188,36 @@ pub(super) fn apply_pin(
     store.set_pinned_actions(&scope.scope_key(), actions)
 }
 
+/// Hides and shows built-in cards of the caller's OWN project's page. No scope argument on purpose: the
+/// page a chat edits is the one for the project it runs in, so Jarvis changes another project's page by
+/// starting a sub there, never by naming it. Every id is checked before any is written, so a typo leaves
+/// the page as it was. Returns the ids now hidden.
+pub(super) fn apply_builtins(store: &mut DashboardStore, builtins: Option<Value>, own_cwd: &str) -> Result<Vec<String>, String> {
+    let ids = |v: &Value, key: &str| -> Result<Vec<String>, String> {
+        match v.get(key).filter(|x| !x.is_null()) {
+            None => Ok(Vec::new()),
+            Some(list) => serde_json::from_value::<Vec<String>>(list.clone()).map_err(|_| format!("builtins.{key} must be a list of card ids")),
+        }
+    };
+    let spec = builtins.filter(|b| !b.is_null()).ok_or("builtins is required: {hide?: [ids], show?: [ids]}")?;
+    let (hide, show) = (ids(&spec, "hide")?, ids(&spec, "show")?);
+    if hide.is_empty() && show.is_empty() {
+        return Err("builtins needs hide or show with at least one card id".to_string());
+    }
+    if let Some(bad) = hide.iter().chain(&show).find(|id| !BUILTIN_CARDS.contains(&id.as_str())) {
+        return Err(format!("unknown built-in card: {bad} (want one of {})", BUILTIN_CARDS.join(", ")));
+    }
+    let key = Scope::Project { cwd: own_cwd.to_string() }.scope_key();
+    // `show` first, so a card named in both ends up hidden.
+    for id in &show {
+        store.set_builtin_hidden(&key, id, false);
+    }
+    for id in &hide {
+        store.set_builtin_hidden(&key, id, true);
+    }
+    Ok(store.hidden_builtins.get(&key).cloned().unwrap_or_default())
+}
+
 pub(super) fn apply_delete(store: &mut DashboardStore, id: &str, own_cwd: &str) -> Result<(), String> {
     let Some(card) = store.cards.iter().find(|c| c.id == id) else { return Err(format!("no such card: {id}")) };
     if !scope_allowed(&card.scope, own_cwd, &store.groups) {
@@ -213,6 +243,7 @@ pub(super) fn caller_cwd(state: &DaemonState, session_id: &str) -> Result<String
 
 /// The `dashboard_card` MCP tool. Replies `{ok: true, ...}`; a refusal is an
 /// `Err`, which the hooks route turns into `{ok: false, error}`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn dashboard_card_tool(
     state: &Arc<DaemonState>,
     session_id: &str,
@@ -221,6 +252,7 @@ pub(crate) async fn dashboard_card_tool(
     id: Option<String>,
     actions: Option<Vec<String>>,
     scope: Option<Value>,
+    builtins: Option<Value>,
 ) -> Result<Value, String> {
     let own_cwd = caller_cwd(state, session_id)?;
     match action {
@@ -264,7 +296,12 @@ pub(crate) async fn dashboard_card_tool(
             publish_changed(state);
             Ok(json!({"ok": true, "actions": saved}))
         }
-        other => Err(format!("unknown action: {other} (want list|upsert|delete|test|pin)")),
+        "builtins" => {
+            let hidden = store::update(|s| apply_builtins(s, builtins, &own_cwd)).ok_or("dashboard storage unavailable")??;
+            publish_changed(state);
+            Ok(json!({"ok": true, "hidden": hidden}))
+        }
+        other => Err(format!("unknown action: {other} (want list|upsert|delete|test|pin|builtins)")),
     }
 }
 
@@ -423,8 +460,8 @@ mod tests {
     #[tokio::test]
     async fn the_tool_rejects_an_unknown_session_before_touching_the_store() {
         let state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
-        for action in ["list", "upsert", "delete", "test", "pin"] {
-            let err = dashboard_card_tool(&state, "ghost", action, Some(json!({})), Some("x".into()), Some(vec![]), None).await.unwrap_err();
+        for action in ["list", "upsert", "delete", "test", "pin", "builtins"] {
+            let err = dashboard_card_tool(&state, "ghost", action, Some(json!({})), Some("x".into()), Some(vec![]), None, None).await.unwrap_err();
             assert!(err.contains("unknown session"), "{action}: {err}");
         }
     }
@@ -495,6 +532,38 @@ mod tests {
     }
 
     #[test]
+    fn builtins_hide_and_show_on_the_callers_own_project_only() {
+        let mut st = DashboardStore::default();
+        st.set_builtin_hidden(&proj("C:/work/other").scope_key(), "ship", true);
+        let hidden = apply_builtins(&mut st, Some(json!({"hide": ["ship", "running"]})), ME).unwrap();
+        assert_eq!(hidden, ["ship", "running"]);
+        assert_eq!(st.hidden_builtins[&proj(ME).scope_key()], ["ship", "running"]);
+        assert_eq!(st.hidden_builtins[&proj("C:/work/other").scope_key()], ["ship"], "another project's page is untouched");
+        // The path style does not matter, and show brings a card back.
+        let hidden = apply_builtins(&mut st, Some(json!({"show": ["ship"]})), "c:\\WORK\\app\\").unwrap();
+        assert_eq!(hidden, ["running"]);
+    }
+
+    #[test]
+    fn builtins_refuse_an_unknown_card_and_write_nothing() {
+        let mut st = DashboardStore::default();
+        let err = apply_builtins(&mut st, Some(json!({"hide": ["ship", "bogus"]})), ME).unwrap_err();
+        assert!(err.contains("unknown built-in card: bogus"), "{err}");
+        assert!(st.hidden_builtins.is_empty(), "one bad id leaves the page as it was");
+        assert!(apply_builtins(&mut st, None, ME).is_err());
+        assert!(apply_builtins(&mut st, Some(json!({})), ME).is_err());
+        assert!(apply_builtins(&mut st, Some(json!({"hide": "ship"})), ME).is_err());
+    }
+
+    #[test]
+    fn a_project_nothing_was_hidden_on_has_no_hidden_entry() {
+        let mut st = DashboardStore::default();
+        assert!(st.hidden_builtins.is_empty());
+        apply_builtins(&mut st, Some(json!({"show": ["ship"]})), ME).unwrap();
+        assert!(st.hidden_builtins.is_empty(), "showing what was never hidden plants no entry");
+    }
+
+    #[test]
     fn scope_repos_is_the_project_or_every_group_repo() {
         let groups = [group("g1", &["C:/work/api", "C:/work/app"])];
         assert_eq!(scope_repos(&proj(ME), &groups), [ME]);
@@ -558,13 +627,13 @@ mod tests {
         let state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
         let sid = uuid::Uuid::new_v4().to_string();
         state.registry.upsert_interactive(&sid, std::path::Path::new(ME), "proj-x", "2026-10-22T00:00:00Z");
-        let err = dashboard_card_tool(&state, &sid, "obliterate", None, None, None, None).await.unwrap_err();
+        let err = dashboard_card_tool(&state, &sid, "obliterate", None, None, None, None, None).await.unwrap_err();
         assert!(err.contains("unknown action"), "{err}");
-        let err = dashboard_card_tool(&state, &sid, "upsert", None, None, None, None).await.unwrap_err();
+        let err = dashboard_card_tool(&state, &sid, "upsert", None, None, None, None, None).await.unwrap_err();
         assert!(err.contains("card is required"), "{err}");
-        let err = dashboard_card_tool(&state, &sid, "delete", None, None, None, None).await.unwrap_err();
+        let err = dashboard_card_tool(&state, &sid, "delete", None, None, None, None, None).await.unwrap_err();
         assert!(err.contains("id is required"), "{err}");
-        let err = dashboard_card_tool(&state, &sid, "pin", None, None, None, None).await.unwrap_err();
+        let err = dashboard_card_tool(&state, &sid, "pin", None, None, None, None, None).await.unwrap_err();
         assert!(err.contains("actions is required"), "{err}");
     }
 }
