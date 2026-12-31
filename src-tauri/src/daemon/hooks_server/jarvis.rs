@@ -23,6 +23,7 @@ use super::validated_json::ValidatedJson;
 use super::HookCtx;
 use crate::daemon::methods::jarvis as jarvis_methods;
 use crate::daemon::methods::jarvis_defaults;
+use crate::daemon::methods::jarvis_notes;
 use axum::{extract::State as AxState, http::StatusCode, response::IntoResponse, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -179,6 +180,31 @@ pub(super) async fn on_set_job_defaults(
     }
 }
 
+#[derive(Deserialize)]
+pub(super) struct JarvisNoteBody {
+    jarvis_session_id: String,
+    action: String,
+    #[serde(default)]
+    n: Option<u64>,
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    source: Option<String>,
+}
+
+pub(super) async fn on_jarvis_note(
+    AxState(ctx): AxState<Arc<HookCtx>>,
+    ValidatedJson(body): ValidatedJson<JarvisNoteBody>,
+) -> impl IntoResponse {
+    // Reachable only via the MCP `jarvis_note` tool.
+    super::mark_mcp_tool_used(&ctx, &body.jarvis_session_id);
+    let args = jarvis_notes::Args { action: body.action, n: body.n, text: body.text, source: body.source };
+    match jarvis_notes::jarvis_note(&ctx.state, &body.jarvis_session_id, args).await {
+        Ok(v) => (StatusCode::OK, Json(v)),
+        Err(e) => rejected_sends::reply("/jarvis/note", &body.jarvis_session_id, e),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -246,6 +272,18 @@ mod tests {
             assert!(v["error"].as_str().unwrap().contains("not the Jarvis session"), "{id}: {v}");
         }
         assert!(c.state.settings.snapshot().routing.groups.is_empty());
+    }
+
+    #[tokio::test]
+    async fn jarvis_note_rejects_a_non_jarvis_caller_and_takes_the_documented_body() {
+        let c = ctx();
+        c.state.registry.upsert_interactive("main-chat", std::path::Path::new("."), "proj-x", "2026-12-31T00:00:00Z");
+        let body: JarvisNoteBody =
+            serde_json::from_str(r#"{"jarvis_session_id":"main-chat","action":"add","n":null,"text":"t","source":"m"}"#).unwrap();
+        let resp = on_jarvis_note(AxState(c), ValidatedJson(body)).await.into_response();
+        let v = body_json(resp).await;
+        assert_eq!(v["ok"], false);
+        assert!(v["error"].as_str().unwrap().contains("not the Jarvis session"), "{v}");
     }
 
     #[tokio::test]

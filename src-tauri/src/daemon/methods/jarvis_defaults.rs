@@ -14,7 +14,7 @@ use std::sync::Arc;
 /// True only for the Jarvis singleton's own session. A sub is never Jarvis, whatever flag it
 /// carries (`subchats::is_sub`), and a main chat or any other chat has no `jarvis` flag. The id
 /// is the MCP child's own `CC_SESSION_ID`, the same claim every `/jarvis/*` route checks.
-fn caller_is_jarvis(state: &Arc<DaemonState>, session_id: &str) -> bool {
+pub(super) fn caller_is_jarvis(state: &Arc<DaemonState>, session_id: &str) -> bool {
     is_jarvis_caller(state, session_id) && state.registry.get(session_id).is_some_and(|i| !crate::daemon::subchats::is_sub(&i))
 }
 

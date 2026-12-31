@@ -236,7 +236,7 @@ mod tests {
     use super::*;
     use super::super::dispatch::dispatch_tool_with;
     use super::super::tool_schemas::{
-        TOOL_APPROVAL, TOOL_CLOSE, TOOL_CREATE_PROJECT, TOOL_FLEET_STATUS, TOOL_JOB_DEFAULTS, TOOL_LIST_PEERS, TOOL_POST_MESSAGE,
+        TOOL_APPROVAL, TOOL_CLOSE, TOOL_CREATE_PROJECT, TOOL_FLEET_STATUS, TOOL_JARVIS_NOTE, TOOL_JOB_DEFAULTS, TOOL_LIST_PEERS, TOOL_POST_MESSAGE,
         TOOL_CAPTURE_SECRET, TOOL_QUESTION, TOOL_WITHDRAW_QUESTION, TOOL_READ_MESSAGES, TOOL_REPORT_STATUS, TOOL_REQUEST_SECRET, TOOL_RESPAWN,
         TOOL_REMIND_ME, TOOL_RESPOND_WORKER_PROMPT, TOOL_SCHEDULE, TOOL_SEND_MESSAGE, TOOL_SEND_TO_SESSION,
         TOOL_SHOW_PREVIEW, TOOL_SPAWN_CHAT, TOOL_SPAWN_WORKER, TOOL_UPDATE_MESSAGE,
@@ -391,6 +391,7 @@ mod tests {
         assert!(names.contains(&"spawn_chat"));
         assert!(names.contains(&"respawn"));
         assert!(!names.contains(&"job_defaults"), "Jarvis-only: a normal chat is never shown it");
+        assert!(!names.contains(&"jarvis_note"), "Jarvis-only: a normal chat is never shown it");
         assert!(!names.contains(&"write_user_todo"), "his list is hidden, so no chat is offered it");
         assert!(names.contains(&"subchat"), "listed for every chat: the tool list is fixed at process start");
         assert!(names.contains(&"main_chat_retro"), "listed for every chat for the same reason");
@@ -526,7 +527,7 @@ mod tests {
             true,
         );
         let tools = resp["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 43, "38 base tools + 4 jarvis fleet tools + job_defaults");
+        assert_eq!(tools.len(), 44, "38 base tools + 4 jarvis fleet tools + job_defaults + jarvis_note");
         let names: Vec<&str> = tools.iter()
             .filter_map(|t| t["name"].as_str())
             .collect();
@@ -543,6 +544,7 @@ mod tests {
         assert!(names.contains(&"fleet_status"));
         assert!(names.contains(&"respond_worker_prompt"));
         assert!(names.contains(&"job_defaults"));
+        assert!(names.contains(&"jarvis_note"));
     }
 
     /// The switch off (every test above) lists no browser tool at all; on,
@@ -798,6 +800,7 @@ mod tests {
             (TOOL_FLEET_STATUS, "/jarvis/fleet-status"),
             (TOOL_RESPOND_WORKER_PROMPT, "/jarvis/respond-worker-prompt"),
             (TOOL_JOB_DEFAULTS, "/jarvis/set-job-defaults"),
+            (TOOL_JARVIS_NOTE, "/jarvis/note"),
             (TOOL_SUBCHAT, "/subchats/tool"),
             (TOOL_SHARED_MOCKUP, "/hooks/shared-mockup"),
             (TOOL_RUN_PLAN, "/subchats/run-plan"),

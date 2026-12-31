@@ -8,6 +8,7 @@ pub const TOOL_SEND_TO_SESSION: &str = "send_to_session";
 pub const TOOL_FLEET_STATUS: &str = "fleet_status";
 pub const TOOL_RESPOND_WORKER_PROMPT: &str = "respond_worker_prompt";
 pub const TOOL_JOB_DEFAULTS: &str = "job_defaults";
+pub const TOOL_JARVIS_NOTE: &str = "jarvis_note";
 
 pub fn jarvis_schemas() -> Vec<Value> {
     vec![
@@ -73,6 +74,20 @@ pub fn jarvis_schemas() -> Vec<Value> {
                     "project": {"type": "string", "description": "A project's id, name or folder: write only that project's overrides. Omit to write the payment groups' rules."},
                     "group": {"type": "string", "description": "One payment group (personal, client, ...). Omit for every group. Not with project."}
                 }
+            }
+        }),
+        json!({
+            "name": TOOL_JARVIS_NOTE,
+            "description": "Keep your memory notes (notes.md in your folder, numbered, one fact each). This is the only way to change them: never edit notes.md or state.md yourself. Every operation names the message it rests on in `source` (a message id, or who said it and when). `add` saves a new note at once. `change` and `remove` of an existing note do NOT apply: they put a proposal in front of Joe (Approve or Reject) and the note stays as it is until he approves, so use them for a contradiction or a stale fact instead of deciding which side wins. A second proposal for a note that has one waiting is refused: do not send it again. Returns {ok, applied, n} for an add, {ok, proposed, n} for a change or remove, or {ok:false, error}.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["add", "change", "remove"]},
+                    "n": {"type": "integer", "minimum": 1, "description": "The note's number in notes.md. For change and remove."},
+                    "text": {"type": "string", "description": "The fact, one short line (at most 500 characters). For add and change."},
+                    "source": {"type": "string", "description": "The message this rests on. Required for every action."}
+                },
+                "required": ["action", "source"]
             }
         }),
     ]

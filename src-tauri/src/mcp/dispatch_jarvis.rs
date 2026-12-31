@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use super::relay::Ctx;
 use super::tool_schemas::{
-    TOOL_FLEET_STATUS, TOOL_JOB_DEFAULTS, TOOL_RESPOND_WORKER_PROMPT, TOOL_SEND_TO_SESSION, TOOL_SPAWN_WORKER,
+    TOOL_FLEET_STATUS, TOOL_JARVIS_NOTE, TOOL_JOB_DEFAULTS, TOOL_RESPOND_WORKER_PROMPT, TOOL_SEND_TO_SESSION, TOOL_SPAWN_WORKER,
 };
 
 /// Only advertised to a Jarvis child's `tools/list` (see `is_jarvis` in
@@ -61,6 +61,16 @@ pub(super) fn jarvis_tools(ctx: &Ctx, name: &str) -> Option<Value> {
                 "group": ctx.args.get("group"),
             });
             Some(ctx.relay("/jarvis/set-job-defaults", body, None, None))
+        }
+        TOOL_JARVIS_NOTE => {
+            let body = json!({
+                "jarvis_session_id": ctx.session_id,
+                "action": ctx.args["action"],
+                "n": ctx.args.get("n"),
+                "text": ctx.args.get("text"),
+                "source": ctx.args.get("source"),
+            });
+            Some(ctx.relay("/jarvis/note", body, None, None))
         }
         _ => None,
     }

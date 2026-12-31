@@ -57,6 +57,9 @@ mod jarvis_assets;
 // same non-RPC shape as `jarvis` above (no `TRANSPORT_TABLE` row: see the note there).
 pub(crate) mod jarvis_defaults;
 mod jarvis_fleet;
+// pub(crate): `hooks_server::jarvis`'s `/jarvis/note` route calls it directly, the same non-RPC
+// shape as `jarvis_defaults` above.
+pub(crate) mod jarvis_notes;
 mod feed_kind;
 mod chat_seen;
 mod hidden_chats;

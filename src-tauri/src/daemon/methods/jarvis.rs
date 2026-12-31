@@ -10,7 +10,7 @@
 //! keeps the singleton lifecycle and re-exports the fleet fns so external
 //! callers (`hooks_server::jarvis`) see no path change.
 
-use super::jarvis_assets::{JARVIS_CLAUDE_MD, JARVIS_HYGIENE_PROMPT, JARVIS_ICON_SVG, JARVIS_STATE_MD_SEED};
+use super::jarvis_assets::{JARVIS_CLAUDE_MD, JARVIS_HYGIENE_PROMPT, JARVIS_HYGIENE_PROMPT_V1, JARVIS_ICON_SVG, JARVIS_STATE_MD_SEED};
 // is_jarvis_caller/pick_worker_account stay jarvis_fleet-internal (only
 // re-export what hooks_server::jarvis actually dispatches to).
 pub(crate) use super::jarvis_fleet::{fleet_status, respond_worker_prompt, send_to_session, spawn_worker};
@@ -56,7 +56,17 @@ fn seed_jarvis_home_files(cwd: &std::path::Path) -> Result<(), RpcError> {
 }
 
 /// Headings of the `JARVIS_CLAUDE_MD` sections an older Jarvis's file lacks.
-const JARVIS_CLAUDE_MD_SECTIONS_ADDED_LATER: &[&str] = &["## A project's page"];
+const JARVIS_CLAUDE_MD_SECTIONS_ADDED_LATER: &[&str] = &["## A project's page", "## Your memory"];
+
+/// The seeded hygiene item moved to the current prompt, when it still holds the one from before
+/// memory notes (the stored prompt is what fires, so a new const alone never reaches an old install).
+/// An item whose prompt Joe edited is left alone.
+fn migrate_hygiene_prompt(items: &[ScheduledItem]) -> Option<ScheduledItem> {
+    items
+        .iter()
+        .find(|it| matches!(it.kind, ScheduledKind::JarvisHygiene) && it.prompt == JARVIS_HYGIENE_PROMPT_V1)
+        .map(|it| ScheduledItem { prompt: JARVIS_HYGIENE_PROMPT.to_string(), ..it.clone() })
+}
 
 /// Adds the sections later versions put in `JARVIS_CLAUDE_MD` to a `CLAUDE.md` an older Jarvis already
 /// has, since the seed above never overwrites a file Joe may have tuned. Only appends, only a section
@@ -172,7 +182,7 @@ fn err_to_rpc(e: LifecycleError) -> RpcError {
 /// (see module docs below on `ensure_jarvis_session`), so this doesn't panic
 /// or wedge the sessions UI; it just shows up as an ordinary project named
 /// "jarvis-home" until a later chunk special-cases it in the frontend.
-fn jarvis_home_dir() -> Result<std::path::PathBuf, RpcError> {
+pub(super) fn jarvis_home_dir() -> Result<std::path::PathBuf, RpcError> {
     let dir = crate::settings::paths::data_dir()
         .map_err(|e| RpcError::internal(e.to_string()))?
         .join("jarvis-home");
@@ -273,6 +283,9 @@ pub fn register_jarvis(router: &mut Router, state: Arc<DaemonState>) {
                                 }
                             }
                             Err(e) => log::warn!("jarvis: cannot refresh CLAUDE.md: {}", e.message),
+                        }
+                        if let Some(item) = migrate_hygiene_prompt(&scheduled_items::list()) {
+                            scheduled_items::upsert(item);
                         }
                         return Ok(json!({"session_id": id}));
                     }
@@ -566,6 +579,32 @@ mod tests {
             chrono::DateTime::parse_from_rfc3339(&item.fire_at).unwrap() > now,
             "seeded fire_at must be strictly in the future"
         );
+    }
+
+    /// pc-2080: the weekly pass proposes, it never resolves a contradiction itself or rewrites the
+    /// notes file, and an install seeded before notes existed is moved to the new text.
+    #[test]
+    fn the_hygiene_pass_proposes_through_jarvis_note_and_an_old_install_is_moved_to_it() {
+        assert!(JARVIS_HYGIENE_PROMPT.contains("jarvis_note"));
+        assert!(!JARVIS_HYGIENE_PROMPT.contains("newest evidence"), "no silent winner");
+        assert!(!JARVIS_HYGIENE_PROMPT.contains("Rewrite state.md"), "no free rewrite");
+        assert!(JARVIS_HYGIENE_PROMPT_V1.contains("newest evidence"), "the old text is what is recognised");
+
+        let now = chrono::Utc::now();
+        let mut old = build_jarvis_hygiene_item(now);
+        old.prompt = JARVIS_HYGIENE_PROMPT_V1.to_string();
+        let moved = migrate_hygiene_prompt(&[old.clone()]).expect("an old item is moved");
+        assert_eq!((moved.id.as_str(), moved.prompt.as_str()), (old.id.as_str(), JARVIS_HYGIENE_PROMPT));
+        assert!(migrate_hygiene_prompt(&[moved]).is_none(), "second time nothing to move");
+        let mut edited = old;
+        edited.prompt = format!("{JARVIS_HYGIENE_PROMPT_V1}\nand also tidy my desk");
+        assert!(migrate_hygiene_prompt(&[edited]).is_none(), "Joe's own edit is left alone");
+    }
+
+    #[test]
+    fn jarvis_standing_instructions_say_memory_changes_only_through_notes() {
+        assert!(JARVIS_CLAUDE_MD.contains("## Your memory"));
+        assert!(JARVIS_CLAUDE_MD.contains("jarvis_note") && JARVIS_CLAUDE_MD.contains("notes.md"));
     }
 
     #[test]
