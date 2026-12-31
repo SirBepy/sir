@@ -13,9 +13,9 @@ vi.mock("../src/shared/ipc.ts", () => ({ invoke: (...a) => invokeMock(...a) }));
 const toastMock = vi.fn(() => () => {});
 vi.mock("../src/shared/toast.ts", () => ({ showToast: (...a) => toastMock(...a) }));
 const answeredMock = vi.fn();
-// needsHumanApproval stays the real one: the Feed must refuse the same tools the real card reserves for a person's click.
-vi.mock("../src/views/sessions/permission-modal/gating.ts", async (orig) => ({
-  ...(await orig()), markPendingPromptAnswered: (...a) => answeredMock(...a), resolveCwdForSession: () => "C:/rg",
+// needsHumanApproval is the real one (capture-facts.ts, not mocked): the Feed refuses the same tools the real card reserves for a person's click.
+vi.mock("../src/views/sessions/permission-modal/gating.ts", () => ({
+  markPendingPromptAnswered: (...a) => answeredMock(...a), resolveCwdForSession: () => "C:/rg",
 }));
 vi.mock("../src/views/sessions/permission-modal/question-submit.ts", () => ({ holdWhileBusy: async () => false }));
 

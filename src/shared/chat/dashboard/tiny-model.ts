@@ -6,8 +6,8 @@
 
 import type { AskPick, FeedCandidate, FeedWriter, TinyRef } from "./feed-model";
 import type { TopicCandidate } from "./topic-keys";
-import { needsHumanApproval } from "../../../views/sessions/permission-modal/gating";
-import { extractQuestions } from "../../../views/sessions/permission-modal/question-ui";
+import { needsHumanApproval } from "../../../views/sessions/permission-modal/capture-facts";
+import { extractQuestions } from "../../../views/sessions/permission-modal/question-state";
 
 /** An open tiny yes/no, read from one stored prompt. */
 export interface TinyPrompt {

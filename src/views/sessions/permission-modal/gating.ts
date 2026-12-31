@@ -1,7 +1,7 @@
 import { invoke } from "../../../shared/ipc";
 import { state } from "../state";
 import { isDestructive, loadRulesForCwd, matchesRule } from "../permission-rules";
-import { CAPTURE_TOOL } from "./capture-facts";
+import { needsHumanApproval } from "./capture-facts";
 import { extractQuestions } from "./question-ui";
 import type { PermissionRequestedPayload, QuestionDraft, QuestionRequestedPayload, SecretRequestedPayload } from "./types";
 
@@ -42,21 +42,7 @@ export function isAutoAccept(sessionId: string | undefined | null): boolean {
   return state.sessions.some((s) => s.session_id === sessionId && s.jarvis === true);
 }
 
-/** A permission card no auto path may answer, same as a question or a secret.
- *  A guarded `schedule` add stores a shell command the daemon runs on every
- *  firing with no chat or card around it, and a `project_mcp` add lists a program
- *  the daemon starts on every later turn, so the human must see that exact
- *  command: neither auto-accept nor a remembered Always-allow rule applies. */
-export function needsHumanApproval(payload: { tool_name: string; input?: unknown }): boolean {
-  const input = payload.input as { guard?: unknown; action?: unknown } | null | undefined;
-  if (payload.tool_name === "mcp__cc_conductor__project_mcp") return input?.action === "add";
-  // Reading a credential off a page into a file: a page the chat read must never be able to
-  // steer the save, so only a person's own click on the card answers it.
-  if (payload.tool_name === CAPTURE_TOOL) return true;
-  if (payload.tool_name !== "mcp__cc_conductor__schedule") return false;
-  const guard = input?.guard;
-  return typeof guard === "string" && guard.trim() !== "";
-}
+export { needsHumanApproval };
 
 export function setAutoAccept(sessionId: string, value: boolean): void {
   if (value) _autoAccept.set(sessionId, true);
