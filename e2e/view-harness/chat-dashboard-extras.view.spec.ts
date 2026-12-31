@@ -294,7 +294,7 @@ test.describe("chat dashboard extra cards", () => {
   test("the Previews tab lists only this chat's previews as rows, newest first, and folds a sibling sub's away", async ({ page }) => {
     // A sub draws the Attachments card (a main chat does not) and its list covers the whole family.
     const MAIN = sessionInstance({ session_id: "main-1", name: "Main work", pid: 200 });
-    const SELF = { ...SESSION, subchat_of: MAIN.session_id, pinned_to_sidebar: true };
+    const SELF = { ...SESSION, subchat_of: MAIN.session_id };
     const SIBLING = sessionInstance({ session_id: "sub-1", name: "Hero gradient", pid: 202, subchat_of: MAIN.session_id });
     await openChat(page, {
       list_instances: [MAIN, SELF, SIBLING],

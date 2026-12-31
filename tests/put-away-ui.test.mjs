@@ -97,7 +97,7 @@ describe("put-away.ts reads the daemon's hidden_at", () => {
     localStorage.setItem("cc_hidden_sessions", JSON.stringify(["mine"]));
     const all = [
       inst({ session_id: "main", hidden_at: AWAY }),
-      inst({ session_id: "sub", subchat_of: "main", pinned_to_sidebar: true }),
+      inst({ session_id: "sub", subchat_of: "main" }),
       inst({ session_id: "mine" }),
       inst({ session_id: "plain" }),
     ];

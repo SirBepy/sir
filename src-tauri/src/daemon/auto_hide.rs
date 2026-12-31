@@ -1,13 +1,13 @@
 //! The idle rule (docs/architecture/chat-dashboard.md, "Idle chats hide themselves"): a chat that
-//! has done nothing for [`hide_after`] moves into the hidden window by itself, so the heads show
-//! only chats that are working or waiting on Joe. It uses the same hidden list every client draws
+//! has done nothing for [`hide_after`] moves into the hidden window by itself, so only chats that
+//! are working or waiting on Joe stay off the put-away list the Jarvis home reads. It uses the same hidden list every client draws
 //! (`sessions::hidden_chats`), so the desktop and the phone move together, and keeps its own
 //! record of what it hid (`sessions::auto_hidden`) so it only ever brings back its own.
 //!
 //! A chat is idle when [`blocker`] finds nothing: it and its subs are not working, no card is
 //! open, nothing waits on Joe, its Feed is cleared (the attention queue holds nothing of it), no
 //! draft is unsent, Joe has viewed its latest result (the daemon's `viewed_at_ms` mark, so he
-//! sees a result before the chat can go quiet), and it is not pinned. The clock restarts whenever any of that stops being true, and starts no earlier than
+//! sees a result before the chat can go quiet). The clock restarts whenever any of that stops being true, and starts no earlier than
 //! Joe's last view of the chat. A chat he has open stays awake because his window renews its
 //! viewed mark every minute while the chat is on screen (`chat-seen.ts`, `startViewedHeartbeat`).
 //!
@@ -44,7 +44,7 @@ pub const AUTO_HIDE_AFTER: Duration = Duration::from_secs(6 * 60 * 60);
 /// hours. Read once, on first use.
 pub const HIDE_SECS_ENV: &str = "CC_AUTO_HIDE_SECS";
 
-/// A draft this old is stale and holds nothing back (the heads' pencil ignores it too).
+/// A draft this old is stale and holds nothing back.
 const DRAFT_STALE: chrono::Duration = chrono::Duration::days(7);
 
 /// How long after the daemon's compaction ends its last turn stamp still counts as part of it.
@@ -114,9 +114,6 @@ pub fn blocker(i: &Instance, f: &Facts) -> Option<&'static str> {
     }
     if i.machine.is_some() || f.mirrored {
         return Some("lives on another machine");
-    }
-    if i.pinned_to_sidebar {
-        return Some("pinned");
     }
     if i.ended_at.is_some() || i.end_reason.is_some() {
         return Some("ended");

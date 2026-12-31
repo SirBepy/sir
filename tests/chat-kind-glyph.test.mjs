@@ -130,7 +130,7 @@ describe("a chat's card", () => {
   beforeEach(() => {
     state.sessions = [
       chat("main", "CV redesign"),
-      chat("sub-a", "Footer", { subchat_of: "main", pinned_to_sidebar: true }),
+      chat("sub-a", "Footer", { subchat_of: "main" }),
       chat("plain", "Fix the footer"),
     ];
     adoptSubchatsOn("main");

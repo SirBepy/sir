@@ -161,3 +161,4 @@ test.describe("view-harness / menus stay inside the viewport", () => {
     }
   });
 });
+// Reviewed 2026-12-31 (pc-2125: the chat menu has no Pin to sidemenu, Instance.pinned_to_sidebar and the Ctrl-hold numbers hint are gone): what this spec asserts is unchanged, run after the change and passing (or red on pristine HEAD too).

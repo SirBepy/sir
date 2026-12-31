@@ -1,10 +1,9 @@
 // Reading a hidden sub in the main chat's window, and the way out of it.
 //
-// A sub opened in place is the ordinary chat view of a row the sidebar hides: the
+// A sub opened in place is the ordinary chat view of a sub row: the
 // same pane, renderer, composer and statusbar, selected by its own session id.
-// Only the header differs (a back arrow and a line saying whose sub it is; "Pin to
-// sidemenu" is a chat-menu item, chat-menu-items.ts), and everything that asks "which chat's window is this" goes
-// through `windowIdOf`, so the sidebar marks the main chat and the prompt gate
+// Only the header differs (a back arrow and a line saying whose sub it is), and everything that asks "which chat's window is this" goes
+// through `windowIdOf`, so the chat list marks the main chat and the prompt gate
 // shows the main chat's cards. Whether a pane is a sub's is read from the
 // instance's `subchat_of` each time, never kept as view state, so a reload, the
 // phone and a restored selection all land in the right shape on their own.
@@ -23,7 +22,6 @@ import { groupOfMainChat } from "./project-main-chats";
 import { inPutAwayFamily } from "./put-away";
 import { projectFaceHtml, type SessionHeader } from "./session-header";
 import { SubListButton } from "./sub-list";
-import { refreshSessions, syncChats } from "./sidebar";
 
 /** What the chrome needs from the pane that owns it, so this file never imports
  *  `selectSession` (it imports this file). */
@@ -126,23 +124,6 @@ export function goUp(sess: Instance, nav: Pick<SubchatNav, "open">): boolean {
   return target !== null;
 }
 
-/** Pins `subId` to the sidemenu, or takes the pin off. A pin only adds a sidebar
- *  shortcut: the sub keeps its main chat, its cards and its place in the list
- *  (Joe: "if it was spawned as a subchat, its forever a subchat"), so unlike the
- *  old Move to sidebar nothing about the pane or its parked cards changes. */
-export async function setSubPinned(subId: string, pinned: boolean): Promise<void> {
-  try {
-    await invoke<void>("set_sub_pinned", { sessionId: subId, pinned });
-  } catch (err) {
-    console.error("[subchats] set_sub_pinned failed", err);
-    showToast(`Could not ${pinned ? "pin" : "unpin"} it: ${err}`);
-    return;
-  }
-  await refreshSessions();
-  syncChats();
-  list?.update(state.sessions);
-}
-
 /** The header dressed last: the one under the pane, which follows its chat in place. */
 let dressed: SessionHeader | null = null;
 
@@ -234,9 +215,6 @@ export function decorateSubchatHeader(header: SessionHeader, sess: Instance, nav
 
   if (main) prependBackPill(header, `Back to ${sessionSubtitle(main)}`, sess, main, nav);
   else prependBack(header, "Back to Jarvis", sess, nav);
-
-  // "Pin to sidemenu" is in the chat menu (chat-menu-items.ts), not a header button:
-  // Joe once clicked the old Move to sidebar by accident and it is not a move he makes often.
 }
 
 /** Follows an instances update for the chat on screen. "rebuild" means its role

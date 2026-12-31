@@ -282,8 +282,7 @@ export async function selectSession(sessionId: string, pane: HTMLElement): Promi
     btn.disabled = true;
     void openMainChat(putAwayMain!.session_id, pane).finally(() => { btn.disabled = false; });
   });
-  // A sub read in place gets its back arrow ("Pin to sidemenu" is in the chat menu,
-  // chat-menu-items.ts); a chat with subs gets their count. Before the header is in the pane, so the phone's
+  // A sub read in place gets its back arrow; a chat with subs gets their count. Before the header is in the pane, so the phone's
   // header merge below sees the finished slots.
   decorateSubchatHeader(header, sess, subchatNavFor(pane));
   pane.insertBefore(header.el, pane.firstChild);

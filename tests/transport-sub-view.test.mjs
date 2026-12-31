@@ -35,11 +35,6 @@ describe("HttpTransport - the dashboard's sub RPCs", () => {
     expect(body()).toEqual({ method: "list_session_images", params: { session_id: "sub-2" } });
   });
 
-  it("posts set_sub_pinned with the flag", async () => {
-    await new HttpTransport().call("set_sub_pinned", { sessionId: "sub-3", pinned: true });
-    expect(body()).toEqual({ method: "set_sub_pinned", params: { session_id: "sub-3", pinned: true } });
-  });
-
   it("posts list_chat_questions with the chat id", async () => {
     await new HttpTransport().call("list_chat_questions", { sessionId: "chat-4" });
     expect(body()).toEqual({ method: "list_chat_questions", params: { session_id: "chat-4" } });

@@ -1,12 +1,11 @@
 //! What the chat dashboard asks the daemon about its subs and one chat's opened view
 //! (docs/architecture/chat-dashboard.md): every image in its
 //! transcript, the questions it asked Joe, the job a sub was briefed with, the
-//! project's finished subs, and the Pin to sidemenu flag.
+//! project's finished subs.
 //!
 //! The reads are reachable from a phone and a paired machine (`PM` in
-//! `remote_transport_table::TRANSPORT_TABLE`), the pin flag from the phone only (`P`), because
-//! the chat menu they hang off is shared with the phone, and none exposes anything the phone's
-//! transcript and sidebar do not already show. `sub_gallery_image` is machine-only (`M`): one
+//! `remote_transport_table::TRANSPORT_TABLE`), and none exposes anything the phone's
+//! transcript does not already show. `sub_gallery_image` is machine-only (`M`): one
 //! image of a sub that runs here, for its home.
 //! `start_queued_sub` and `drop_queued_sub` (a queued sub's menu) are phone
 //! only (`P`): Joe's own tap, never a paired machine's.
@@ -122,22 +121,6 @@ fn projects_root(session_id: &str) -> Option<PathBuf> {
     }
     let _ = session_id;
     crate::tokens::claude_projects_dir()
-}
-
-/// Sets a sub's sidebar shortcut. Only a sub can be pinned: any other chat
-/// already has its row.
-pub fn set_pinned(state: &DaemonState, session_id: &str, pinned: bool) -> Result<bool, String> {
-    let inst = state.registry.get(session_id).ok_or_else(|| format!("unknown session: {session_id}"))?;
-    // The parent link: a chat still moving into a main chat is listed under it already.
-    if inst.subchat_of.is_none() {
-        return Err(format!("{session_id} is not a sub"));
-    }
-    let changed = state.registry.set_pinned_to_sidebar(session_id, pinned);
-    if changed {
-        crate::sessions::persistence::save_snapshot_default(&state.registry);
-        crate::daemon::machines::publish_instances_changed(state);
-    }
-    Ok(changed)
 }
 
 /// The job Joe's main chat gave this sub, as the three brief lines the details
@@ -302,22 +285,6 @@ pub fn register_sub_view(router: &mut Router, state: Arc<DaemonState>) {
             }
         });
     }
-    {
-        let state = state.clone();
-        router.register("set_sub_pinned", move |params, _ctx| {
-            let state = state.clone();
-            async move {
-                #[derive(Deserialize)]
-                struct P {
-                    session_id: String,
-                    pinned: bool,
-                }
-                let p: P = parse(params)?;
-                set_pinned(&state, &p.session_id, p.pinned).map_err(RpcError::invalid_params)?;
-                Ok(json!({"ok": true}))
-            }
-        });
-    }
     // A queued sub's menu (docs/chat-dashboard-design.md, "Seeing what subs are
     // doing", C4). `P` in `TRANSPORT_TABLE`: the desktop and the phone, never a
     // paired machine.
@@ -410,22 +377,6 @@ mod tests {
     #[test]
     fn a_missing_transcript_lists_no_images() {
         assert!(images_of_transcript(Path::new("/definitely/not/here.jsonl")).is_empty());
-    }
-
-    #[tokio::test]
-    async fn pinning_a_sub_flags_the_row_and_leaves_it_a_sub() {
-        let _data = TempDataDir::new();
-        let st = state();
-        let id = sub(&st, "pin-rt");
-
-        assert!(set_pinned(&st, &id, true).unwrap());
-        assert!(!set_pinned(&st, &id, true).unwrap(), "pinning twice changes nothing");
-        let row = st.registry.get(&id).unwrap();
-        assert!(row.pinned_to_sidebar);
-        assert!(row.subchat_of.is_some(), "a pin only adds a shortcut: the sub stays a sub");
-
-        assert!(set_pinned(&st, &id, false).unwrap());
-        assert!(!st.registry.get(&id).unwrap().pinned_to_sidebar);
     }
 
     #[tokio::test]
@@ -546,14 +497,5 @@ mod tests {
         assert_eq!(none["questions"], json!([]));
         assert!(crate::daemon::remote_transport_table::allowed("list_chat_questions", &Transport::Phone));
         assert!(crate::daemon::remote_transport_table::allowed("list_chat_questions", &Transport::PeerMachine("x".into())));
-    }
-
-    #[tokio::test]
-    async fn only_a_sub_can_be_pinned() {
-        let _data = TempDataDir::new();
-        let st = state();
-        st.registry.upsert_interactive("plain-pin", Path::new("."), "proj", "2026-11-10T00:00:00Z");
-        assert!(set_pinned(&st, "plain-pin", true).unwrap_err().contains("not a sub"));
-        assert!(set_pinned(&st, "ghost-pin", true).unwrap_err().contains("unknown session"));
     }
 }

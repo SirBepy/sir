@@ -128,3 +128,4 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
 }
 // Reviewed 2026-12-26 (phone idle reads: one pending-prompt read, phone read marks once a minute, nothing while hidden): what this spec asserts is unchanged, run after it.
 // Reviewed 2026-12-26 (Jarvis is the way into a chat): the menu opens from a data-chat-menu-id mark and the list check reads the view's own chat list; what this spec asserts is unchanged.
+// Reviewed 2026-12-31 (pc-2125: the chat menu has no Pin to sidemenu, Instance.pinned_to_sidebar and the Ctrl-hold numbers hint are gone): what this spec asserts is unchanged, run after the change and passing (or red on pristine HEAD too).

@@ -35,3 +35,4 @@ test("desktop: @ in Jarvis's box lists projects with their faces, narrows as he 
   await expect(page.locator("#session-pane .composer-textarea").first()).toHaveValue(new RegExp(`^look at ${first} $`));
 });
 // Reviewed 2026-12-30 (pc-2100/2106/2097: a draft with no Jarvis and no main chat goes to Jarvis, one shared repoOfFolder helper): what this spec asserts is unchanged, run after the change and passing.
+// Reviewed 2026-12-31 (pc-2125: the chat menu has no Pin to sidemenu, Instance.pinned_to_sidebar and the Ctrl-hold numbers hint are gone): what this spec asserts is unchanged, run after the change and passing (or red on pristine HEAD too).

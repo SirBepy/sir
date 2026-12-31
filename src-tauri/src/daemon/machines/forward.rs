@@ -527,7 +527,6 @@ mod tests {
             plan_line: None,
             sub_kind: None,
             turning_main: None,
-            pinned_to_sidebar: false,
             hidden_at: None,
             closing: false,
             turn_gen: 0,

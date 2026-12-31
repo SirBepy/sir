@@ -534,9 +534,7 @@
     }
 
     #[test]
-    fn the_subchats_card_methods_are_phone_only_but_the_brief_which_a_home_reads_from_its_host() {
-        assert!(allowed("set_sub_pinned", &Transport::Phone));
-        assert!(!allowed("set_sub_pinned", &Transport::PeerMachine("x".into())));
+    fn the_brief_and_images_of_a_sub_a_home_lists_are_read_from_its_host() {
         // The brief and the images of a sub that runs on a paired machine are read from that machine.
         for m in ["get_sub_brief", "list_session_images", "list_chat_questions"] {
             assert!(allowed(m, &Transport::Phone), "{m}");

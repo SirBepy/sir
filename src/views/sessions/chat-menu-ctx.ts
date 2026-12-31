@@ -24,7 +24,6 @@ export function liveChatMenuCtx(sessionId: string, onAfterAction?: () => void): 
     subchatsOn: isSubchatsOn(sessionId),
     subchatsBlockedReason: subchatsBlockedReason(sess?.account_id),
     isSub: !!sess && isSubchat(sess),
-    isPinned: sess?.pinned_to_sidebar === true,
     isHidden: loadHiddenSessions().has(sessionId),
     putAway: !!sess && inPutAwayFamily(sess, state.sessions),
     isJarvis: sess?.jarvis === true,

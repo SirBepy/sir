@@ -57,7 +57,6 @@ fn every_listed_condition_blocks_a_hide() {
         ("sub", Box::new(|i, _| i.subchat_of = Some("m".into()))),
         ("machine row", Box::new(|i, _| i.machine = Some(crate::types::MachineRef { id: "m".into(), label: "m".into(), online: true }))),
         ("mirrored", Box::new(|_, f| f.mirrored = true)),
-        ("pinned", Box::new(|i, _| i.pinned_to_sidebar = true)),
         ("ended", Box::new(|i, _| i.ended_at = Some("2026-11-16T10:00:00Z".into()))),
         ("closing", Box::new(|i, _| i.closing = true)),
         ("working", Box::new(|i, _| i.busy = true)),

@@ -61,7 +61,7 @@ export function mountComposer(
       }
     }
 
-    // Messaging a hidden chat brings it back into the stack (docs/chat-heads-design.md, Hide stays).
+    // Messaging a hidden chat brings it back into the project's chat list.
     const hidden = loadHiddenSessions();
     if (hidden.delete(sessionId)) {
       saveHiddenSessions(hidden);

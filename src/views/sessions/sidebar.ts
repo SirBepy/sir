@@ -204,12 +204,12 @@ function noteViewedChat(): void {
   refreshViewed(state.sessions.map((s) => s.session_id));
 }
 
-/** The chats Joe can open, oldest first: the command palette's order. Jarvis, its workers, a hidden sub and a chat
+/** The chats Joe can open, oldest first: the command palette's order. Jarvis, its workers, a sub and a chat
  *  its successor replaced are not among them. */
 function listedChatIds(): string[] {
   const superseded = supersededPredecessors(state.sessions);
   return state.sessions
-    .filter((s) => !isJarvisOrWorker(s) && (!isSubchat(s) || s.pinned_to_sidebar === true) && !superseded.has(s.session_id))
+    .filter((s) => !isJarvisOrWorker(s) && !isSubchat(s) && !superseded.has(s.session_id))
     .sort((a, b) => String(a.started_at ?? "").localeCompare(String(b.started_at ?? "")))
     .map((s) => s.session_id);
 }

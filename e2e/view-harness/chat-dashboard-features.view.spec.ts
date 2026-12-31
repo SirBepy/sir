@@ -91,7 +91,7 @@ function invokeFor(extra: Record<string, unknown> = {}) {
     dashboard_gallery_image: PNG,
     get_sub_brief: { brief: { task: "Wire the contact form", goal: "Match the mock", done_when: "Tests green", kind: "build" } },
     list_previews: [],
-    set_sub_pinned: null, freeze_session: null, unfreeze_session: null, cancel_turn: null, send_message: null, detach_window: null,
+    freeze_session: null, unfreeze_session: null, cancel_turn: null, send_message: null, detach_window: null,
     correct_card_answer: null,
     ...extra,
   };

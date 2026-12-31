@@ -99,7 +99,7 @@ export function settingsCommands(): PaletteCommand[] {
 export function chatCommands(): PaletteCommand[] {
   const hidden = loadHiddenSessions();
   const live = state.sessions.filter((s) => !s.ended_at && !isSubchat(s));
-  // The sidebar's own order, so the first rows match what Ctrl+1..9 would open.
+  // The chats' own order (oldest first), as `syncChats` keeps it.
   const order = new Map(state.sortedSessionIds.map((id, i) => [id, i]));
   live.sort((a, b) => (order.get(a.session_id) ?? Infinity) - (order.get(b.session_id) ?? Infinity));
   return live.map((s) => ({
@@ -164,8 +164,6 @@ export function draftCommands(): PaletteCommand[] {
 // not flip with it or the recents entry would stop matching.
 const CANONICAL_LABEL: Record<string, string> = {
   "Unhide chat": "Hide chat",
-  "Move into main chat": "Pin to sidemenu",
-  "Unpin from sidemenu": "Pin to sidemenu",
 };
 
 function fromItems(items: ItemDesc[], titleOf: (label: string) => string): PaletteCommand[] {

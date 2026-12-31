@@ -105,7 +105,6 @@ export function openCtxMenu(
     subchatsOn: isSubchatsOn(sessionId),
     subchatsBlockedReason: subchatsBlockedReason(sess.account_id),
     isSub: isSubchat(sess),
-    isPinned: sess.pinned_to_sidebar === true,
     isHidden,
     putAway: inPutAwayFamily(sess, state.sessions),
     isJarvis: sess.jarvis === true,

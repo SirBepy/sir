@@ -38,7 +38,6 @@ export function openChatMenuFor(sessionId: string, anchor: HTMLElement): void {
     finished: info.kind === "finished",
     busy: sess.busy === true,
     frozen: sess.frozen === true,
-    pinned: sess.pinned_to_sidebar === true,
     mirrored: isMirrored(sess),
     open: async () => {
       const pane = document.querySelector<HTMLElement>("#session-pane");

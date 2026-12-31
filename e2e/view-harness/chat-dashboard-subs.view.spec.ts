@@ -58,7 +58,6 @@ const PLAN = [
 
 const MAIN = chat("main", "CV redesign", 101);
 const WORK = sub("sub-work", "Footer", 102, { busy: true, effort: "max", progress: { plan: [...PLAN] as never, state_since: ago(2 * MIN) } });
-const ASK = sub("sub-ask", "Header", 103, { awaiting: "question" });
 // Idle with no finish reads "stopped": the one live kind whose message box sends at once instead of holding the message.
 const STOP = sub("sub-stop", "Colours", 105, { effort: "low", progress: { plan: null, state_since: ago(10 * MIN) } });
 
@@ -80,7 +79,7 @@ function invokeFor(sessions: unknown[], extra: Record<string, unknown> = {}) {
     list_subchat_cards: [], list_session_images: { images: [] }, list_chat_questions: { questions: [] },
     list_done_history: { subs: [], total: 0 }, list_previews: [],
     get_sub_brief: { brief: null },
-    set_sub_pinned: null, freeze_session: null, unfreeze_session: null, cancel_turn: null, send_message: null, detach_window: null,
+    freeze_session: null, unfreeze_session: null, cancel_turn: null, send_message: null, detach_window: null,
     ...extra,
   };
 }
@@ -216,16 +215,11 @@ test.describe("chat dashboard / a sub's message box and menu", () => {
     await icon(page, "sub-work").click({ button: "right" });
     const menu = page.locator(".sx-menu");
     await expect(menu.locator(".smore-item")).toHaveText([
-      "Open", "Open in new window", "Latest preview", "Pause", "Pin to sidemenu", "Stop this turn", "Change model", "Change effort", "Close",
+      "Open", "Open in new window", "Latest preview", "Pause", "Stop this turn", "Change model", "Change effort", "Close",
     ]);
     await menu.locator(".smore-item", { hasText: "Pause" }).click();
     await expect.poll(async () => (await invokeCalls(page)).filter((c) => c.cmd === "freeze_session").length).toBe(1);
     expect((await invokeCalls(page)).find((c) => c.cmd === "freeze_session")!.args).toMatchObject({ sessionId: "sub-work" });
-
-    await icon(page, "sub-work").click({ button: "right" });
-    await page.locator(".sx-menu .smore-item", { hasText: "Pin to sidemenu" }).click();
-    await expect.poll(async () => (await invokeCalls(page)).filter((c) => c.cmd === "set_sub_pinned").length).toBe(1);
-    expect((await invokeCalls(page)).find((c) => c.cmd === "set_sub_pinned")!.args).toMatchObject({ sessionId: "sub-work", pinned: true });
 
     await icon(page, "sub-work").click({ button: "right" });
     await page.locator(".sx-menu .smore-item", { hasText: "Stop this turn" }).click();
@@ -242,12 +236,6 @@ test.describe("chat dashboard / a sub's message box and menu", () => {
     await expect.poll(async () => (await invokeCalls(page)).filter((c) => c.cmd === "clear_session").length).toBe(1);
     expect((await invokeCalls(page)).find((c) => c.cmd === "clear_session")!.args).toMatchObject({ sessionId: "sub-stop" });
     expect((await invokeCalls(page)).filter((c) => c.cmd === "send_message")).toEqual([]);
-  });
-
-  test("a pinned sub's menu reads Unpin", async ({ page }) => {
-    await openMain(page, [MAIN, { ...WORK, pinned_to_sidebar: true }, ASK]);
-    await icon(page, "sub-work").click({ button: "right" });
-    await expect(page.locator(".sx-menu .smore-item", { hasText: "Unpin from sidemenu" })).toBeVisible();
   });
 
   test("opening a sub's chat card does not focus the message box", async ({ page }) => {

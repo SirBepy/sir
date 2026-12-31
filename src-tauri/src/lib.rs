@@ -512,7 +512,6 @@ pub fn run() {
             ipc::list_chat_questions,
             ipc::list_done_history,
             ipc::get_sub_brief,
-            ipc::set_sub_pinned,
             ipc::flag_shown_badly,
             ipc::start_queued_sub,
             ipc::drop_queued_sub,

@@ -39,12 +39,6 @@ pub async fn get_sub_brief(session_id: String, state: State<'_, AppState>) -> Re
     client.call("get_sub_brief", json!({"session_id": session_id})).await.map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-pub async fn set_sub_pinned(session_id: String, pinned: bool, state: State<'_, AppState>) -> Result<Value, String> {
-    let client = state.client().await.ok_or_else(|| "daemon client not connected".to_string())?;
-    client.call("set_sub_pinned", json!({"session_id": session_id, "pinned": pinned})).await.map_err(|e| e.to_string())
-}
-
 /// A queued sub's menu (Start now). The desktop and the phone: a paired machine
 /// cannot reach the daemon method.
 #[tauri::command]

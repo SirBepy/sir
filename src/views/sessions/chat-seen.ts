@@ -54,7 +54,7 @@ export function viewedAtOf(sessionId: string): number {
   return marks.get(sessionId) ?? 0;
 }
 
-/** A callback for when any mark changed, so the heads draw again. One listener: the sidebar. */
+/** A callback for when any mark changed, so the chat list syncs again. One listener: the sidebar. */
 export function onViewedChange(cb: (() => void) | null): void {
   onChange = cb;
 }
@@ -67,7 +67,7 @@ export function setViewedOpenCheck(fn: ((sessionId: string) => boolean) | null):
 function set(sessionId: string, at: number): void {
   if (marks.get(sessionId) === at) return;
   marks.set(sessionId, at);
-  // A mark made while the heads are being drawn must not draw them again inside that draw.
+  // A mark made while the chat list is syncing must not start another sync inside that one.
   if (changePending || !onChange) return;
   changePending = true;
   queueMicrotask(() => { changePending = false; onChange?.(); });

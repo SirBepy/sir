@@ -1,10 +1,8 @@
-// What the held modifiers should reveal. Ctrl alone sets `numbers`, which no
-// screen draws at present; Ctrl+Shift shows the favourite project slots at
-// once. Kept free of DOM listeners so the rules are unit-testable;
-// shortcuts.ts feeds it real key events.
+// What the held modifiers should reveal: Ctrl+Shift shows the favourite
+// project slots at once. Kept free of DOM listeners so the rules are
+// unit-testable; shortcuts.ts feeds it real key events.
 
 export interface ModifierHint {
-  numbers: boolean;
   favorites: boolean;
 }
 
@@ -25,14 +23,14 @@ const isCtrlKey = (key: string) => key === "Control" || key === "Meta";
 const isModifierKey = (key: string) => isCtrlKey(key) || key === "Shift" || key === "Alt";
 
 export function createModifierHintTracker(onChange: (hint: ModifierHint) => void): ModifierHintTracker {
-  let hint: ModifierHint = { numbers: false, favorites: false };
+  let hint: ModifierHint = { favorites: false };
   // Set once any other key is pressed during a Ctrl+Shift hold: that hold is
   // a shortcut or a Ctrl+Shift+Arrow word selection, not a request to see the
   // favourites, so the strip goes away. Cleared only when the combo is released.
   let consumed = false;
 
   const emit = (next: ModifierHint) => {
-    if (next.numbers === hint.numbers && next.favorites === hint.favorites) return;
+    if (next.favorites === hint.favorites) return;
     hint = next;
     onChange(hint);
   };
@@ -40,7 +38,7 @@ export function createModifierHintTracker(onChange: (hint: ModifierHint) => void
   const update = (ctrl: boolean, shift: boolean) => {
     const combo = ctrl && shift;
     if (!combo) consumed = false;
-    emit({ numbers: ctrl && !shift, favorites: combo && !consumed });
+    emit({ favorites: combo && !consumed });
   };
 
   return {

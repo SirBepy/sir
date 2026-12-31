@@ -37,7 +37,7 @@ beforeEach(() => {
 
 describe("liveChatMenuCtx", () => {
   it("reads the chat's own row into the ctx", () => {
-    state.sessions = [sess("a", { jarvis: true, frozen: true, pinned_to_sidebar: true, account_id: "credit" })];
+    state.sessions = [sess("a", { jarvis: true, frozen: true, account_id: "credit" })];
     const ctx = liveChatMenuCtx("a");
     expect(ctx).toMatchObject({
       kind: "live",
@@ -46,7 +46,6 @@ describe("liveChatMenuCtx", () => {
       pid: 7,
       readOnly: false,
       isSub: false,
-      isPinned: true,
       isJarvis: true,
       isFrozen: true,
       isHidden: false,
@@ -85,7 +84,7 @@ describe("liveChatMenuCtx", () => {
 
   it("falls back to empty fields for a session the list does not hold", () => {
     const ctx = liveChatMenuCtx("gone");
-    expect(ctx).toMatchObject({ cwd: null, pid: null, readOnly: false, isSub: false, isPinned: false, mirrored: false });
+    expect(ctx).toMatchObject({ cwd: null, pid: null, readOnly: false, isSub: false, mirrored: false });
   });
 
   it("passes the after-action callback and the diff opener through, and warms the deploy cache off the phone only", () => {

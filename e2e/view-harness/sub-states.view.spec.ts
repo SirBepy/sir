@@ -200,7 +200,7 @@ test.describe("honest sub states", () => {
     await unfoldQueued(page);
     await icon(page, "q").click({ button: "right" });
     const menu = page.locator(".sx-menu");
-    await expect(menu.locator(".smore-item")).toHaveText(["Open", "Open in new window", "Latest preview", "Start now", "Pin to sidemenu", "Once it has started", "Drop"]);
+    await expect(menu.locator(".smore-item")).toHaveText(["Open", "Open in new window", "Latest preview", "Start now", "Once it has started", "Drop"]);
     await expect(menu.locator(".smore-item", { hasText: "Drop" })).toHaveClass(/smore-danger/);
     for (const label of ["Pause", "Stop this turn", "Change model", "Change effort", "Close"]) {
       await expect(menu.locator(".smore-item", { hasText: new RegExp(`^${label}$`) })).toHaveCount(0);

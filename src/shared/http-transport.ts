@@ -534,13 +534,6 @@ export class HttpTransport implements Transport {
         return this.rpc<T>("move_sub_to_sidebar", {
           session_id: args.session_id ?? args.sessionId,
         });
-      // Pin to sidemenu and a sub's image list: phone rows in
-      // remote_transport_table.rs; unmapped, the shared chat-menu item would throw.
-      case "set_sub_pinned":
-        return this.rpc<T>("set_sub_pinned", {
-          session_id: args.session_id ?? args.sessionId,
-          pinned: args.pinned,
-        });
       // A card menu's "Shown badly" flag: a phone row in remote_transport_table.rs;
       // unmapped, the shared card menu item would throw on the phone.
       case "flag_shown_badly":

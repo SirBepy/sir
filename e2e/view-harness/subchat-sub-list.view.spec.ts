@@ -102,7 +102,6 @@ function invokeFor(sessions: unknown[], on: string[] = ["main"], pending: unknow
     list_slash_commands: [],
     send_message: null,
     move_sub_to_sidebar: null,
-    set_sub_pinned: null,
     detach_window: null,
     open_file_window: null,
     list_auto_accept: [],
@@ -111,24 +110,16 @@ function invokeFor(sessions: unknown[], on: string[] = ["main"], pending: unknow
   };
 }
 
-/** Per-session transcripts, and a stand-in daemon for "Pin to sidemenu": once the
- *  command is invoked, the listings report that row as pinned (it stays a sub). */
+/** Per-session transcripts: every other command falls through to the mounted view's stubs. */
 async function installBackend(page: Page): Promise<void> {
   await page.evaluate((hist) => {
     const tauri = (window as unknown as { __TAURI__: any }).__TAURI__;
     const orig = tauri.core.invoke;
-    const pinned = new Set<string>();
-    (window as unknown as { __pinned: Set<string> }).__pinned = pinned;
     tauri.core.invoke = (cmd: string, args: any) => {
       if (cmd === "load_history_page") return Promise.resolve((hist as Record<string, unknown>)[args?.sessionId] ?? (hist as Record<string, unknown>).other);
-      if (cmd === "set_sub_pinned") { if (args.pinned) pinned.add(args.sessionId); else pinned.delete(args.sessionId); }
-      if (cmd === "list_instances" || cmd === "get_active_sessions") {
-        return orig(cmd, args).then((list: any[]) =>
-          list.map((s) => (pinned.has(s.session_id) ? { ...s, pinned_to_sidebar: true } : s)));
-      }
       return orig(cmd, args);
     };
-  }, { main: history("main"), "sub-footer": history("sub-footer"), "sub-header": history("sub-header"), other: history("other") });
+  },{ main: history("main"), "sub-footer": history("sub-footer"), "sub-header": history("sub-header"), other: history("other") });
 }
 
 async function mount(
@@ -148,11 +139,14 @@ async function mount(
 const title = (page: Page) => page.locator("#session-pane .session-header .title");
 const countBtn = (page: Page) => page.locator("#session-pane .session-header .sub-count-btn");
 const backBtn = (page: Page) => page.locator("#session-pane .session-header .sub-back-btn");
-// "Pin to sidemenu" is a chat-menu item, not a header button (Joe moved a sub by accident).
+// A sub has no way into the sidemenu: no header button and no chat-menu or palette item for it.
 const headerMoveBtn = (page: Page) => page.locator("#session-pane .session-header .sub-move-btn");
-const moveItem = (page: Page) => paletteRow(page, "Pin to sidemenu");
-async function openChatSubmenu(page: Page): Promise<void> {
-  await openPaletteFor(page, "Pin to sidemenu");
+async function expectNoSidemenuItem(page: Page): Promise<void> {
+  await openPaletteFor(page, "sidemenu");
+  await expect(page.locator(".cp-overlay .cp-input")).toHaveValue("sidemenu");
+  await expect(paletteRow(page, "Pin to sidemenu")).toHaveCount(0);
+  await expect(page.locator(".cp-overlay .cp-row", { hasText: /sidemenu/i })).toHaveCount(0);
+  await page.keyboard.press("Escape");
 }
 const listRow = (page: Page, id: string) => page.locator(`.sub-list-popover .sub-row[data-sub-id="${id}"]`);
 
@@ -261,9 +255,7 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
       await expect(title(page)).toHaveText("Footer");
       await expect(page.locator("#session-pane .session-header .meta-proj")).toHaveText("Subchat of cv-site, Opus high");
       await expect(headerMoveBtn(page)).toHaveCount(0);
-      await openChatSubmenu(page);
-      await expect(moveItem(page)).toBeVisible();
-      await page.keyboard.press("Escape");
+      await expectNoSidemenuItem(page);
       // The pane is the sub's own chat view: its transcript, its composer.
       await expect(page.locator("#session-pane .session-messages")).toContainText("sub-footer says hello");
       await expect(page.locator(".session-composer > .composer-row .cc-typing-input")).toBeVisible();
@@ -285,18 +277,6 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
       await expect(listRow(page, "sub-footer").locator(".sub-tier")).toHaveText("Sonnet medium");
       await expect(listRow(page, "sub-header").locator(".sub-tier")).toHaveText("Opus high");
       await capture(page, `sub-list-tier-${label}`);
-    });
-
-    test("a sub of a chat mirrored from a paired machine offers no Pin to sidemenu, in the list or in its header", async ({ page }) => {
-      const peer = { id: "m2", label: "Studio PC", online: true } as never;
-      await mount(page, size, [{ ...MAIN, machine: peer }, { ...FOOTER, machine: peer }]);
-      await openChat(page, "main");
-      await openList(page);
-      await expect(listRow(page, "sub-footer")).toHaveCount(1);
-      await listRow(page, "sub-footer").click();
-      await expect(backBtn(page)).toBeVisible();
-      await openChatSubmenu(page);
-      await expect(moveItem(page)).toHaveClass(/disabled/);
     });
 
     test("the model picker on a sub read in place changes that sub, for its next message", async ({ page }) => {
@@ -387,26 +367,6 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
         .toBeLessThanOrEqual(64);
     });
 
-    test("Pin to sidemenu pins the sub and leaves it a sub of its main chat", async ({ page }) => {
-      await mount(page, size, [MAIN, FOOTER, HEADER]);
-      await openChat(page, "main");
-      await openSubFromList(page, "sub-header");
-      await openChatSubmenu(page);
-      await moveItem(page).click();
-      await expect.poll(async () => (await invokeCalls(page)).filter((c) => c.cmd === "set_sub_pinned").length).toBe(1);
-      expect((await invokeCalls(page)).find((c) => c.cmd === "set_sub_pinned")!.args).toMatchObject({ sessionId: "sub-header", pinned: true });
-      expect((await invokeCalls(page)).filter((c) => c.cmd === "move_sub_to_sidebar")).toHaveLength(0);
-      // The pane is still the sub's, with its back arrow.
-      await expect(backBtn(page)).toBeVisible();
-      await expect(title(page)).toHaveText("Header");
-      // And it is still on the main chat's list: both subs remain.
-      await openChat(page, "main");
-      await expect(countBtn(page)).toHaveText("2");
-      await openList(page);
-      await expect(listRow(page, "sub-header")).toHaveCount(1);
-      await expect(listRow(page, "sub-footer")).toHaveCount(1);
-    });
-
     test("a list row's button opens that sub in a new window and moves nothing", async ({ page }) => {
       await mount(page, size, [MAIN, FOOTER, HEADER]);
       await openChat(page, "main");
@@ -417,22 +377,6 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
       expect((await invokeCalls(page)).filter((c) => c.cmd === "move_sub_to_sidebar")).toHaveLength(0);
       await expect(title(page)).toHaveText("cv-site");
       await expect(countBtn(page)).toHaveText("2");
-    });
-
-    test("a pinned sub offers Unpin", async ({ page }) => {
-      await mount(page, size, [MAIN, FOOTER]);
-      await openChat(page, "main");
-      await openSubFromList(page, "sub-footer");
-      await openChatSubmenu(page);
-      await moveItem(page).click();
-      // The listings now report the sub as pinned: the view's own chat list, before the palette is asked for Unpin.
-      await expect.poll(() => page.evaluate(async () => {
-        const { state } = await import("/views/sessions/state.ts");
-        return state.sessions.find((s) => s.session_id === "sub-footer")?.pinned_to_sidebar === true;
-      })).toBe(true);
-      await openPaletteFor(page, "Unpin from sidemenu");
-      await paletteRow(page, "Unpin from sidemenu").click();
-      await expect.poll(async () => (await invokeCalls(page)).filter((c) => c.cmd === "set_sub_pinned").map((c) => (c.args as { pinned: boolean }).pinned)).toEqual([true, false]);
     });
 
     test("a question the sub raises shows as a normal card while it is read in place", async ({ page }) => {
@@ -513,7 +457,7 @@ for (const [label, size] of [["desktop", DESKTOP], ["phone", PHONE]] as const) {
 }
 
 test.describe("view-harness / sub list (phone transport)", () => {
-  test("the phone reads a sub in place, replies to it over REST, and pins it over the RPC", async ({ page }) => {
+  test("the phone reads a sub in place, replies to it over REST, and its menu offers no sidemenu pin", async ({ page }) => {
     await page.setViewportSize(PHONE);
     const sent: string[] = [];
     await page.route("**/api/sessions/*/send", async (route) => {
@@ -545,11 +489,11 @@ test.describe("view-harness / sub list (phone transport)", () => {
     await expect.poll(() => sent).toEqual(["sub-header"]);
 
     await capture(page, "sub-open-in-place-phone-transport");
-    // The phone's ⋮ sheet carries the pin on its More page (no keyboard for the palette).
+    // The phone's ⋮ sheet has no sidemenu pin on its More page for a sub.
     await page.locator("#viewMoreBtn").click();
     await page.locator('.msheet [data-row="more"]').click();
-    await page.locator('.msheet [data-rows="more"] .msheet-row', { hasText: "Pin to sidemenu" }).click();
-    await expect.poll(() => rpcMethods).toContain("set_sub_pinned");
+    await expect(page.locator('.msheet [data-rows="more"] .msheet-row', { hasText: /sidemenu/i })).toHaveCount(0);
+    expect(rpcMethods).not.toContain("set_sub_pinned");
   });
 });
 

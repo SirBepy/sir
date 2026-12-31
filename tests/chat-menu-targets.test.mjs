@@ -120,7 +120,7 @@ describe("what a right-click opens (chat-menu-open)", () => {
     const subMenu = document.querySelector(".session-ctx-menu.sx-menu");
     expect(subMenu?.dataset.sub).toBe("sub-1");
     expect(subMenu.textContent).toContain("Open in new window");
-    expect(subMenu.textContent).toContain("Pin to sidemenu");
+    expect(subMenu.textContent).not.toMatch(/sidemenu/i);
 
     openChatMenuFor("solo", anchor);
     // Opening the row menu after the sub menu leaves one menu up, not two.

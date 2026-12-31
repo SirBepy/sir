@@ -40,7 +40,7 @@ beforeAll(async () => {
     chat("main", "CV redesign"),
     chat("second", "Release planning"),
     chat("plain", "Fix the footer"),
-    chat("sub", "Footer", { subchat_of: "main", pinned_to_sidebar: true }),
+    chat("sub", "Footer", { subchat_of: "main" }),
   ];
   adoptSubchatsOn("main");
   adoptSubchatsOn("second");

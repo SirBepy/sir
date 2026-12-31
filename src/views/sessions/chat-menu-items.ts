@@ -49,8 +49,6 @@ export interface ChatMenuCtx {
   /** This chat is itself a sub. A sub cannot have subs (depth 1), so "Use subchats"
    *  is not offered: an item that only ever ends in an error alert is not an item. */
   isSub?: boolean;
-  /** This sub has a sidebar shortcut (Pin to sidemenu); only read when `isSub`. */
-  isPinned?: boolean;
   isHidden: boolean;
   /** A main chat the daemon put away (pc-1806): it sits in the Hidden view until a reopen, so the
    *  hand-hide switch has nothing to offer. */
@@ -179,36 +177,23 @@ export function buildChatItems(ctx: ChatMenuCtx): ItemDesc[] {
           },
       disabledReason: isDraft ? "No active agent" : (!sessionId ? "No session" : undefined),
     },
-    // Rare and deliberate, so it lives here and not on a button: a sub gets a
-    // sidebar shortcut (and stays a sub of its main chat), and an ordinary chat can
-    // go back under a main chat.
-    ctx.isSub
-      ? {
-          icon: ctx.isPinned ? "push-pin-slash" : "push-pin",
-          label: ctx.isPinned ? "Unpin from sidemenu" : "Pin to sidemenu",
-          run: isDraft || !sessionId || ctx.mirrored
-            ? undefined
-            : async () => {
-                const { setSubPinned } = await import("./subchat-view");
-                await setSubPinned(sessionId, !ctx.isPinned);
-              },
-          disabledReason: isDraft ? "Not available until the chat starts" : (ctx.mirrored ? NOT_ON_THIS_MACHINE : undefined),
-        }
-      : {
-          icon: "arrow-square-in",
-          label: "Move into main chat",
-          run: isDraft || !sessionId || ctx.readOnly || ctx.mirrored || ctx.subchatsOn
-            ? undefined
-            : async () => {
-                const { openMoveIntoMain } = await import("./move-into-main");
-                await openMoveIntoMain(sessionId);
-              },
-          disabledReason: isDraft
-            ? "Not available until the chat starts"
-            : (ctx.readOnly ? "Only available for interactive chats"
-              : (ctx.mirrored ? NOT_ON_THIS_MACHINE
-                : (ctx.subchatsOn ? "A main chat cannot be a sub. Turn Use subchats off first." : undefined))),
-        },
+    // Rare and deliberate, so it lives here and not on a button: an ordinary chat can
+    // go back under a main chat. A sub is already under one.
+    ...(ctx.isSub ? [] : [{
+      icon: "arrow-square-in",
+      label: "Move into main chat",
+      run: isDraft || !sessionId || ctx.readOnly || ctx.mirrored || ctx.subchatsOn
+        ? undefined
+        : async () => {
+            const { openMoveIntoMain } = await import("./move-into-main");
+            await openMoveIntoMain(sessionId);
+          },
+      disabledReason: isDraft
+        ? "Not available until the chat starts"
+        : (ctx.readOnly ? "Only available for interactive chats"
+          : (ctx.mirrored ? NOT_ON_THIS_MACHINE
+            : (ctx.subchatsOn ? "A main chat cannot be a sub. Turn Use subchats off first." : undefined))),
+    }]),
     ...turnIntoMainItems(ctx),
     // Rare and deliberate, so menu only. Also how an old chat picks up new prompt
     // rules, since its prompt is snapshotted until a compaction. The daemon
@@ -382,7 +367,6 @@ export interface SubCardMenuCtx {
   finished: boolean;
   busy: boolean;
   frozen: boolean;
-  pinned: boolean;
   mirrored: boolean;
   /** Read this sub in place in the main chat's window. */
   open: () => void | Promise<void>;
@@ -392,7 +376,7 @@ export interface SubCardMenuCtx {
 }
 
 /** A sub's right-click menu (docs/chat-dashboard-design.md): Open,
- *  Open in new window, Latest preview, Pause, Pin or Unpin sidemenu, Stop this
+ *  Open in new window, Latest preview, Pause, Stop this
  *  turn, Change model, Change effort, Close. Close ends the sub through the
  *  app's own close path, the one the row's Close session uses. A queued
  *  sub's menu is `queuedSubItems`: Start now and Drop, with the process-only items nested. */
@@ -435,18 +419,6 @@ export function buildSubCardItems(ctx: SubCardMenuCtx): ItemDesc[] {
             ctx.onAfterAction?.();
           },
       disabledReason: noProcess ?? gone,
-    },
-    {
-      icon: ctx.pinned ? "push-pin-slash" : "push-pin",
-      label: ctx.pinned ? "Unpin from sidemenu" : "Pin to sidemenu",
-      run: ctx.mirrored
-        ? undefined
-        : async () => {
-            const { setSubPinned } = await import("./subchat-view");
-            await setSubPinned(id, !ctx.pinned);
-            ctx.onAfterAction?.();
-          },
-      disabledReason: gone,
     },
     {
       icon: "stop-circle",

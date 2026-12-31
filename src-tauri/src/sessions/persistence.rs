@@ -64,9 +64,6 @@ pub struct PersistedInteractive {
     /// A switch to main chat still waiting; see `Instance::turning_main`.
     #[serde(default)]
     pub turning_main: Option<crate::types::TurningMain>,
-    /// A sub pinned to the sidebar; see `Instance::pinned_to_sidebar`.
-    #[serde(default)]
-    pub pinned_to_sidebar: bool,
     /// A put-away main chat; see `Instance::hidden_at`. Whitelisted here or a
     /// restart brings the chat back into every list.
     #[serde(default)]
@@ -141,7 +138,6 @@ pub fn save_snapshot(registry: &Registry, path: &Path) {
             subchat_finished: i.subchat_finished,
             subchat_moving: i.subchat_moving,
             turning_main: i.turning_main,
-            pinned_to_sidebar: i.pinned_to_sidebar,
             hidden_at: i.hidden_at,
             frozen: i.frozen,
             frozen_needs_continue: i.frozen_needs_continue,
@@ -306,9 +302,6 @@ pub fn populate_registry(registry: &Registry, sessions: Vec<PersistedInteractive
         if s.subchat_finished {
             registry.set_subchat_finished(&s.session_id, true);
         }
-        if s.pinned_to_sidebar {
-            registry.set_pinned_to_sidebar(&s.session_id, true);
-        }
         if s.hidden_at.is_some() {
             registry.set_hidden_at(&s.session_id, s.hidden_at.clone());
         }
@@ -414,7 +407,6 @@ mod tests {
             subchat_finished: false,
             subchat_moving: false,
             turning_main: None,
-            pinned_to_sidebar: false,
             hidden_at: None,
             frozen: false,
             frozen_needs_continue: false,
@@ -559,7 +551,6 @@ mod tests {
         registry.upsert_interactive("sub-1", &cwd, "proj-x", "2026-11-04T00:00:00Z");
         registry.set_subchat_of("sub-1", Some("main-1".into()));
         registry.set_subchat_finished("sub-1", true);
-        registry.set_pinned_to_sidebar("sub-1", true);
         registry.upsert_interactive("plain", &cwd, "proj-x", "2026-11-04T00:00:00Z");
 
         save_snapshot(&registry, &path);
@@ -568,11 +559,9 @@ mod tests {
         let sub = restored.get("sub-1").expect("sub restored");
         assert_eq!(sub.subchat_of.as_deref(), Some("main-1"));
         assert!(sub.subchat_finished);
-        assert!(sub.pinned_to_sidebar, "a pin must outlive a daemon restart");
         let plain = restored.get("plain").expect("plain restored");
         assert_eq!(plain.subchat_of, None);
         assert!(!plain.subchat_finished);
-        assert!(!plain.pinned_to_sidebar);
     }
 
     #[test]

@@ -38,7 +38,7 @@ const invokeFor = (settings: Record<string, unknown> = {}) => ({
   list_subchat_cards: [], list_session_images: { images: [] }, list_chat_questions: { questions: [] },
   list_done_history: { subs: [], total: 0 }, list_previews: [],
   get_sub_brief: { brief: { task: "Fix the narrow submit cutoff", goal: "Send is never cut off", done_when: "A spec probes Send", kind: "fix", first_message: FIRST } },
-  set_sub_pinned: null, freeze_session: null,
+  freeze_session: null,
 });
 
 const plan = (page: Page) => page.locator("#session-pane .cdash-plan");

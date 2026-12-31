@@ -498,7 +498,7 @@ async fn hand_over(
     let queued_hand_off = super::turn_main::withdraw_hand_off(state, c.chat_id);
     // The mode is already on in chat-config; clients hold the set in memory.
     super::publish_mode_changed(state);
-    closing::carry_window_stores(state, c.chat_id, c.new_id);
+    closing::carry_window_stores(c.chat_id, c.new_id);
     closing::move_family(state, c.chat_id, c.new_id).await;
 
     if let Err(e) = first_send.await {
@@ -563,7 +563,7 @@ async fn end_child(state: &Arc<DaemonState>, id: &str) {
 /// live, mode-on and pointed to.
 async fn undo_hand_over(state: &Arc<DaemonState>, c: &Handover<'_>, queued_hand_off: bool, ending: impl std::future::Future<Output = ()>) {
     closing::move_family(state, c.new_id, c.chat_id).await;
-    closing::carry_window_stores(state, c.new_id, c.chat_id);
+    closing::carry_window_stores(c.new_id, c.chat_id);
     crate::sessions::chat_config::set_subchats_on(c.new_id, false);
     state.registry.mark_ended(c.new_id, crate::types::EndReason::Manual, &chrono::Utc::now().to_rfc3339());
     super::publish_mode_changed(state);

@@ -247,19 +247,19 @@ describe("main chat info", () => {
 describe("queued sub's menu", () => {
   const ctx = (over = {}) => ({
     subId: "a", anchor: document.body, model: "opus", effort: "high", queued: true, finished: false, busy: false,
-    frozen: false, pinned: false, mirrored: false, open: () => {}, latestPreview: async () => null, ...over,
+    frozen: false, mirrored: false, open: () => {}, latestPreview: async () => null, ...over,
   });
   const labels = (items) => items.map((i) => i.label);
 
   it("a running sub's menu is unchanged", () => {
     expect(labels(buildSubCardItems(ctx({ queued: false, busy: true })))).toEqual([
-      "Open", "Open in new window", "Latest preview", "Pause", "Pin to sidemenu", "Stop this turn", "Change model", "Change effort", "Close",
+      "Open", "Open in new window", "Latest preview", "Pause", "Stop this turn", "Change model", "Change effort", "Close",
     ]);
   });
 
   it("a queued sub's top level has Start now and Drop and none of the process-only items", () => {
     const items = buildSubCardItems(ctx());
-    expect(labels(items)).toEqual(["Open", "Open in new window", "Latest preview", "Start now", "Pin to sidemenu", "Once it has started", "Drop"]);
+    expect(labels(items)).toEqual(["Open", "Open in new window", "Latest preview", "Start now", "Once it has started", "Drop"]);
     expect(items.find((i) => i.label === "Drop").danger).toBe(true);
     expect(labels(items.find((i) => i.children).children)).toEqual(["Pause", "Stop this turn", "Change model", "Change effort", "Close"]);
     // Every nested item is disabled with the reason, never silently dead.

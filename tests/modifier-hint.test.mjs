@@ -1,7 +1,7 @@
-// Ctrl alone shows the sidebar's chat numbers; Ctrl+Shift hides them and shows
-// the favourite slots at once, no hold delay (Joe, 2026-10-07: the strip
-// animates in instead). Any other key during the hold hides the strip, so
-// Ctrl+Shift+Arrow word selection only ever blinks it.
+// Ctrl+Shift shows the favourite slots at once, no hold delay (Joe, 2026-10-07:
+// the strip animates in instead). Ctrl alone reveals nothing. Any other key
+// during the hold hides the strip, so Ctrl+Shift+Arrow word selection only ever
+// blinks it.
 
 import { describe, it, expect, beforeEach } from "vitest";
 import { createModifierHintTracker } from "../src/shared/modifier-hint.ts";
@@ -21,23 +21,17 @@ beforeEach(() => {
 });
 
 describe("Ctrl alone", () => {
-  it("shows the chat numbers and never the favourites", () => {
+  it("reveals nothing: no screen draws chat numbers any more", () => {
     tracker.keydown(CTRL_DOWN);
-    expect(last()).toEqual({ numbers: true, favorites: false });
-  });
-
-  it("hides the numbers on release", () => {
-    tracker.keydown(CTRL_DOWN);
-    tracker.keyup(ev("Control"));
-    expect(last()).toEqual({ numbers: false, favorites: false });
+    expect(hints).toHaveLength(0);
   });
 });
 
 describe("Ctrl+Shift hold", () => {
-  it("swaps the chat numbers for the favourites on the same keydown, with no delay", () => {
+  it("shows the favourites on the keydown that completes the combo, with no delay", () => {
     tracker.keydown(CTRL_DOWN);
     tracker.keydown(SHIFT_DOWN_WITH_CTRL);
-    expect(last()).toEqual({ numbers: false, favorites: true });
+    expect(last()).toEqual({ favorites: true });
   });
 
   it("works with Shift pressed first", () => {
@@ -54,18 +48,18 @@ describe("Ctrl+Shift hold", () => {
     expect(hints).toHaveLength(count);
   });
 
-  it("releasing Shift drops back to the chat numbers", () => {
+  it("releasing Shift hides the favourites", () => {
     tracker.keydown(CTRL_DOWN);
     tracker.keydown(SHIFT_DOWN_WITH_CTRL);
     tracker.keyup(SHIFT_UP_WITH_CTRL);
-    expect(last()).toEqual({ numbers: true, favorites: false });
+    expect(last()).toEqual({ favorites: false });
   });
 
-  it("releasing Ctrl hides everything", () => {
+  it("releasing Ctrl hides the favourites", () => {
     tracker.keydown(CTRL_DOWN);
     tracker.keydown(SHIFT_DOWN_WITH_CTRL);
     tracker.keyup(CTRL_UP_WITH_SHIFT);
-    expect(last()).toEqual({ numbers: false, favorites: false });
+    expect(last()).toEqual({ favorites: false });
   });
 });
 
@@ -74,7 +68,7 @@ describe("another key during the hold", () => {
     tracker.keydown(CTRL_DOWN);
     tracker.keydown(SHIFT_DOWN_WITH_CTRL);
     tracker.keydown(ev("ArrowLeft", { ctrlKey: true, shiftKey: true }));
-    expect(last()).toEqual({ numbers: false, favorites: false });
+    expect(last()).toEqual({ favorites: false });
     tracker.keydown(SHIFT_DOWN_WITH_CTRL);
     expect(last().favorites).toBe(false);
   });
@@ -93,5 +87,5 @@ it("window blur clears everything", () => {
   tracker.keydown(CTRL_DOWN);
   tracker.keydown(SHIFT_DOWN_WITH_CTRL);
   tracker.reset();
-  expect(last()).toEqual({ numbers: false, favorites: false });
+  expect(last()).toEqual({ favorites: false });
 });

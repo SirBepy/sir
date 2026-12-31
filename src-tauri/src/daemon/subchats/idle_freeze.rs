@@ -1,7 +1,7 @@
-//! Idle freeze (docs/chat-heads-design.md, "Freeze becomes invisible"). A chat that
+//! Idle freeze (docs/architecture/chat-dashboard.md, "Freezing"). A chat that
 //! finished its work and sat for [`freeze_after`] (default [`IDLE_FREEZE_AFTER`]) has its child killed and its
-//! row marked `frozen` + `auto_frozen`, so a stack of old chats costs no processes. The
-//! chat heads show nothing for it: Joe opens the head, the front end calls
+//! row marked `frozen` + `auto_frozen`, so a stack of old chats costs no processes. Nothing
+//! on screen marks it: Joe opens the chat, the front end calls
 //! `unfreeze_session`, and the next send respawns the child (a scheduled message
 //! clears the same pair before it fires, `schedule_fire.rs`).
 //!

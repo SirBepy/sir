@@ -153,11 +153,6 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     // this is refused from a peer. The client hides "Move to sidebar" on a mirrored
     // chat (`isMirrored`) so the refusal is never what Joe finds out by clicking.
     ("move_sub_to_sidebar", P),
-    // A sub menu's Pin to sidemenu (it replaced Move to sidebar in the chat
-    // menu, which the phone shares). Phone only for the same reason as the row
-    // above: whether a sub gets a sidebar shortcut is its host's decision, so a
-    // paired peer is refused. It only sets a flag on a sub; nothing leaves the PC.
-    ("set_sub_pinned", P),
     // Opaque gallery ids of every image in one sub's transcript, no bytes (the
     // ids go to dashboard_gallery_image, itself P). A paired machine too: the home of
     // a main chat lists the images of a sub that runs here. The handler answers a

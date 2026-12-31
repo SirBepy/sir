@@ -281,7 +281,7 @@ mod tests {
         assert_eq!(keys.join(","), EXPECTED_INSTANCE_KEYS);
     }
 
-    const EXPECTED_INSTANCE_KEYS: &str = "account_id,auto_frozen,autopilot,awaiting,busy,channel_epoch,closing,cwd,effort,end_reason,ended_at,frozen,held_count,hidden_at,idle_frozen,is_remote,jarvis,kind,local_task_running,machine,model,name,pid,pinned_to_sidebar,plan_line,progress,project_id,rate_limit_refused,rate_limited_resets_at,rate_limited_type,reconnecting,session_id,started_at,sub_kind,subchat_finished,subchat_moving,subchat_of,successor_of,transcript_path,turning_main,worker_of";
+    const EXPECTED_INSTANCE_KEYS: &str = "account_id,auto_frozen,autopilot,awaiting,busy,channel_epoch,closing,cwd,effort,end_reason,ended_at,frozen,held_count,hidden_at,idle_frozen,is_remote,jarvis,kind,local_task_running,machine,model,name,pid,plan_line,progress,project_id,rate_limit_refused,rate_limited_resets_at,rate_limited_type,reconnecting,session_id,started_at,sub_kind,subchat_finished,subchat_moving,subchat_of,successor_of,transcript_path,turning_main,worker_of";
 
     #[test]
     fn a_second_account_with_the_same_id_is_refused_and_the_first_keeps_its_folder() {

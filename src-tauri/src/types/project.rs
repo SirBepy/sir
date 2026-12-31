@@ -361,11 +361,6 @@ pub struct Instance {
     /// restart through the registry snapshot.
     #[serde(default)]
     pub turning_main: Option<TurningMain>,
-    /// Joe pinned this sub to the sidebar (chat menu "Pin to sidemenu"). Only
-    /// adds a sidebar shortcut: the sub stays a sub of its main chat. Survives a
-    /// restart through the registry snapshot.
-    #[serde(default)]
-    pub pinned_to_sidebar: bool,
     /// RFC 3339 time Joe put this project main chat away (pc-1806): it keeps its
     /// row, stores and subs but is listed nowhere and starts nothing until a new
     /// chat in its project reopens it. An OPEN row on purpose, since an ended row
@@ -819,7 +814,6 @@ mod tests {
             plan_line: None,
             sub_kind: None,
             turning_main: None,
-            pinned_to_sidebar: false,
             hidden_at: None,
             machine: None,
         };

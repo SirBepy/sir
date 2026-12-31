@@ -547,7 +547,7 @@ test.describe("@changelog-assets", () => {
     list_subchats_on: ["main"],
     load_history_page: { events: [userMsg("build the lanes")], oldest_seq: 0, newest_seq: 1, has_more: false },
     context_status: ctx158, list_session_images: { images: [] }, get_sub_brief: { brief: null }, list_previews: [],
-    set_sub_pinned: null, freeze_session: null, unfreeze_session: null, cancel_turn: null, send_message: null, detach_window: null,
+    freeze_session: null, unfreeze_session: null, cancel_turn: null, send_message: null, detach_window: null,
     ...extra,
   });
   const subscription159 = { id: "acct-sub", label: "Claude personal", colour: "#d97757", icon: "sparkle", config_dir: "", chrome_profile_dir: "", email: "joe@example.com", org_uuid: "org-1", subscription_tier: "claude_max", created_at: "2026-01-01T00:00:00Z", fleet_eligible: false, kind: "subscription" };
@@ -2208,7 +2208,7 @@ const V171 = "0.2.171";
         list_subchat_cards: [], list_session_images: { images: [] }, list_chat_questions: { questions: [] },
         list_done_history: { subs: [], total: 0 }, list_previews: [],
         get_sub_brief: { brief: { task: "Make the order form work on a phone", goal: "Orders arrive", done_when: "Totals match", kind: "build" } },
-        set_sub_pinned: null, freeze_session: null,
+        freeze_session: null,
       },
     });
     await openChat(page, "main");
