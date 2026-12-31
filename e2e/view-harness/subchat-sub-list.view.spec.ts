@@ -5,7 +5,7 @@
 // Reviewed 2026-12-08 (a repo group's face is its home repo's icon, the stack icon without one): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-07 (the phone's Hidden chats and New chat stand under the stack behind a divider, and the bottom bar is navigation): nothing this spec asserts changed, run after it and passing.
 // Reviewed 2026-12-06 (a chat waiting to become a main chat reads as one at once): what this spec asserts is unchanged, run after it and passing.
-// Reviewed 2026-12-06 (the phone ⋮ opens a bottom sheet with no Subchats row and no Chat submenu): the sub opens through the in-place navigation, and the pin goes through the sheet's More page.
+// Reviewed 2026-12-06 (the phone ⋮ opens a bottom sheet with no Subchats row and no Chat submenu): the sub opens through the in-place navigation (the sheet's More page no longer carries a pin: removed 2026-12-31).
 // Reviewed 2026-12-05 (every put-away asks first, and the phone can reopen a put-away main chat): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-05 (the Plan card's folded Queued section and a sub's declared wait): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-04 (the chat card's Chat view holds its chat's live feed with the pane, pages its own pictures, and is skipped by the dashboard's row passes): what this spec asserts is unchanged, run after it and passing.
@@ -32,7 +32,7 @@
 // Reviewed 2026-11-05: sub-list.ts and main-chat.ts gained a "queued" kind (a sub held for the writer slot); this spec has no queued sub, so its rows are unchanged, and it passed after the change. The queued row is covered in subchat-writer-slot.view.spec.ts.
 // Reviewed 2026-11-05: the in-place header and the list rows name the sub's tier ("Opus high": the harness default) and a mirrored chat has no Move buttons; the header texts below carry the tier, everything else holds and it passes.
 // Reviewed 2026-11-08: the header three-dots button opens the command palette on desktop, so the Move to sidebar checks read the palette row instead of the Chat submenu; the actions they drive are the same.
-// Reviewed 2026-11-10 (dash lane 3): Move to sidebar is gone from the chat menu; Pin to sidemenu replaced it. The tests that drove it now pin, and a pinned sub gets a sidebar row while it stays a sub (back arrow, list entry); the phone test still calls the daemon's move_sub_to_sidebar RPC directly.
+// Reviewed 2026-11-10 (dash lane 3): Move to sidebar is gone from the chat menu; Pin to sidemenu replaced it, and was itself removed 2026-12-31 (pc-2125); the phone test still calls the daemon's move_sub_to_sidebar RPC directly.
 // asserts: src/views/sessions/sub-list.ts, src/views/sessions/subchat-view.ts, src/views/sessions/active-session.ts, src/views/sessions/session-header.ts, src/views/sessions/state.ts, src/views/sessions/sessions-wiring.ts, src/views/sessions/main-chat.ts
 import { test, expect, type Page } from "@playwright/test";
 import {
@@ -464,10 +464,6 @@ test.describe("view-harness / sub list (phone transport)", () => {
       sent.push(decodeURIComponent(new URL(route.request().url()).pathname.split("/")[3]!));
       await route.fulfill({ status: 200, body: "" });
     });
-    const rpcMethods: string[] = [];
-    page.on("request", (r) => {
-      if (r.url().endsWith("/api/rpc")) rpcMethods.push((r.postDataJSON() as { method: string }).method);
-    });
     await mountViewPhone(page, { view: "sessions", invoke: invokeFor([MAIN, FOOTER, HEADER]) });
     await selectChat(page, "main");
     await expect(title(page)).toHaveText("cv-site");
@@ -492,8 +488,9 @@ test.describe("view-harness / sub list (phone transport)", () => {
     // The phone's ⋮ sheet has no sidemenu pin on its More page for a sub.
     await page.locator("#viewMoreBtn").click();
     await page.locator('.msheet [data-row="more"]').click();
+    // The page has rows (a wrong selector or an unrendered page would count zero sidemenu rows too).
+    await expect(page.locator('.msheet [data-rows="more"] .msheet-row').first()).toBeVisible();
     await expect(page.locator('.msheet [data-rows="more"] .msheet-row', { hasText: /sidemenu/i })).toHaveCount(0);
-    expect(rpcMethods).not.toContain("set_sub_pinned");
   });
 });
 
@@ -505,7 +502,7 @@ test.describe("view-harness / sub list (phone transport)", () => {
 // Reviewed 2026-12-23 (Google provider mark on the model chip and phone header, provider-marked slash rows): what this spec asserts is unchanged, run after it and passing.
 // Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.
 // Reviewed 2026-12-26 (pc-1986: mountStatusbar moved, unchanged, into active-session-statusbar.ts; this spec's contract is unchanged and it passes).
-// Reviewed 2026-12-26 (Jarvis is the way into a chat): the Ctrl+number test and the pinned-row assertions are removed with the chat heads; the list, header and pin calls asserted here are unchanged.
+// Reviewed 2026-12-26 (Jarvis is the way into a chat): the Ctrl+number test and the pinned-row assertions are removed with the chat heads; the list and header calls asserted here are unchanged.
 // Reviewed 2026-12-27 (Jarvis home R6: a Usage card above Projects on desktop Jarvis, the phone's header dial row moved into Jarvis's header, one shared usage source): passes unchanged.
 // Reviewed 2026-12-27 (Jarvis home R4: the desktop has no top bar, the rail is Jarvis / Schedule / Settings with the when-done countdown at its foot, the phone bar is recorder / Jarvis / Settings and stands over Jarvis, go-home opens Jarvis): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-28 (the Jarvis chat's desktop dashboard is parked, not disposed, while another chat or a project page is open, and its transcript is pinned in the pane cache; any other chat's dashboard still goes with its pane): what this spec asserts is unchanged, run after it and passing (or red on pristine HEAD too).
