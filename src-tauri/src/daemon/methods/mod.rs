@@ -60,6 +60,9 @@ mod jarvis_fleet;
 // pub(crate): `hooks_server::jarvis`'s `/jarvis/note` route calls it directly, the same non-RPC
 // shape as `jarvis_defaults` above.
 pub(crate) mod jarvis_notes;
+// pub(crate): `hooks_server::jarvis`'s `/jarvis/hand-off` route calls it directly, the same non-RPC
+// shape as `jarvis_notes` above.
+pub(crate) mod jarvis_handoff;
 mod feed_kind;
 mod chat_seen;
 mod hidden_chats;

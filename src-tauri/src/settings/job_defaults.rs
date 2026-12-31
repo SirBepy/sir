@@ -140,7 +140,7 @@ fn job_kinds(req: &Request) -> Result<Vec<String>, String> {
 }
 
 /// Finds the project a request names: its id, its name (any case) or its folder.
-fn find_project<'a>(s: &'a Settings, q: &str) -> Result<&'a ProjectConfig, String> {
+pub fn find_project<'a>(s: &'a Settings, q: &str) -> Result<&'a ProjectConfig, String> {
     let q = q.trim();
     if let Some(p) = s.projects.iter().find(|p| p.id == q) {
         return Ok(p);

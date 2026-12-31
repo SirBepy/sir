@@ -23,6 +23,7 @@ use super::validated_json::ValidatedJson;
 use super::HookCtx;
 use crate::daemon::methods::jarvis as jarvis_methods;
 use crate::daemon::methods::jarvis_defaults;
+use crate::daemon::methods::jarvis_handoff;
 use crate::daemon::methods::jarvis_notes;
 use axum::{extract::State as AxState, http::StatusCode, response::IntoResponse, Json};
 use serde::Deserialize;
@@ -202,6 +203,26 @@ pub(super) async fn on_jarvis_note(
     match jarvis_notes::jarvis_note(&ctx.state, &body.jarvis_session_id, args).await {
         Ok(v) => (StatusCode::OK, Json(v)),
         Err(e) => rejected_sends::reply("/jarvis/note", &body.jarvis_session_id, e),
+    }
+}
+
+/// The body names the project and nothing else: Joe's words come from the daemon's own record of
+/// what he typed (`jarvis_handoff`), so no field here can carry text for the main chat.
+#[derive(Deserialize)]
+pub(super) struct HandOffBody {
+    jarvis_session_id: String,
+    project: String,
+}
+
+pub(super) async fn on_hand_off(
+    AxState(ctx): AxState<Arc<HookCtx>>,
+    ValidatedJson(body): ValidatedJson<HandOffBody>,
+) -> impl IntoResponse {
+    // Reachable only via the MCP `hand_off` tool.
+    super::mark_mcp_tool_used(&ctx, &body.jarvis_session_id);
+    match jarvis_handoff::hand_off(&ctx.state, &body.jarvis_session_id, &body.project).await {
+        Ok(v) => (StatusCode::OK, Json(v)),
+        Err(e) => rejected_sends::reply("/jarvis/hand-off", &body.jarvis_session_id, e),
     }
 }
 

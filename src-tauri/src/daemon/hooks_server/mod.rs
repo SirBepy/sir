@@ -252,6 +252,7 @@ pub async fn spawn(state: Arc<DaemonState>) -> Result<u16, HookBindError> {
         .route("/jarvis/respond-worker-prompt", post(jarvis::on_respond_worker_prompt))
         .route("/jarvis/set-job-defaults", post(jarvis::on_set_job_defaults))
         .route("/jarvis/note", post(jarvis::on_jarvis_note))
+        .route("/jarvis/hand-off", post(jarvis::on_hand_off))
         .route("/chat/spawn", post(spawn_chat::on_spawn_chat))
         .route("/projects/create", post(create_project::on_create_project))
         .route("/projects/mcp", post(project_mcp::on_project_mcp))

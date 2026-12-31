@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use super::relay::Ctx;
 use super::tool_schemas::{
-    TOOL_FLEET_STATUS, TOOL_JARVIS_NOTE, TOOL_JOB_DEFAULTS, TOOL_RESPOND_WORKER_PROMPT, TOOL_SEND_TO_SESSION, TOOL_SPAWN_WORKER,
+    TOOL_FLEET_STATUS, TOOL_HAND_OFF, TOOL_JARVIS_NOTE, TOOL_JOB_DEFAULTS, TOOL_RESPOND_WORKER_PROMPT, TOOL_SEND_TO_SESSION, TOOL_SPAWN_WORKER,
 };
 
 /// Only advertised to a Jarvis child's `tools/list` (see `is_jarvis` in
@@ -71,6 +71,14 @@ pub(super) fn jarvis_tools(ctx: &Ctx, name: &str) -> Option<Value> {
                 "source": ctx.args.get("source"),
             });
             Some(ctx.relay("/jarvis/note", body, None, None))
+        }
+        // Only the project travels: the words are Joe's, copied by the daemon from what he typed.
+        TOOL_HAND_OFF => {
+            let body = json!({
+                "jarvis_session_id": ctx.session_id,
+                "project": ctx.args["project"],
+            });
+            Some(ctx.relay("/jarvis/hand-off", body, None, None))
         }
         _ => None,
     }
