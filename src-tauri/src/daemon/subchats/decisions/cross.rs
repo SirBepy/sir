@@ -37,7 +37,8 @@ pub(crate) fn jarvis_log_for_project_in(root: &Path, jarvis_id: &str, project_na
 /// decisions. `None` for any chat but Jarvis, an untagged prompt, a folder that is no project, or a
 /// project with no main chat or no live decisions.
 pub(crate) fn context_for_jarvis(state: &Arc<DaemonState>, session_id: &str, prompt: &str) -> Option<String> {
-    state.registry.get(session_id).filter(|i| i.jarvis)?;
+    // A sub that carries the jarvis flag is still a sub (`subchats::is_sub`), never handed this.
+    state.registry.get(session_id).filter(|i| i.jarvis && !super::super::is_sub(i))?;
     let path = tag_path(prompt)?;
     let project = super::super::project::config_for(state, Path::new(&path))?;
     let main_chat_id = project.main_chat_id.filter(|m| m != session_id)?;
@@ -142,6 +143,9 @@ mod tests {
             "id": "p-hub", "path": here.path(), "name": "hubbub", "created_at": "2026-11-05T00:00:00Z", "main_chat_id": "main-p",
         });
         settings.projects.push(serde_json::from_value::<ProjectConfig>(raw).unwrap());
+        // A second registered project, so a sub there is dropped by the project match itself.
+        let other = serde_json::json!({ "id": "p-other", "path": there.path(), "name": "other", "created_at": "2026-11-05T00:00:00Z" });
+        settings.projects.push(serde_json::from_value::<ProjectConfig>(other).unwrap());
         settings.jarvis_session_id = Some("jarvis-1".into());
         let st = DaemonState::new(new_session_map(), SettingsCache::new(settings));
         st.registry.upsert_interactive("jarvis-1", Path::new("."), "p-jarvis", "2026-11-05T00:00:00Z");
@@ -165,6 +169,8 @@ mod tests {
         assert!(got.contains("lets make the header big"), "{got}");
         assert_eq!(context_for_jarvis(&st, "jarvis-1", "what is running?"), None, "an untagged turn gets nothing");
         assert_eq!(context_for_jarvis(&st, "main-p", &tagged), None, "only Jarvis is handed it by its tag");
+        st.registry.set_jarvis("sub-here", true);
+        assert_eq!(context_for_jarvis(&st, "sub-here", &tagged), None, "a sub carrying the flag is still a sub");
         let elsewhere = "For project nope (C:/no/such/project/at/all):\nhi";
         assert_eq!(context_for_jarvis(&st, "jarvis-1", elsewhere), None, "a folder that is no project");
     }
