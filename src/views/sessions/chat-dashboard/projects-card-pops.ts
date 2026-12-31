@@ -16,7 +16,7 @@ import { openInCodeMode } from "../../../shared/chat/code-mode-bridge";
 import { taskTitle, todoIdOf } from "../../../shared/chat/dashboard/dashboard-model";
 import { activeChatOf, buildDoneFeatures, buildFeatures, trailSlots, type FeatureRow, type FeatureSource, type FeaturesState } from "../../../shared/chat/dashboard/features-model";
 import type { SubCardItem, SubCardKind } from "../../../shared/chat/dashboard/subs-model";
-import { todoLines, type JarvisChat, type JarvisProject, type JarvisSlot, type ProjectRow } from "../../../shared/chat/dashboard/jarvis-model";
+import { DONE_WINDOW_MS, todoLines, type JarvisChat, type JarvisProject, type JarvisSlot, type ProjectRow } from "../../../shared/chat/dashboard/jarvis-model";
 import type { AiBacklog, AiTodoEntry, Instance } from "../../../types/ipc.generated";
 import { PopoverShell } from "../statusbar-popover-shell";
 import { CommitsPane } from "../commits-pane";
@@ -69,7 +69,7 @@ function plainItem(c: JarvisChat, inst: Instance | undefined): SubCardItem {
 }
 
 /** The project's own Plan list: its chats grouped into jobs as its Plan card groups them, Running and Queued, then the
- *  jobs done today (the counts chip's number), no Full history. */
+ *  jobs done in the past 48 hours (the counts chip's number), no Full history. */
 export function planState(project: JarvisProject, sessions: readonly Instance[], now: number = Date.now()): FeaturesState {
   const byId = new Map(sessions.map((s) => [s.session_id, s]));
   const subs = new Map<string, SubCardItem>();
@@ -82,17 +82,17 @@ export function planState(project: JarvisProject, sessions: readonly Instance[],
       if (it.id !== parent && (!jarvis || (inst && homedIn(inst, project.projectId, project.machineId)))) subs.set(it.id, it);
     }
   }
-  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  const doneFrom = now - DONE_WINDOW_MS;
   const items = project.chats.map((c) => subs.get(c.id) ?? plainItem(c, byId.get(c.id)));
   const listed = new Set(items.map((i) => i.id));
   for (const it of subs.values()) {
-    if (!listed.has(it.id) && it.kind === "finished" && it.finishedAt != null && it.finishedAt >= midnight) items.push(it);
+    if (!listed.has(it.id) && it.kind === "finished" && it.finishedAt != null && it.finishedAt >= doneFrom) items.push(it);
   }
   const sources: FeatureSource[] = items.map((item) => ({
     item, todoId: todoIdOf(item.name, null), title: taskTitle(item.name) || item.name, storedKind: normalizeKind(item.subKind) ?? null,
   }));
   const rows = buildFeatures(sources)?.rows ?? [];
-  const done = buildDoneFeatures(sources).filter((r) => (r.doneAt ?? 0) >= midnight).slice(0, DONE_SHOWN);
+  const done = buildDoneFeatures(sources).filter((r) => (r.doneAt ?? 0) >= doneFrom).slice(0, DONE_SHOWN);
   return { rows, done };
 }
 

@@ -49,13 +49,13 @@ describe("the desktop row's chips (round 8)", () => {
   const git = (over = {}) => ({ branch: "master", ahead: 0, behind: 0, upstream: true, ...over });
 
   it("counts asking chats as running, and marks the running segment red while any asks", () => {
-    expect(segOf(project("s", ["asking", "working", "working", "queued", "finished"], { doneToday: 3 }))).toEqual({ run: 3, queue: 1, done: 3, asks: 1 });
+    expect(segOf(project("s", ["asking", "working", "working", "queued", "finished"], { doneRecent: 3 }))).toEqual({ run: 3, queue: 1, done: 3, asks: 1 });
     expect(segOf(project("s", ["working"]))).toEqual({ run: 1, queue: 0, done: 0, asks: 0 });
   });
 
   it("says the counts in words, with the asks last", () => {
-    expect(segWords({ run: 1, queue: 0, done: 2, asks: 0 })).toBe("1 chat running, 0 chats queued, 2 chats done today");
-    expect(segWords({ run: 2, queue: 1, done: 0, asks: 1 })).toBe("2 chats running, 1 chat queued, 0 chats done today, 1 asking you");
+    expect(segWords({ run: 1, queue: 0, done: 2, asks: 0 })).toBe("1 chat running, 0 chats queued, 2 chats done in 48h");
+    expect(segWords({ run: 2, queue: 1, done: 0, asks: 1 })).toBe("2 chats running, 1 chat queued, 0 chats done in 48h, 1 asking you");
   });
 
   it("draws commits to push and pull, a struck cloud with no upstream, and no chip when level", () => {

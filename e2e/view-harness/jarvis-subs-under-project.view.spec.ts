@@ -1,3 +1,4 @@
+// Reviewed 2026-12-31 (the done count covers the past 48 hours, not since midnight; this spec asserts no done count): contract unchanged.
 // Reviewed 2026-12-30 (jarvisProjects draws a waiting chat in the queued slot its own note, not "queued"; slots and counts unchanged): contract unchanged.
 // Reviewed 2026-12-30 (jarvisProjects keeps a put-away project's asking chat; no fixture here is put away): contract unchanged.
 // Reviewed 2026-12-29 (the phone reads the attention queue, so its Jarvis Feed draws every project's asks: jarvis-source.ts, jarvis-model.ts): contract unchanged, run and passing.

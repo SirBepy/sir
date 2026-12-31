@@ -18,7 +18,7 @@ describe("count cells", () => {
     expect(segCellWords({ run: 5, queue: 0, done: 0, asks: 2 }, "run")).toBe("5 running, 2 have a question");
     expect(segCellWords({ run: 0, queue: 2, done: 0, asks: 0 }, "run")).toBe("0 running");
     expect(segCellWords({ run: 0, queue: 0, done: 0, asks: 0 }, "queue")).toBe("0 queued");
-    expect(segCellWords({ run: 0, queue: 2, done: 3, asks: 0 }, "done")).toBe("3 done today");
+    expect(segCellWords({ run: 0, queue: 2, done: 3, asks: 0 }, "done")).toBe("3 done in the past 48 hours");
   });
 
   it("draws no column icons over the counts, and a tooltip on every cell", () => {
@@ -28,7 +28,7 @@ describe("count cells", () => {
     expect(html).not.toContain("ph-hourglass");
     expect(html).toContain('title="5 running, 1 has a question"');
     expect(html).toContain('title="0 queued"');
-    expect(html).toContain('title="0 done today"');
+    expect(html).toContain('title="0 done in the past 48 hours"');
   });
 });
 

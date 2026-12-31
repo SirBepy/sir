@@ -1,5 +1,5 @@
 // The Jarvis screen's Projects card as a pure derive (docs/design/jarvis-projects-card/README.md, round 8): per
-// project its running, queued and done-today chats, its git state and its open todos; the phone keeps the P1 slot rows.
+// project its running, queued and recently done chats, its git state and its open todos; the phone keeps the P1 slot rows.
 // The asks themselves are Feed cards (jarvis-feed.ts). Every figure comes from the daemon (the attention queue, the
 // instance list, each project's dashboard snapshot), read by the view's source (jarvis-source.ts); this file only
 // shapes them, so no card regroups anything on the client.
@@ -70,8 +70,8 @@ export interface JarvisProject {
   openId: string;
   /** Open chats first (asking, working, queued), then the finished ones Joe has not seen. */
   chats: JarvisChat[];
-  /** Its chats that finished since local midnight, seen or not: the desktop row's "done today" count. */
-  doneToday?: number;
+  /** Its chats that finished within DONE_WINDOW_MS, seen or not: the desktop row's done count. */
+  doneRecent?: number;
   /** Set on the row of a project group's home repo: the row then stands for the whole group (jarvis-group.ts). */
   group?: JarvisGroup;
 }
@@ -124,6 +124,9 @@ export interface JarvisParkedDraft {
 export const SLOTS = 7;
 /** A finished chat Joe never opened leaves the card after a day. */
 export const FINISHED_KEEP_MS = 24 * 60 * 60 * 1000;
+/** How far back the Projects card counts a chat as done: a rolling two days, so the evening still shows the morning's
+ *  and yesterday's jobs (Joe, 2026-12-31: "done things from the past 48 hours, not from the past day"). */
+export const DONE_WINDOW_MS = 48 * 60 * 60 * 1000;
 /** Past this many projects the desktop list scrolls inside the card. */
 export const LIST_CAP = 8;
 /** Todo lines the todos panel lists before "All N todos". */
@@ -138,7 +141,7 @@ export interface MoreChip {
   hidden: JarvisChat[];
 }
 
-/** The desktop row's one segmented chip: running (asking chats included), queued, done today. */
+/** The desktop row's one segmented chip: running (asking chats included), queued, done in the past 48 hours. */
 export interface SegCounts {
   run: number;
   queue: number;
@@ -178,22 +181,22 @@ export interface ProjectsState {
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-export function segOf(project: Pick<JarvisProject, "chats" | "doneToday">): SegCounts {
+export function segOf(project: Pick<JarvisProject, "chats" | "doneRecent">): SegCounts {
   const n = (s: JarvisSlot): number => project.chats.filter((c) => c.state === s).length;
-  return { run: n("asking") + n("working"), queue: n("queued"), done: project.doneToday ?? 0, asks: n("asking") };
+  return { run: n("asking") + n("working"), queue: n("queued"), done: project.doneRecent ?? 0, asks: n("asking") };
 }
 
 /** The counts chip in words, its tooltip and the row's accessible description. */
 export function segWords(s: SegCounts): string {
-  const parts = [plural(s.run, "chat running", "chats running"), plural(s.queue, "chat queued", "chats queued"), plural(s.done, "chat done today", "chats done today")];
+  const parts = [plural(s.run, "chat running", "chats running"), plural(s.queue, "chat queued", "chats queued"), plural(s.done, "chat done in 48h", "chats done in 48h")];
   return parts.join(", ") + (s.asks ? `, ${s.asks} asking you` : "");
 }
 
 /** One count cell in words, its own tooltip (the card has no column icons, so the cell says what it counts): the
- *  running cell counts asking chats too and names how many of them ask Joe; the done cell counts today only. */
+ *  running cell counts asking chats too and names how many of them ask Joe; the done cell counts the past 48 hours. */
 export function segCellWords(s: SegCounts, kind: "run" | "queue" | "done"): string {
   if (kind === "queue") return `${s.queue} queued`;
-  if (kind === "done") return `${s.done} done today`;
+  if (kind === "done") return `${s.done} done in the past 48 hours`;
   return `${s.run} running` + (s.asks ? `, ${s.asks} ${s.asks === 1 ? "has a question" : "have a question"}` : "");
 }
 

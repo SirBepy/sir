@@ -77,12 +77,28 @@ describe("Jarvis's subs list under the project they run in", () => {
     const rows = jarvisProjects(list, now);
     const cc = rows.find((p) => p.projectId === "p-cc");
     expect(cc.chats.map((c) => [c.id, c.state])).toContainEqual(["cc-done", "finished"]);
-    expect(cc.doneToday).toBe(1);
-    expect(rows.find((p) => p.projectId === "p-zng").doneToday).toBe(0);
+    expect(cc.doneRecent).toBe(1);
+    expect(rows.find((p) => p.projectId === "p-zng").doneRecent).toBe(0);
     // The row's Plan panel lists the project's own done job and no other project's.
     const st = planState(cc, list, now);
     const ids = [...st.rows, ...(st.done ?? [])].flatMap((r) => r.chats.map((c) => c.id)).sort();
     expect(ids).toEqual(["cc-a", "cc-b", "cc-done"]);
+  });
+
+  // Joe, 2026-12-31: the done count covered only since local midnight; it covers the past 48 hours, on the row and in
+  // the row's Plan list alike.
+  it("the done count and the Plan list cover the past 48 hours, not since midnight", () => {
+    const now = Date.parse("2026-12-28T15:00:00Z");
+    const hoursAgo = (h) => new Date(now - h * 3_600_000).toISOString();
+    const fin = (id, h) => jsub(id, { name: id, subchat_finished: true, progress: { state_since: hoursAgo(h) } });
+    // Live subs keep the project's row on the card; the finished ones only add to its done count.
+    const list = [...sessions(), fin("t-recent", 40), fin("t-old", 50)];
+    const cc = jarvisProjects(list, now).find((p) => p.projectId === "p-cc");
+    expect(cc.doneRecent).toBe(1);
+    const st = planState(cc, list, now);
+    const ids = [...st.rows, ...(st.done ?? [])].flatMap((r) => r.chats.map((c) => c.id));
+    expect(ids).toContain("t-recent");
+    expect(ids).not.toContain("t-old");
   });
 
   it("a project that still has its own main chat takes Jarvis's subs in its row and on its Plan card", () => {

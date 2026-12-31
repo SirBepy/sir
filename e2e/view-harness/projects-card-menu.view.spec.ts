@@ -18,7 +18,7 @@ test("desktop: no column icons, and every count cell says what it counts", async
   const cc = row(page, "conductor");
   await expect(cc.locator('.jpc-seg-n[data-kind="run"]')).toHaveAttribute("title", "5 running, 1 has a question");
   await expect(cc.locator('.jpc-seg-n[data-kind="queue"]')).toHaveAttribute("title", "4 queued");
-  await expect(cc.locator('.jpc-seg-n[data-kind="done"]')).toHaveAttribute("title", /^\d+ done today$/);
+  await expect(cc.locator('.jpc-seg-n[data-kind="done"]')).toHaveAttribute("title", /^\d+ done in the past 48 hours$/);
 });
 
 test("desktop: right-click on a row opens its menu, Open in is a flyout, Escape closes it", async ({ page }) => {

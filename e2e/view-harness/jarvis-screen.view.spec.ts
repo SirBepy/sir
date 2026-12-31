@@ -63,7 +63,7 @@ test("desktop: a row per project with its git chip and counts, and no Clear or f
   await expect(cc.locator('.jpc-seg-n[data-kind="queue"]')).toHaveText("4");
   // The cells' own tooltips and the row's right-click menu are asserted in projects-card-menu.view.spec.ts.
   // A role="button" row reads its children as plain content, so its own name carries the counts.
-  await expect(cc).toHaveAttribute("aria-label", /^conductor: 5 chats running, 4 chats queued, \d+ chats? done today, 1 asking you$/);
+  await expect(cc).toHaveAttribute("aria-label", /^conductor: 5 chats running, 4 chats queued, \d+ chats? done in 48h, 1 asking you$/);
   // Sir site has no upstream: a quiet struck cloud and no todos chip (it has none).
   await expect(row(page, "sir-site").locator('.jpc-chip[data-pop="git"]')).toHaveClass(/is-quiet/);
   await expect(row(page, "sir-site").locator(".ph-cloud-slash")).toHaveCount(1);

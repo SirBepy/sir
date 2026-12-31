@@ -10,7 +10,7 @@ import { refreshRepoGroups } from "../../../shared/repo-groups";
 import { repoOfFolder } from "../../../shared/repo-of-folder";
 import { groupOfRow } from "../../../shared/chat/dashboard/jarvis-group";
 import {
-  FINISHED_KEEP_MS, sameQueue, type JarvisAsk, type JarvisAskKind, type JarvisChat, type JarvisFace, type JarvisProject, type JarvisSide, type JarvisSlot,
+  DONE_WINDOW_MS, FINISHED_KEEP_MS, sameQueue, type JarvisAsk, type JarvisAskKind, type JarvisChat, type JarvisFace, type JarvisProject, type JarvisSide, type JarvisSlot,
 } from "../../../shared/chat/dashboard/jarvis-model";
 import { chatHome, chatsByProject, homedIn, openMains, slotOfChat } from "../chats-by-project-model";
 import { mainChatInfo } from "../main-chat";
@@ -141,11 +141,11 @@ export function jarvisProjects(sessions: readonly Instance[], now: number = Date
     for (const s of finished) rowFor(main, s.id)?.chats.push({ id: s.id, name: s.name, isSub: true, state: "finished", note: NOTE_OF.finished });
   }
 
-  // Done today counts every sub of the project's main chat that finished since local midnight, seen or not, and every
-  // Jarvis sub that ran in the project.
-  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  // The done count covers every sub of the project's main chat that finished in the past 48 hours, seen or not, and
+  // every Jarvis sub that ran in the project.
+  const doneFrom = now - DONE_WINDOW_MS;
   const doneSince = (main: Instance) =>
-    mainChatInfo(main, open).subs.filter((s) => s.id !== main.session_id && s.kind === "finished" && s.finishedAt != null && s.finishedAt >= midnight);
+    mainChatInfo(main, open).subs.filter((s) => s.id !== main.session_id && s.kind === "finished" && s.finishedAt != null && s.finishedAt >= doneFrom);
   // Each Jarvis sub counts once, on the first row of its project, where rowFor puts its finished card too.
   const jarvisDone = new Map<string, number>();
   for (const s of mains.filter((m) => m.jarvis === true).flatMap(doneSince)) {
@@ -159,7 +159,7 @@ export function jarvisProjects(sessions: readonly Instance[], now: number = Date
     const p = projectOf(main);
     if (p) mainDone.set(p.key, (mainDone.get(p.key) ?? 0) + doneSince(main).length);
   }
-  for (const p of out) p.doneToday = (mainDone.get(p.key) ?? 0) + (jarvisDone.get(p.key) ?? 0);
+  for (const p of out) p.doneRecent = (mainDone.get(p.key) ?? 0) + (jarvisDone.get(p.key) ?? 0);
   return out;
 }
 
