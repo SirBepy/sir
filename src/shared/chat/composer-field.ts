@@ -171,7 +171,7 @@ export interface WireComposerFieldOpts
   projectDir?: string | null;
   slash?: SlashProvider;
   file?: FileProvider;
-  /** Takes "@" before `file`: a box that points at projects (Jarvis) lists them, not files. */
+  /** Takes "#" in a box that points at projects (Jarvis); "@" stays on `file`. */
   project?: ProjectProvider;
   voice?: ComposerVoice;
   /** Rows the host adds under Attach and Voice in the "+" menu; read when the menu opens. */

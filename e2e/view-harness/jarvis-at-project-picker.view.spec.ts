@@ -3,8 +3,8 @@
 import { test, expect, type Page } from "@playwright/test";
 import { openJarvis } from "./visual-review-scenes";
 
-// Joe, 2026-12-29, to Jarvis: "From Jarvis if i do @ i should be able to @ a project". "@" in Jarvis's box lists the projects
-// with their faces, narrows as he types, and a pick writes "@name".
+// Joe, 2026-12-29, to Jarvis: "From Jarvis if i do @ i should be able to @ a project"; 2026-12-31 (pc-2062) he picked "#" for it.
+// "#" in Jarvis's box lists the projects with their faces, narrows as he types, and a pick writes "#name".
 
 const PROJECTS = [
   { id: "p-cc", path: "C:/Projects/conductor", name: "claude_conductor" },
@@ -19,10 +19,10 @@ async function typeAt(page: Page, text: string): Promise<void> {
   await box.pressSequentially(text);
 }
 
-test("desktop: @ in Jarvis's box lists projects with their faces, narrows as he types, and a pick writes @name", async ({ page }) => {
+test("desktop: # in Jarvis's box lists projects with their faces, narrows as he types, and a pick writes #name", async ({ page }) => {
   await openJarvis(page, "desktop", { inChats: true, invoke: { list_projects: PROJECTS } });
   await page.evaluate(async () => { await (await import("/views/sessions/project-main-chats.ts")).loadProjectMainChats(); });
-  await typeAt(page, "look at @");
+  await typeAt(page, "look at #");
   const rows = page.locator("#session-pane .caret-popup .row--project");
   await expect(rows.first()).toBeVisible();
   expect(await rows.count()).toBeGreaterThan(1);

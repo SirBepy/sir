@@ -55,7 +55,7 @@ export class CaretSuggestPopup {
       this.close();
       return;
     }
-    const m = before.match(/(^|\s)([/@][^\s]*)$/);
+    const m = before.match(/(^|\s)([/@#][^\s]*)$/);
     const backPart = m?.[2];
     if (!backPart) {
       this.close();

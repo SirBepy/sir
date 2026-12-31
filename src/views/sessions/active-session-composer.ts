@@ -47,7 +47,7 @@ export function mountComposer(
   // only fires for an explicit "send now" click.
   const sendBundle = async (typed: ContentBlock[]): Promise<void> => {
     // On a project's page the message is about that project (project-page.ts).
-    // "@name" picked in Jarvis's box tags the project too, so a message that names another project goes there.
+    // "#name" picked in Jarvis's box tags the project too, so a message that names another project goes there.
     const isJarvis = !!(state.sessions.find((s) => s.session_id === sessionId) ?? sess).jarvis;
     const blocks = withMentionTags(withProjectTag(typed, sessionId), isJarvis ? projectChoices() : [], pageProjectFor(sessionId)?.path ?? null);
     const inst = state.sessions.find((s) => s.session_id === sessionId);
@@ -94,7 +94,7 @@ export function mountComposer(
     onSend: sendBundle,
     readOnlyReason: () => (inPutAwayFamily(sess, state.sessions) ? "Put away - read-only until it is reopened" : null),
     // Jarvis takes work for every project, so its box says so (docs/design/jarvis-home/ picture 1).
-    // "@" lists projects in Jarvis's box (empty elsewhere, where "@" stays on files).
+    // "#" lists projects in Jarvis's box (empty elsewhere); "@" stays on files everywhere.
     atProjects: () => ((state.sessions.find((s) => s.session_id === sessionId) ?? sess).jarvis ? projectChoices() : []),
     idlePlaceholder: () => {
       const page = pageProjectFor(sessionId);

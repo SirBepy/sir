@@ -3324,3 +3324,4 @@ test.describe("0.2.189 @changelog-assets", () => {
   });
 });
 // 0.2.189 entry added to src/changelog/entries.ts: contract unchanged (reviewed).
+// Reviewed 2026-12-31 (pc-2062: Jarvis's box lists projects on # instead of @, @ stays on files): what this spec asserts is unchanged, run after the change and passing (changelog-assets not run: the project-page.ts edit there is a comment).

@@ -79,7 +79,7 @@ export function withProjectTag(blocks: ContentBlock[], sessionId: string): Conte
   return [{ type: "text", text: `${jarvisTag(project.name, project.path)}\n\n` } as ContentBlock, ...blocks];
 }
 
-/** A message that names a project with "@name" (the picker in Jarvis's box) goes tagged with it, one line per
+/** A message that names a project with "#name" (the picker in Jarvis's box) goes tagged with it, one line per
  *  project, so Jarvis starts the work in that repo and never guesses. The project a page already tags is skipped. */
 export function withMentionTags(blocks: ContentBlock[], projects: readonly { name: string; path: string }[], skipPath: string | null = null): ContentBlock[] {
   const tags = mentionedProjects(blocksToText(blocks), projects)

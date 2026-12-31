@@ -3,16 +3,16 @@ import type { SuggestProvider } from "../types";
 import { matchProjects, mentionText, type ProjectChoice } from "../../project-mentions";
 import { hydrateProjectTechIcons, renderAvatar } from "../../../projects";
 
-/** "@" in Jarvis's box lists projects, not files: Jarvis's own folder has nothing worth pointing at,
- *  and the message is about a project. The send path turns each picked name into the project tag. */
+/** "#" in Jarvis's box lists projects (Joe, 2026-12-31: "#" names a project, "@" stays on files). The message is
+ *  about a project; the send path turns each picked name into the project tag. */
 export class ProjectProvider implements SuggestProvider<ProjectChoice> {
-  triggerChar = "@";
+  triggerChar = "#";
 
   /** `getProjects` is read at each keystroke, so a project added later shows without a remount. */
   constructor(private getProjects: () => readonly ProjectChoice[]) {}
 
   shouldTrigger({ textBefore }: { textBefore: string; caretPos: number }): boolean {
-    return this.getProjects().length > 0 && /(^|\s)@[^\s]*$/.test(textBefore);
+    return this.getProjects().length > 0 && /(^|\s)#[^\s]*$/.test(textBefore);
   }
 
   query(token: string): ProjectChoice[] {

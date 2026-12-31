@@ -85,7 +85,7 @@ export interface ComposerOptions {
   /** The chat's own idle placeholder in place of "Type a message" (the Jarvis chat takes asks for any project), or
    *  null for the default. Offline, read-only and blocked still beat it. */
   idlePlaceholder?: () => string | null;
-  /** The projects "@" lists in place of files (the Jarvis chat). Read at each keystroke; an empty list leaves "@" on files. */
+  /** The projects "#" lists (the Jarvis chat). Read at each keystroke; an empty list leaves "#" as plain text. */
   atProjects?: () => readonly ProjectChoice[];
   /** Stage the built blocks as a held message (while busy, or frozen-hold). */
   onStage?: (blocks: ContentBlock[]) => boolean | void;

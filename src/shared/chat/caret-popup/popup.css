@@ -151,7 +151,7 @@
   }
 }
 
-/* Project picker row (Jarvis's "@"): the project's face beside its name and folder. */
+/* Project picker row (Jarvis's "#"): the project's face beside its name and folder. */
 .caret-popup .row--project {
   display: flex;
   align-items: center;
