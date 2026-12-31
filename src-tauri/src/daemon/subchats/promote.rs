@@ -410,7 +410,7 @@ async fn switch(
 /// exists, or when the rule's account would strand the fork: the old transcript sits under
 /// the old account's config dir, so a different account could not resume it.
 ///
-/// A main chat never runs on an API-credit account, and a rule never names a Google one
+/// A main chat never runs on an API-credit account, and a rule never names one
 /// (`routing::drop_unroutable`): the routed account passes the refusal `admit` applied to the
 /// chat's own, so the text is the same.
 fn route_successor(

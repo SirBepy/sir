@@ -277,14 +277,30 @@ fn a_rule_naming_a_deleted_or_api_credit_account_falls_through() {
 }
 
 /// A chat Joe talks to, and the push gate, never land on a Google account through a rule.
+/// Joe, 2026-12-29: any row may name any provider. The chats he talks to (the main chat, which
+/// Jarvis runs as, and a new chat) take a Google or ChatGPT account from a rule; only the push
+/// gate stays on Claude, and an API-credit account is refused on every row.
 #[test]
-fn a_chat_or_gate_rule_naming_a_harness_account_falls_through() {
+fn a_chat_rule_may_name_a_harness_account_but_the_gate_rule_may_not() {
     let mut accts = accounts();
     accts.push(account("g1", AccountKind::Harness, &[]));
+    let mut codex = account("cx", AccountKind::Harness, &[]);
+    codex.harness = Some(crate::accounts::model::HarnessConfig { provider: crate::accounts::HarnessProvider::Codex, ..Default::default() });
+    accts.push(codex);
+    for id in ["g1", "cx"] {
+        for kind in CHAT_KINDS {
+            let s = settings(&[("personal", &[(kind, rule(Some(id), None, None))])]);
+            let mut r = resolve(&s, None, &accts, kind, Some("max-1"), Explicit::default());
+            assert_eq!((r.account_id.as_deref(), r.sources.account), (Some(id), Source::GroupRule), "{id} {kind}");
+            drop_unroutable(&mut r, &accts);
+            assert_eq!(r.account_id.as_deref(), Some(id), "{id} {kind}: the chat backstop keeps it");
+        }
+        let s = settings(&[("personal", &[("gate", rule(Some(id), None, None))])]);
+        assert_eq!(resolve(&s, None, &accts, "gate", Some("max-1"), Explicit::default()).account_id, None, "{id} gate");
+    }
     for kind in ["main_chat", "new_chat", "gate"] {
-        let s = settings(&[("personal", &[(kind, rule(Some("g1"), None, None))])]);
-        let r = resolve(&s, None, &accts, kind, Some("max-1"), Explicit::default());
-        assert_eq!(r.account_id, None, "{kind}");
+        let s = settings(&[("personal", &[(kind, rule(Some("credit"), None, None))])]);
+        assert_eq!(resolve(&s, None, &accts, kind, Some("max-1"), Explicit::default()).account_id, None, "credit {kind}");
     }
 }
 
@@ -502,19 +518,17 @@ fn picked(account: &str, source: Source) -> Resolved {
 }
 
 #[test]
-fn an_account_a_rule_picked_that_is_api_credit_or_google_is_dropped_with_a_note() {
+fn an_account_a_rule_picked_that_is_api_credit_is_dropped_with_a_note() {
     let mut list = accounts();
     list.push(account("g-1", AccountKind::Harness, &[]));
-    for id in ["credit", "g-1"] {
-        let mut r = picked(id, Source::GroupRule);
-        r.source = Source::GroupRule;
-        drop_unroutable(&mut r, &list);
-        assert_eq!((r.account_id, r.sources.account), (None, Source::Default), "{id}");
-        assert_eq!(r.notes, vec![UNROUTABLE_NOTE.to_string()], "{id}");
-        assert_eq!(r.source, Source::Default, "{id}: no field is left that a rule decided");
-    }
-    // A subscription and an Endpoint account stay.
-    for id in ["max-1", "ds"] {
+    let mut r = picked("credit", Source::GroupRule);
+    r.source = Source::GroupRule;
+    drop_unroutable(&mut r, &list);
+    assert_eq!((r.account_id, r.sources.account), (None, Source::Default));
+    assert_eq!(r.notes, vec![UNROUTABLE_NOTE.to_string()]);
+    assert_eq!(r.source, Source::Default, "no field is left that a rule decided");
+    // A subscription, an Endpoint and a Google account stay.
+    for id in ["max-1", "ds", "g-1"] {
         let mut r = picked(id, Source::ProjectOverride);
         drop_unroutable(&mut r, &list);
         assert_eq!(r.account_id.as_deref(), Some(id));

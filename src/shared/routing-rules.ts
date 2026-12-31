@@ -5,7 +5,6 @@
 
 import type { Account, RouteFallback, RouteRange, RouteRule, RoutingConfig } from "../types/ipc.generated";
 import { EFFORTS, MODELS } from "./effort-presets";
-import { isJobKind } from "./routing-kinds";
 
 export interface PaymentGroupMeta {
   id: string;
@@ -135,9 +134,9 @@ export function isGoogleAccount(a: HarnessLike | undefined): boolean {
   return a?.kind === "harness" && a.harness?.provider !== "codex";
 }
 
-/** Whether the row `kindId` may name this account: every routable account, plus a Google or ChatGPT (Harness) account for the jobs a sub does except the push gate (it stays on Claude, as the daemon's `rule_may_name` says). */
+/** Whether the row `kindId` may name this account: every routable account, plus a Google or ChatGPT (Harness) account for every row except the push gate (it stays on Claude, as the daemon's `rule_may_name` says). The chats Joe talks to count as rows. */
 export function canRunKind(a: HarnessLike, kindId: string): boolean {
-  return isRoutableAccount(a) || (a.kind === "harness" && isJobKind(kindId) && kindId !== "gate");
+  return isRoutableAccount(a) || (a.kind === "harness" && kindId !== "gate");
 }
 
 export function isEndpoint(a: { kind?: string } | undefined): boolean {

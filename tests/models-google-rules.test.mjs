@@ -2,7 +2,7 @@
 
 // Settings > Models & effort offers a Google (Antigravity) account on the jobs a sub does, so
 // Joe can route the implementer (Build) to Gemini. The daemon's `rule_may_name`
-// (routing/mod.rs) is the twin: every job but the push gate, never a chat he talks to.
+// (routing/mod.rs) is the twin: every row but the push gate, the chats he talks to included.
 
 import { describe, it, expect, vi } from "vitest";
 
@@ -43,10 +43,10 @@ function optionLabels(kindId, rule, cell) {
 }
 
 describe("a Google account on a job's row", () => {
-  it("and a ChatGPT account are offered on every job but the gate, never on a chat Joe talks to, and API credit never", () => {
+  it("and a ChatGPT account are offered on every row but the gate, the chats Joe talks to included, and API credit never", () => {
     for (const k of kinds.ROUTING_KINDS) {
       const offered = accountOptions(k.id).includes("g");
-      const expected = k.group === "jobs" && k.id !== "gate";
+      const expected = k.id !== "gate";
       expect(offered, k.id).toBe(expected);
       expect(accountOptions(k.id).includes("x"), k.id).toBe(expected);
       expect(accountOptions(k.id), k.id).not.toContain("c");
@@ -74,10 +74,13 @@ describe("routing-rules helpers for a Google account", () => {
   it("canRunKind mirrors the daemon", () => {
     expect(rules.canRunKind(GOOGLE, "build")).toBe(true);
     expect(rules.canRunKind(GOOGLE, "gate")).toBe(false);
-    expect(rules.canRunKind(GOOGLE, "main_chat")).toBe(false);
+    expect(rules.canRunKind(GOOGLE, "main_chat")).toBe(true);
+    expect(rules.canRunKind(GOOGLE, "new_chat")).toBe(true);
     expect(rules.canRunKind(CHATGPT, "build")).toBe(true);
     expect(rules.canRunKind(CHATGPT, "gate")).toBe(false);
-    expect(rules.canRunKind(CHATGPT, "main_chat")).toBe(false);
+    expect(rules.canRunKind(CHATGPT, "main_chat")).toBe(true);
+    expect(rules.canRunKind(CHATGPT, "new_chat")).toBe(true);
+    expect(rules.canRunKind(CREDIT, "main_chat")).toBe(false);
     expect(rules.canRunKind(CREDIT, "build")).toBe(false);
     expect(rules.canRunKind(SUB, "gate")).toBe(true);
   });
@@ -99,8 +102,9 @@ describe("routing-rules helpers for a Google account", () => {
     expect(res.rule.model).toBe("gemini-4-helium");
   });
 
-  it("the role sheet of a job offers the Google account and one of the gate does not", () => {
+  it("the role sheet of a job or a chat offers the Google account and one of the gate does not", () => {
     expect(sheet.sheetBodyHtml("build", {}, CTX, false)).toContain('value="g"');
+    expect(sheet.sheetBodyHtml("main_chat", {}, CTX, false)).toContain('value="g"');
     expect(sheet.sheetBodyHtml("gate", {}, CTX, false)).not.toContain('value="g"');
   });
 });

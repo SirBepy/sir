@@ -689,3 +689,4 @@ test.describe("view-harness / Accounts & models clip", () => {
 // Round C3 (Codex UI): the provider split of harness accounts was re-run against this spec, contract unchanged.
 // Reviewed 2026-12-25 (Settings S1: the Chats window's Settings is a full-screen page with a sidebar and search, the router hands it a view lookup so "settings" opens a section, settingsHeader marks its back target, the role sheet is a side panel there): what this spec asserts is unchanged, run after it and passing.
 // Contract rechecked 2026-12-25 after the unused plain-text companyLine export left account-list-rows.ts; the drawn row is unchanged.
+// Reviewed 2026-12-31 (canRunKind offers a Google or ChatGPT account on the chat rows too): this spec's fixtures hold no such account, so no drawn option changes; read, not re-run.

@@ -32,8 +32,8 @@ pub(crate) struct PlainRoute {
 ///
 /// `explicit_account` is an account the caller picked by hand (the new-chat picker):
 /// it beats a rule, where `inherited.account_id` is only what the chat would run on
-/// anyway. A rule never moves a chat onto an API-credit or Google account, so a
-/// routed chat stays on a subscription or an Endpoint account (`routing::drop_unroutable`).
+/// anyway. A rule never moves a chat onto an API-credit account (`routing::drop_unroutable`);
+/// a Google or ChatGPT account it names is used.
 pub(crate) fn route_plain(
     state: &Arc<DaemonState>,
     cwd: &std::path::Path,

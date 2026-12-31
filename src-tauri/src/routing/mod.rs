@@ -31,8 +31,7 @@ pub const CHAT_KINDS: [&str; 2] = ["main_chat", "new_chat"];
 
 /// The daemon-run reviewer of a sub that has no subagent tool of its own (a Google chat):
 /// a Who-does-what kind apart from the thirteen above, because it is not a chat or a sub's
-/// job but a one-shot the daemon starts at a finish. Its rule may name a Google account,
-/// which no other kind's rule may yet; with no rule it runs on the reviewed sub's own account.
+/// job but a one-shot the daemon starts at a finish. With no rule it runs on the reviewed sub's own account.
 /// Not in `src/shared/routing-kinds.ts` until the G8 row exists (a rule for it is stored like
 /// any other, since a kind is any string).
 pub const SUB_REVIEWER_KIND: &str = "sub_reviewer";
@@ -236,17 +235,14 @@ fn apply_fallback<'a>(
     }
 }
 
-/// Whether a rule for `kind` may name `account`. An API-credit account never. A Google account
-/// (Harness) only for a job a sub does, except the push gate (judgement over code-check and pushes,
-/// refused on Google in `spawn_harness.rs`), and for the daemon-run reviewer; never for a chat Joe
-/// talks to, which must not land on Google through a rule (`drop_unroutable` backstops it). A
-/// ChatGPT (Codex) account is the same kind of Harness account and follows the same rule.
+/// Whether a rule for `kind` may name `account`. An API-credit account never. A Google or ChatGPT
+/// (Harness) account for every row, the chats Joe talks to included (Joe, 2026-12-29: any row may
+/// name any provider), except the push gate: judgement over code-check and pushes, refused on a
+/// Harness account in `spawn_harness.rs`, so a rule for it would only fail at spawn.
 fn rule_may_name(account: &Account, kind: &str) -> bool {
     match account.kind {
         AccountKind::ApiCredit => false,
-        AccountKind::Harness => {
-            kind == SUB_REVIEWER_KIND || (kind != "gate" && crate::daemon::subchats::kind::KINDS.contains(&kind))
-        }
+        AccountKind::Harness => kind != "gate",
         _ => true,
     }
 }
@@ -286,7 +282,7 @@ pub fn resolve_with(
                     break;
                 }
                 Some(a) if a.kind == AccountKind::Harness => {
-                    log::warn!("[routing] the {kind} rule names account {id}, a Google account that kind may not run on; falling through")
+                    log::warn!("[routing] the {kind} rule names account {id}, a Google or ChatGPT account that kind may not run on; falling through")
                 }
                 Some(_) => log::warn!("[routing] the {kind} rule names account {id}, an API-credit account no rule may use; falling through"),
                 None => log::warn!("[routing] the {kind} rule names account {id}, which no longer exists; falling through"),
@@ -447,21 +443,21 @@ fn rule_tier(sources: &FieldSources) -> Source {
 }
 
 /// Said when a routed account is one no rule may use.
-pub const UNROUTABLE_NOTE: &str =
-    "a routing rule never moves a chat onto an API-credit or Google account, so the account it named is not used";
+pub const UNROUTABLE_NOTE: &str = "a routing rule never moves a chat onto an API-credit account, so the account it named is not used";
 
 /// Backstop for the callers that start a chat the app picked an account for (`start_session`'s
 /// new chat, "Turn into a project", `spawn_chat`): an account a RULE chose that is an
-/// API-credit or Google (Harness) one is dropped, so the chat keeps the account it would
-/// have run on without a rule. `resolve_with` already skips those accounts, this holds the
-/// subscription-only guard if that ever changes. An account the caller picked by hand is
-/// left alone: that is Joe's choice, guarded where the chat spawns.
+/// API-credit one is dropped, so the chat keeps the account it would have run on without a
+/// rule. `resolve_with` already skips that account, this holds the subscription-only guard
+/// if that ever changes. A Google or ChatGPT account a rule names for a chat stays (see
+/// [`rule_may_name`]). An account the caller picked by hand is left alone: that is Joe's
+/// choice, guarded where the chat spawns.
 pub fn drop_unroutable(r: &mut Resolved, accounts: &[Account]) {
     if r.sources.account == Source::Explicit {
         return;
     }
     let Some(id) = r.account_id.as_deref() else { return };
-    if accounts.iter().any(|a| a.id == id && (a.kind == AccountKind::ApiCredit || a.kind == AccountKind::Harness)) {
+    if accounts.iter().any(|a| a.id == id && a.kind == AccountKind::ApiCredit) {
         r.account_id = None;
         r.sources.account = Source::Default;
         r.source = rule_tier(&r.sources);
