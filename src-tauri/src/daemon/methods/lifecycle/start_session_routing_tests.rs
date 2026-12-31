@@ -61,7 +61,7 @@ fn a_new_chat_with_no_account_picked_takes_the_new_chat_rules_account() {
     let _data = TempDataDir::new();
     let st = state_with(&[("new_chat", on("max-2"))], &subs());
     let mut p = params(None, None);
-    let applied = route_new_chat(&st, &mut p, false).expect("a rule applied");
+    let applied = route_new_chat(&st, &mut p, false).unwrap().expect("a rule applied");
     assert_eq!(p.account_id.as_deref(), Some("max-2"));
     assert_eq!(applied.kind, "new_chat");
     assert_eq!((p.model.as_str(), p.effort.as_str()), ("opus", "high"), "what the picker sent is Joe's pick, the rule does not override it");
@@ -72,7 +72,7 @@ fn an_account_picked_by_hand_beats_the_rule() {
     let _data = TempDataDir::new();
     let st = state_with(&[("new_chat", on("max-2"))], &subs());
     let mut p = params(Some("max-1"), None);
-    route_new_chat(&st, &mut p, false);
+    route_new_chat(&st, &mut p, false).unwrap();
     assert_eq!(p.account_id.as_deref(), Some("max-1"));
 }
 
@@ -81,7 +81,7 @@ fn a_chat_that_starts_with_subchats_on_follows_the_main_chat_rule() {
     let _data = TempDataDir::new();
     let st = state_with(&[("new_chat", on("max-1")), ("main_chat", on("max-2"))], &subs());
     let mut p = params(None, None);
-    let applied = route_new_chat(&st, &mut p, true).expect("a rule applied");
+    let applied = route_new_chat(&st, &mut p, true).unwrap().expect("a rule applied");
     assert_eq!((p.account_id.as_deref(), applied.kind.as_str()), (Some("max-2"), "main_chat"));
 }
 
@@ -90,10 +90,10 @@ fn a_resume_and_a_kind_with_no_rule_are_left_exactly_as_sent() {
     let _data = TempDataDir::new();
     let st = state_with(&[("new_chat", on("max-2"))], &subs());
     let mut resumed = params(None, Some("old-chat"));
-    assert!(route_new_chat(&st, &mut resumed, false).is_none());
+    assert!(route_new_chat(&st, &mut resumed, false).unwrap().is_none());
     assert_eq!(resumed.account_id, None, "a resume continues a chat, no rule moves it");
     let mut plain = params(None, None);
-    assert!(route_new_chat(&st, &mut plain, true).is_none(), "no main_chat rule here");
+    assert!(route_new_chat(&st, &mut plain, true).unwrap().is_none(), "no main_chat rule here");
     assert_eq!((plain.account_id, plain.model.as_str(), plain.effort.as_str()), (None, "opus", "high"));
 }
 
@@ -102,7 +102,7 @@ fn a_rule_naming_an_api_credit_account_never_moves_the_chat_there() {
     let _data = TempDataDir::new();
     let st = state_with(&[("new_chat", on("odd"))], &[account("odd", AccountKind::ApiCredit), account("max-1", AccountKind::Subscription)]);
     let mut p = params(None, None);
-    route_new_chat(&st, &mut p, false);
+    route_new_chat(&st, &mut p, false).unwrap();
     assert_eq!(p.account_id, None, "the chat stays on the account it would have run on");
 }
 
@@ -120,8 +120,22 @@ fn a_rule_naming_a_google_account_moves_the_chat_there_on_the_accounts_own_model
     for kind in ["new_chat", "main_chat"] {
         let st = state_with(&[(kind, RouteRule { account_id: Some("g1".into()), ..Default::default() })], &[g.clone(), account("max-1", AccountKind::Subscription)]);
         let mut p = params(None, None);
-        route_new_chat(&st, &mut p, kind == "main_chat").expect("a rule applied");
+        route_new_chat(&st, &mut p, kind == "main_chat").unwrap().expect("a rule applied");
         assert_eq!(p.account_id.as_deref(), Some("g1"), "{kind}");
         assert_eq!((p.model.as_str(), p.effort.as_str()), ("gemini-4-hydrogen", "medium"), "{kind}: not the picker's opus/high");
     }
+}
+
+/// A Google account with no model and no default cannot run a chat: the start fails with that
+/// account's own error, never a Claude tier id on it.
+#[test]
+fn a_rule_naming_a_google_account_with_no_model_fails_the_start() {
+    let _data = TempDataDir::new();
+    let g = account("g1", AccountKind::Harness);
+    let st = state_with(&[("new_chat", RouteRule { account_id: Some("g1".into()), ..Default::default() })], &[g, account("max-1", AccountKind::Subscription)]);
+    let mut p = params(None, None);
+    p.model = String::new();
+    let err = route_new_chat(&st, &mut p, false).expect_err("no model on g1");
+    assert!(err.contains("g1"), "{err}");
+    assert_eq!(p.account_id, None, "nothing was changed on the params");
 }

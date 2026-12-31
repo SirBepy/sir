@@ -428,7 +428,7 @@ fn route_successor(
         ..inherited.clone()
     };
     let kind = crate::daemon::methods::spawn_chat::plain_kind(true);
-    let Some(routed) = crate::daemon::methods::spawn_chat::route_started(state, folder, kind, &chat, None, None, None, true) else {
+    let Some(routed) = crate::daemon::methods::spawn_chat::route_started(state, folder, kind, &chat, None, None, None, true).map_err(refused)? else {
         return Ok(None);
     };
     let moved = routed.account_id.as_deref().is_some_and(|id| Some(id) != account);

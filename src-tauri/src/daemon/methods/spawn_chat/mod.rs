@@ -222,7 +222,7 @@ pub(crate) async fn spawn_chat_routed(
         }
         None => {
             let kind = plain_kind(respawn && inherited.subchats_on);
-            let r = route_plain(state, &target_cwd, kind, &inherited, None, model, effort, respawn);
+            let r = route_plain(state, &target_cwd, kind, &inherited, None, model, effort, respawn)?;
             *routed = r.applied;
             (r.model, r.effort, r.account_id)
         }

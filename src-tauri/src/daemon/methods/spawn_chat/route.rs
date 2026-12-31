@@ -43,7 +43,7 @@ pub(crate) fn route_plain(
     model: Option<&str>,
     effort: Option<&str>,
     respawn: bool,
-) -> PlainRoute {
+) -> Result<PlainRoute, String> {
     let settings = state.settings.snapshot();
     let project = routing::project_for(&settings, cwd);
     if !routing::has_rules(&settings, project, kind) {
@@ -62,7 +62,7 @@ pub(crate) fn route_plain(
                 }
             }
         }
-        return PlainRoute { model, effort, account_id: None, applied: None };
+        return Ok(PlainRoute { model, effort, account_id: None, applied: None });
     }
     let accounts = crate::accounts::load_registry();
     fn nonblank(v: &str) -> Option<&str> {
@@ -79,15 +79,17 @@ pub(crate) fn route_plain(
     // A rule that put the chat on a Google or ChatGPT account: the Claude tier the app would default
     // to is no model there, so the account's own default model and an effort it offers are used.
     let harness = r.account_id.as_deref().filter(|_| r.sources.account != routing::Source::Explicit).and_then(|id| accounts.iter().find(|a| a.id == id && a.is_harness()));
-    let (model, effort) = match harness.and_then(|a| crate::daemon::subchats::spawn::harness_launch(a, r.model.as_deref(), r.effort.as_deref(), r.sources.model, false).ok()) {
-        Some((model, effort, notes)) => {
+    // Its Err is the spawn's: an account with no usable model must not fall back to a Claude tier id.
+    let (model, effort) = match harness {
+        Some(a) => {
+            let (model, effort, notes) = crate::daemon::subchats::spawn::harness_launch(a, r.model.as_deref(), r.effort.as_deref(), r.sources.model, false)?;
             r.notes.extend(notes);
             (model, effort)
         }
         None => resolve_model_effort(state, cwd, r.model.as_deref(), r.effort.as_deref(), inherited, respawn),
     };
     let applied = Applied::of(kind, &r, &model, &effort, Vec::new());
-    PlainRoute { model, effort, account_id: r.account_id, applied }
+    Ok(PlainRoute { model, effort, account_id: r.account_id, applied })
 }
 
 /// [`route_plain`] for a chat the app starts itself (`start_session`'s new chat, "Turn
@@ -102,13 +104,13 @@ pub(crate) fn route_started(
     model: Option<&str>,
     effort: Option<&str>,
     respawn: bool,
-) -> Option<PlainRoute> {
+) -> Result<Option<PlainRoute>, String> {
     let settings = state.settings.snapshot();
     let project = routing::project_for(&settings, cwd);
     if !routing::has_rules(&settings, project, kind) {
-        return None;
+        return Ok(None);
     }
-    Some(route_plain(state, cwd, kind, inherited, explicit_account, model, effort, respawn))
+    route_plain(state, cwd, kind, inherited, explicit_account, model, effort, respawn).map(Some)
 }
 
 #[cfg(test)]

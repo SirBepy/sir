@@ -99,21 +99,23 @@ pub(super) fn bind_remote_resume_account(state: &DaemonState, transport: &Transp
 /// effort it always sends) beats a rule; a rule fills what was left open and clamps a pick
 /// to the range set for the kind. A resume continues an existing chat and is never routed.
 /// With no rule for the kind `p` stays exactly as it came.
-pub(super) fn route_new_chat(state: &Arc<DaemonState>, p: &mut StartSessionParams, subchats_on: bool) -> Option<crate::routing::Applied> {
+pub(super) fn route_new_chat(state: &Arc<DaemonState>, p: &mut StartSessionParams, subchats_on: bool) -> Result<Option<crate::routing::Applied>, String> {
     if p.resume_id.is_some() {
-        return None;
+        return Ok(None);
     }
     let named = Some(p.model.as_str()).filter(|m| !m.trim().is_empty());
     let effort = Some(p.effort.as_str()).filter(|e| !e.trim().is_empty());
     let inherited = crate::sessions::chat_config::ChatConfig { account_id: p.account_id.clone().unwrap_or_default(), ..Default::default() };
     let kind = crate::daemon::methods::spawn_chat::plain_kind(subchats_on);
-    let routed = crate::daemon::methods::spawn_chat::route_started(state, &p.cwd, kind, &inherited, p.account_id.as_deref(), named, effort, false)?;
+    let Some(routed) = crate::daemon::methods::spawn_chat::route_started(state, &p.cwd, kind, &inherited, p.account_id.as_deref(), named, effort, false)? else {
+        return Ok(None);
+    };
     p.model = routed.model;
     p.effort = routed.effort;
     if routed.account_id.is_some() {
         p.account_id = routed.account_id;
     }
-    routed.applied
+    Ok(routed.applied)
 }
 
 pub(super) async fn start_session(
@@ -170,7 +172,7 @@ pub(super) async fn start_session(
         return Err(RpcError::invalid_params("unknown cwd".to_string()));
     }
     bind_remote_resume_account(&state, &ctx.transport, &mut p);
-    let routed = route_new_chat(&state, &mut p, subchats_on);
+    let routed = route_new_chat(&state, &mut p, subchats_on).map_err(RpcError::invalid_params)?;
     let cwd = p.cwd.clone();
     let model = p.model.clone();
     let effort = p.effort.clone();
