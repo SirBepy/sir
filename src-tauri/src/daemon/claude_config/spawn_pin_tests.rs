@@ -98,7 +98,7 @@ fn a_claude_chat_keeps_the_rest_of_the_daemons_env() {
 fn written(sub: bool, answer_only: bool) -> (String, Value) {
     static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let turn = format!("spawn-pin-{}-{}", std::process::id(), CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
-    let path = super::write_hook_settings(&turn, "pin-chat", serde_json::Map::new(), sub, answer_only, false).expect("settings file written");
+    let path = super::write_hook_settings(&turn, "pin-chat", serde_json::Map::new(), sub, answer_only, false, false).expect("settings file written");
     let text = std::fs::read_to_string(&path).unwrap();
     let _ = std::fs::remove_file(&path);
     let v = serde_json::from_str(&text).unwrap();

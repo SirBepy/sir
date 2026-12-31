@@ -73,6 +73,7 @@ mod schedule;
 mod secret;
 mod autopilot_pick;
 mod voice_guard;
+mod jarvis_notes_guard;
 mod voice_report;
 mod secret_capture;
 mod main_chat_retro;

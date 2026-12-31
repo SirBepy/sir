@@ -20,7 +20,8 @@ use std::sync::{Arc, Mutex};
 pub(crate) const APPROVE: &str = "Approve";
 pub(crate) const REJECT: &str = "Reject";
 const CARD_KIND: &str = "jarvis_note_proposal";
-const FILE: &str = "notes.md";
+/// Also the name `hooks_server::jarvis_notes_guard` keeps Jarvis's own file tools away from.
+pub(crate) const FILE: &str = "notes.md";
 const TEXT_CAP: usize = 500;
 const SOURCE_CAP: usize = 200;
 const HEADER: &str = "# Jarvis notes\n\nWritten by the Conductor daemon only: Jarvis changes this file with its `jarvis_note` tool and never by editing it. One numbered note per line, ending with the message it rests on. Changing or removing a note waits for Joe's approval.\n";

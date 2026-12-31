@@ -69,6 +69,7 @@ pub(crate) fn write_hook_settings(
     sub: bool,
     answer_only: bool,
     auto_memory_off: bool,
+    jarvis: bool,
 ) -> Option<PathBuf> {
     let dir = crate::settings::paths::mcp_temp_dir().ok()?;
     // Both --max-time AND the hook's `timeout` field MUST out-wait the daemon's
@@ -191,9 +192,11 @@ pub(crate) fn write_hook_settings(
             ]
         }
     });
-    if sub {
+    // Jarvis is no sub, but its memory file may only change through `jarvis_note`
+    // (`hooks_server::jarvis_notes_guard`), so its file and shell tools take the same round trip.
+    if sub || jarvis {
         if let Some(pre) = config["hooks"]["PreToolUse"].as_array_mut() {
-            let (matcher, command) = if answer_only {
+            let (matcher, command) = if sub && answer_only {
                 ("*", locked_guard_command)
             } else {
                 ("Edit|Write|NotebookEdit|MultiEdit|Bash|PowerShell|Monitor", sub_write_guard_command)
@@ -253,7 +256,7 @@ mod tests {
         let _data = crate::daemon::subchats::TempDataDir::new();
         for sub in [false, true] {
             let turn = format!("hook-settings-cap-test-{}-{sub}", std::process::id());
-            let path = write_hook_settings(&turn, "tracking", serde_json::Map::new(), sub, false, false).expect("settings file written");
+            let path = write_hook_settings(&turn, "tracking", serde_json::Map::new(), sub, false, false, false).expect("settings file written");
             let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
             let _ = std::fs::remove_file(&path);
             assert_eq!(v["bashOutputMaxChars"], 12_000, "sub={sub}");
@@ -270,7 +273,7 @@ mod tests {
         let mut skills = serde_json::Map::new();
         skills.insert("skillOverrides".into(), serde_json::json!({ "figma-tiles": "off" }));
         let turn = format!("hook-settings-test-{}", std::process::id());
-        let path = write_hook_settings(&turn, "tracking", skills, false, false, false).expect("settings file written");
+        let path = write_hook_settings(&turn, "tracking", skills, false, false, false, false).expect("settings file written");
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let _ = std::fs::remove_file(&path);
         assert_eq!(v["skillOverrides"]["figma-tiles"], "off");
@@ -285,7 +288,7 @@ mod tests {
         settings.extra.insert(crate::daemon::brain::SETTING_KEY.into(), serde_json::json!(brain_switch));
         let brain_on = crate::daemon::brain::is_on(&settings, &chat_skills, user_plugins.as_object().unwrap());
         let turn = format!("hook-settings-memory-{}-{}", std::process::id(), CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
-        let path = write_hook_settings(&turn, "tracking", chat_skills, false, false, brain_on).expect("settings file written");
+        let path = write_hook_settings(&turn, "tracking", chat_skills, false, false, brain_on, false).expect("settings file written");
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let _ = std::fs::remove_file(&path);
         v
@@ -356,6 +359,10 @@ mod tests {
     }
 
     fn matchers_for(sub: bool, answer_only: bool) -> Vec<String> {
+        matchers_for_role(sub, answer_only, false)
+    }
+
+    fn matchers_for_role(sub: bool, answer_only: bool, jarvis: bool) -> Vec<String> {
         // A data folder of its own: a parallel test that swaps `CC_DATA_DIR` and drops its
         // folder made the write fail here.
         let _data = crate::daemon::subchats::TempDataDir::new();
@@ -363,7 +370,7 @@ mod tests {
         // file another was about to read.
         static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let turn = format!("hook-settings-sub-{sub}-{}-{}", std::process::id(), CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
-        let path = write_hook_settings(&turn, "tracking", serde_json::Map::new(), sub, answer_only, false).expect("settings file written");
+        let path = write_hook_settings(&turn, "tracking", serde_json::Map::new(), sub, answer_only, false, jarvis).expect("settings file written");
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let _ = std::fs::remove_file(&path);
         v["hooks"]["PreToolUse"].as_array().unwrap().iter().map(|e| e["matcher"].as_str().unwrap_or("").to_string()).collect()
@@ -374,6 +381,15 @@ mod tests {
     fn only_a_sub_gets_the_edit_guard_hook() {
         assert!(pre_tool_matchers(true).iter().any(|m| m.contains("Edit") && m.contains("Write") && m.contains("NotebookEdit")));
         assert!(!pre_tool_matchers(false).iter().any(|m| m.contains("Write")), "mode off adds no hook");
+    }
+
+    // Jarvis's memory file is guarded by the same hook, so Jarvis (no sub) gets it on its file and shell tools.
+    #[test]
+    fn jarvis_gets_the_edit_guard_hook_and_a_jarvis_sub_gets_it_once() {
+        let has_guard = |m: &String| m.contains("Edit") && m.contains("Write") && m.contains("NotebookEdit") && m.contains("MultiEdit") && m.contains("Bash") && m.contains("PowerShell");
+        assert_eq!(matchers_for_role(false, false, true).iter().filter(|m| has_guard(m)).count(), 1);
+        assert_eq!(matchers_for_role(true, false, true).iter().filter(|m| has_guard(m)).count(), 1, "a sub that carries the flag adds no second entry");
+        assert!(!matchers_for_role(false, false, false).iter().any(has_guard));
     }
 
     // A sub woken only to answer a sibling is gated on every tool, MCP ones included.

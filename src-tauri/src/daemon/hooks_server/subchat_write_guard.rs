@@ -47,6 +47,15 @@ pub(super) fn decide(ctx: &HookCtx, body: &Value) -> Value {
     if asks::is_answering(session_id) && !ANSWER_ROUND_TOOLS.contains(&tool) {
         return deny_decision(asks::ANSWER_ROUND_REFUSAL);
     }
+    // Jarvis's memory file changes only through `jarvis_note`, so its own file and shell tools are
+    // kept off it. Jarvis is not a sub: `write_hook_settings` registers this hook for it too.
+    if state_is_jarvis(&ctx.state, session_id) {
+        if let (Ok(home), Some(input)) = (crate::daemon::methods::jarvis::jarvis_home_path(), body.get("tool_input")) {
+            if let Some(why) = super::jarvis_notes_guard::refusal(&home, tool, input) {
+                return deny_decision(why);
+            }
+        }
+    }
     // A shell call is checked for a publish command here as well as in the permission
     // relay: with the user's own allow rule (`Bash(git push*)`) or auto mode, Claude
     // Code never asks the relay, but a PreToolUse hook always runs.
@@ -65,6 +74,10 @@ pub(super) fn decide(ctx: &HookCtx, body: &Value) -> Value {
         WriteCheck::ReadOnly => deny_decision(writers::READ_ONLY_REFUSAL),
         WriteCheck::Wait { holder } => deny_decision(&writers::wait_refusal(&holder)),
     }
+}
+
+fn state_is_jarvis(state: &crate::daemon::state::DaemonState, session_id: &str) -> bool {
+    state.registry.get(session_id).is_some_and(|i| i.jarvis)
 }
 
 /// What a refused sub is told. A gate sub is the one sub allowed to publish work
@@ -237,6 +250,31 @@ mod tests {
             assert_eq!(run("ph-sub", tool, "git status"), json!({}), "a non-push shell call passes");
             assert_eq!(run("ph-plain", tool, "git push"), json!({}), "a plain chat is untouched");
         }
+    }
+
+    // pc-2080: Jarvis changes its memory only through `jarvis_note`, so a direct edit of the file is
+    // refused for the Jarvis session and for no other chat.
+    #[test]
+    fn jarvis_is_refused_a_direct_write_of_its_notes_file_and_no_other_chat_is() {
+        let _data = TempDataDir::new();
+        let (_d, root) = test_repo::init();
+        let c = ctx();
+        c.state.registry.upsert_interactive("jv-jarvis", &root, "proj", "2026-12-31T00:00:00Z");
+        c.state.registry.set_jarvis("jv-jarvis", true);
+        c.state.registry.upsert_interactive("jv-plain", &root, "proj", "2026-12-31T00:00:00Z");
+        let notes = crate::daemon::methods::jarvis::jarvis_home_path().unwrap().join("notes.md").to_string_lossy().to_string();
+        let file = |sid: &str, tool: &str, key: &str, path: &str| decide(&c, &json!({"session_id": sid, "tool_name": tool, "tool_input": {key: path}}));
+        for tool in ["Edit", "Write", "MultiEdit"] {
+            let why = denied(&file("jv-jarvis", tool, "file_path", &notes)).unwrap_or_else(|| panic!("{tool} must be refused")).to_string();
+            assert!(why.contains("jarvis_note"), "{why}");
+            assert_eq!(file("jv-plain", tool, "file_path", &notes), json!({}), "{tool}: a plain chat is none of this guard's business");
+            assert_eq!(file("jv-jarvis", tool, "file_path", "C:/proj/src/main.rs"), json!({}), "{tool}: Jarvis edits other files freely");
+        }
+        assert!(denied(&file("jv-jarvis", "NotebookEdit", "notebook_path", &notes)).is_some());
+        let shell = |sid: &str, cmd: &str| decide(&c, &json!({"session_id": sid, "tool_name": "Bash", "tool_input": {"command": cmd}}));
+        assert!(denied(&shell("jv-jarvis", "echo x >> notes.md")).is_some());
+        assert_eq!(shell("jv-jarvis", "cat notes.md"), json!({}), "reading stays open");
+        assert_eq!(shell("jv-plain", "echo x >> notes.md"), json!({}));
     }
 
     #[test]

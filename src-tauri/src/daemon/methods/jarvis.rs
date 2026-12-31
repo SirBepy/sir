@@ -183,11 +183,14 @@ fn err_to_rpc(e: LifecycleError) -> RpcError {
 /// or wedge the sessions UI; it just shows up as an ordinary project named
 /// "jarvis-home" until a later chunk special-cases it in the frontend.
 pub(super) fn jarvis_home_dir() -> Result<std::path::PathBuf, RpcError> {
-    let dir = crate::settings::paths::data_dir()
-        .map_err(|e| RpcError::internal(e.to_string()))?
-        .join("jarvis-home");
+    let dir = jarvis_home_path().map_err(|e| RpcError::internal(e.to_string()))?;
     std::fs::create_dir_all(&dir).map_err(|e| RpcError::internal(e.to_string()))?;
     Ok(dir)
+}
+
+/// Where Jarvis's folder is, without creating it (the PreToolUse guard only compares paths).
+pub(crate) fn jarvis_home_path() -> anyhow::Result<std::path::PathBuf> {
+    crate::settings::paths::data_dir().map(|d| d.join("jarvis-home"))
 }
 
 /// Jarvis is the one main chat for every project: its "Use subchats" mode is on from the first

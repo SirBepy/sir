@@ -276,7 +276,7 @@ async fn spawn_session_inner(
         crate::daemon::brain::is_on(&settings, &skills, &user_plugins)
     };
     // A voice-notes sub's guard sees every tool, MCP ones included: it is the third layer of its lock.
-    let hook_settings_path = write_hook_settings(&turn_id, &session_id, skills, role.is_sub(), role.answer_only || role.voice, auto_memory_off);
+    let hook_settings_path = write_hook_settings(&turn_id, &session_id, skills, role.is_sub(), role.answer_only || role.voice, auto_memory_off, is_jarvis);
 
     let claude = crate::util::claude_bin::resolve()
         .map_err(|e| LifecycleError::ClaudeNotFound(e.to_string()))?;
