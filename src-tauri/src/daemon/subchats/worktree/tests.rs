@@ -2479,6 +2479,88 @@ node_modules/
         assert!(branch_exists(&root, &info.branch), "the branch is never deleted");
     }
 
+    // ---- holders with no row, no hold, no merge and no closed mark (pc-2070) ----
+
+    /// A holder with a real tree and branch, no registry row and no closed mark.
+    fn unmarked_orphan(root: &Path) -> WorktreeInfo {
+        let sid = uuid::Uuid::new_v4().to_string();
+        let Ok(Prepare::Ready(p)) = prepare(root, &sid) else { panic!("a scratch repo can have a worktree") };
+        assert!(!holder_of(&p.info).unwrap().join(CLOSED_MARK).exists());
+        p.info
+    }
+
+    fn after_a_week() -> std::time::SystemTime {
+        std::time::SystemTime::now() + ROWLESS_UNMARKED_IDLE + Duration::from_secs(3600)
+    }
+
+    /// 2026-12-26: 11 of 71 holders had a tree and no row and no `closed` file, which no sweep
+    /// ever retried. Clean and merged, a week untouched: it goes, the branch stays.
+    #[test]
+    fn a_rowless_unmarked_clean_merged_holder_past_a_week_is_removed_and_its_branch_stays() {
+        let _data = TempDataDir::new();
+        let (_d, root) = test_repo::init();
+        let info = unmarked_orphan(&root);
+        let (holder, wts) = (holder_of(&info).unwrap(), root.join(".claude").join("worktrees"));
+        let st = state();
+        sweep_orphans(&st, &[wts], after_a_week());
+        assert!(!holder.exists(), "nothing names it, a week passed, nothing of its own is in it");
+        assert!(branch_exists(&root, &info.branch), "the branch is never deleted");
+    }
+
+    #[test]
+    fn a_rowless_unmarked_holder_untouched_for_less_than_a_week_stays() {
+        let _data = TempDataDir::new();
+        let (_d, root) = test_repo::init();
+        let info = unmarked_orphan(&root);
+        let (holder, wts) = (holder_of(&info).unwrap(), root.join(".claude").join("worktrees"));
+        let st = state();
+        sweep_orphans(&st, &[wts.clone()], std::time::SystemTime::now() + Duration::from_secs(6 * 24 * 3600));
+        assert!(holder.is_dir(), "6 days is a sub that may still be wanted");
+        sweep_orphans(&st, &[wts], std::time::SystemTime::now());
+        assert!(holder.is_dir());
+    }
+
+    #[test]
+    fn a_rowless_unmarked_holder_with_uncommitted_work_stays_however_old() {
+        let _data = TempDataDir::new();
+        let (_d, root) = test_repo::init();
+        let wts = root.join(".claude").join("worktrees");
+        let st = state();
+
+        let edited = unmarked_orphan(&root);
+        std::fs::write(Path::new(&edited.path).join("base.txt"), "edited\n").unwrap();
+        let loose = unmarked_orphan(&root);
+        std::fs::write(Path::new(&loose.path).join("notes.txt"), "mine\n").unwrap();
+
+        sweep_orphans(&st, &[wts], after_a_week());
+        assert_eq!(read(&Path::new(&edited.path).join("base.txt")), "edited\n", "a tracked edit keeps the tree");
+        assert_eq!(read(&Path::new(&loose.path).join("notes.txt")), "mine\n", "a file git does not ignore keeps the tree");
+    }
+
+    /// The branch would hold the commits, but nothing confirmed the sub was meant to be dropped.
+    #[test]
+    fn a_rowless_unmarked_holder_whose_branch_is_not_merged_stays() {
+        let _data = TempDataDir::new();
+        let (_d, root) = test_repo::init();
+        let info = unmarked_orphan(&root);
+        commit_file(Path::new(&info.path), "work.txt", "unmerged\n");
+        let (holder, wts) = (holder_of(&info).unwrap(), root.join(".claude").join("worktrees"));
+        let st = state();
+        sweep_orphans(&st, &[wts], after_a_week());
+        assert!(holder.is_dir() && Path::new(&info.path).join("work.txt").is_file(), "an unmerged sub keeps its tree");
+    }
+
+    #[test]
+    fn an_unmarked_holder_a_row_names_is_never_taken_by_the_orphan_sweep() {
+        let _data = TempDataDir::new();
+        let (_d, root) = test_repo::init();
+        let st = state();
+        let (_id, info) = new_sub(&st, "named", &root);
+        let wts = root.join(".claude").join("worktrees");
+        sweep_orphans(&st, &[wts], after_a_week());
+        assert!(Path::new(&info.path).is_dir(), "the registry path owns a sub that has a row");
+    }
+
     // ---- closed folders whose repo has a submodule (R1 of docs/design/worktree-storage/plan.md) ----
 
     /// A closed, unnamed holder whose tree has the module `mod` set up and clean, at the commit

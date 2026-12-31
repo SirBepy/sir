@@ -152,7 +152,7 @@ pub(super) fn holder_is_idle(state: &DaemonState, root: &Path, name: &str) -> bo
 /// folder inside it, no held start and no pending merge for a sub of that name. Only
 /// its build folder is ever freed on this say (`build_target::sweep_idle` also wants it
 /// unwritten for the idle time); the tree and its branch stay.
-fn rowless_holder_idle(rows: &[crate::types::Instance], root: &Path, name: &str) -> bool {
+pub(super) fn rowless_holder_idle(rows: &[crate::types::Instance], root: &Path, name: &str) -> bool {
     let named = |id: &str| format!("sub-{}", short_id(id)) == name;
     !named_by_a_row(rows, &root.join(name), name)
         && !super::super::held::all().iter().any(|h| named(&h.sub_id))

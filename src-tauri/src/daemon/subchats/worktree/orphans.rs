@@ -27,7 +27,14 @@ pub(in crate::daemon::subchats) enum Orphan {
     Kept(String),
 }
 
-/// Removes every closed, idle holder under each of `roots` that no registry row names.
+/// How long a holder with no closed mark and nothing naming it (no row, no held start, no
+/// pending merge) must go untouched before the sweep treats it as closed (pc-2070): on
+/// 2026-12-26, 11 of 71 holders had a tree and no row and no mark, which no other sweep walks.
+/// Long on purpose: the mark's absence says no end was ever recorded, so only time says it is over.
+pub(super) const ROWLESS_UNMARKED_IDLE: Duration = Duration::from_secs(7 * 24 * 3600);
+
+/// Removes every closed, idle holder under each of `roots` that no registry row names, and
+/// every holder nothing names that sat untouched for [`ROWLESS_UNMARKED_IDLE`] without a mark.
 /// Only folders directly under a `.claude/worktrees` root are ever deleted.
 pub(in crate::daemon::subchats) fn sweep_orphans(state: &DaemonState, roots: &[PathBuf], now: std::time::SystemTime) {
     let rows = state.registry.list();
@@ -36,12 +43,15 @@ pub(in crate::daemon::subchats) fn sweep_orphans(state: &DaemonState, roots: &[P
         for entry in entries.flatten() {
             let holder = entry.path();
             let Some(name) = holder.file_name().and_then(|n| n.to_str()).map(str::to_string) else { continue };
-            if !name.starts_with("sub-") || !holder.join(CLOSED_MARK).is_file() {
+            if !name.starts_with("sub-") {
                 continue;
             }
-            let aged = std::fs::metadata(holder.join(CLOSED_MARK))
-                .and_then(|m| m.modified())
-                .is_ok_and(|t| now.duration_since(t).is_ok_and(|age| age >= TARGET_IDLE));
+            let mark = holder.join(CLOSED_MARK);
+            if !mark.is_file() {
+                sweep_unmarked(&rows, root, &holder, &name, now);
+                continue;
+            }
+            let aged = std::fs::metadata(&mark).and_then(|m| m.modified()).is_ok_and(|t| now.duration_since(t).is_ok_and(|age| age >= TARGET_IDLE));
             if !aged || named_by_a_row(&rows, &holder, &name) {
                 continue;
             }
@@ -51,6 +61,47 @@ pub(in crate::daemon::subchats) fn sweep_orphans(state: &DaemonState, roots: &[P
             }
         }
     }
+}
+
+/// A holder with no closed mark that nothing names and nothing wrote in for a week is judged
+/// like a closed one (`tree_loses_nothing`), and additionally goes only when its branch is
+/// already in another local branch: a mark-less holder was never confirmed finished, so an
+/// unmerged sub keeps its tree (the branch alone would hold the work, but nothing here knows
+/// it was meant to be dropped).
+fn sweep_unmarked(rows: &[crate::types::Instance], root: &Path, holder: &Path, name: &str, now: std::time::SystemTime) {
+    if !rowless_holder_idle(rows, root, name) || !build_target::quiet_for(holder, now, ROWLESS_UNMARKED_IDLE) {
+        return;
+    }
+    match remove_unmarked(root, holder) {
+        Orphan::Removed => log::info!("subchats: removed the worktree folder {} that no sub row, hold or merge names and nothing wrote in for a week", holder.display()),
+        Orphan::Kept(why) => log::warn!("subchats: unmarked worktree folder {} stays: {why}", holder.display()),
+    }
+}
+
+/// [`remove_orphan`] for a holder without a closed mark: first requires its branch to be merged.
+fn remove_unmarked(root: &Path, holder: &Path) -> Orphan {
+    let id = holder.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("sub-")).unwrap_or_default();
+    let Some(repo) = root.parent().and_then(Path::parent).filter(|r| r.join(".git").exists()) else {
+        return Orphan::Kept("no repository sits above its worktrees folder".into());
+    };
+    let branch = format!("sub/{id}");
+    if !branch_exists(repo, &branch) {
+        return Orphan::Kept(format!("branch {branch} is gone, so there is nothing to compare its tree with"));
+    }
+    if !branch_merged_elsewhere(repo, &branch) {
+        return Orphan::Kept(format!("branch {branch} is not merged into another branch"));
+    }
+    remove_orphan(root, holder)
+}
+
+/// Whether some local branch other than a sub's own holds every commit of `branch`.
+fn branch_merged_elsewhere(repo: &Path, branch: &str) -> bool {
+    let tip = run(repo, &["rev-parse", "--verify", "--quiet", &branch_ref(branch)]);
+    if !tip.ok {
+        return false;
+    }
+    let containing = run(repo, &["for-each-ref", "--contains", tip.out.trim(), "--format=%(refname)", "refs/heads/"]);
+    containing.ok && containing.out.lines().map(str::trim).any(|r| !r.is_empty() && !r.starts_with("refs/heads/sub/"))
 }
 
 /// Whether any chat row names `holder` (`sub-<id>`), by its id or by a folder inside it,

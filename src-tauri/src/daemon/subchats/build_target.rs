@@ -153,7 +153,7 @@ pub(super) fn free_incremental(holder: &Path) -> Result<Incremental, String> {
 /// levels for `idle_for` before `now`. A build creates files in `deps`,
 /// `.fingerprint` and `build`, which moves those folders' mtimes; a clock that
 /// cannot be compared counts as not idle.
-fn quiet_for(target: &Path, now: SystemTime, idle_for: Duration) -> bool {
+pub(super) fn quiet_for(target: &Path, now: SystemTime, idle_for: Duration) -> bool {
     let mut newest: Option<SystemTime> = None;
     let mut stack = vec![(target.to_path_buf(), 0usize)];
     while let Some((dir, depth)) = stack.pop() {
