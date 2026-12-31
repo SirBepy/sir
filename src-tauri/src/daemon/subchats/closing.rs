@@ -533,8 +533,8 @@ pub async fn carry_to_successor(state: &Arc<DaemonState>, predecessor: &str, suc
 }
 
 /// What the predecessor's window kept per chat id and a respawn used to drop: the
-/// Ask threads and Answers state (the predecessor's close deletes them), the
-/// and the previews it pushed. Each step merges, so a re-run is safe.
+/// Ask threads and Answers state (the predecessor's close deletes them) and the
+/// previews it pushed. Each step merges, so a re-run is safe.
 pub(crate) fn carry_window_stores(old: &str, new: &str) {
     crate::ask::store::move_chat(old, new);
     crate::daemon::preview::rehome_session(old, new);
