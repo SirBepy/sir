@@ -32,6 +32,13 @@ const CLASSES = {
   respond_tiny_question: [PM],
   // An option pressed on another chat's question card (tiny-source.ts `sendPick`): the question card's own answer call.
   respond_question: [PM],
+  // Allow or Deny pressed on another project's permission card in the Feed (tiny-source.ts `answerPermission`): the same call the
+  // permission modal makes, with the chat's `session_id` as the answer target.
+  respond_permission: [PM],
+  // A masked-entry card answered in place on the Jarvis Feed (tiny-source.ts `answerSecret`). NEVER a PM row: a stolen phone token
+  // must not plant a credential, so the table gives it a machine-only `M` row (a visiting sub's home desktop forwarding to the
+  // host) and a phone has none. The phone's Feed card draws no input (feed-yesno.ts `isRemote()`), so it never calls this.
+  respond_secret: ["M", "a secret is typed on the desktop only; the row is machine-only (home to host), and the phone's card says to enter it on the desktop"],
   send_message: [PM],
   cancel_turn: [PM],
   context_status: [PM],
