@@ -395,25 +395,69 @@ pub fn delete_ref(repo: &Path, name: &str) {
 /// refs (which keep their objects alive) and bundle files. Only for a moment no
 /// bundle is being made or imported, such as daemon start.
 pub fn sweep_leftovers(repo: &Path) {
+    sweep(repo, None);
+}
+
+/// How old a scratch ref or bundle file must be before the all-repos start sweep may
+/// remove it. Another daemon (a test rig or `-dev` build sharing the same projects) can be
+/// mid-offload in a repo no record of this one names; a bundle takes seconds, so an hour
+/// leaves a wide margin while still clearing a crash's leftovers on the next start.
+pub const STALE_AFTER: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// [`sweep_leftovers`] for a repo another daemon may be working in: removes only the
+/// scratch refs and `*.bundle` files at least `min_age` old. Same trust boundary: only
+/// `refs/cc-bundle/*` and files under `.git/cc-bundles`, never another ref.
+pub fn sweep_stale_leftovers(repo: &Path, min_age: std::time::Duration) {
+    sweep(repo, Some(min_age));
+}
+
+/// True when `modified` is younger than `min_age`. A time in the future (clock skew) counts
+/// as young; a missing time counts as old, since the only alternative is never clearing a
+/// crash's leftovers.
+fn is_young(modified: Option<std::time::SystemTime>, min_age: std::time::Duration) -> bool {
+    match modified.map(|m| m.elapsed()) {
+        Some(Ok(age)) => age < min_age,
+        Some(Err(_)) => true,
+        None => false,
+    }
+}
+
+fn sweep(repo: &Path, min_age: Option<std::time::Duration>) {
     let refs = git_ok(repo, &["for-each-ref", "--format=%(refname)", BUNDLE_REF_PREFIX]).unwrap_or_default();
+    // A ref has no age of its own; the loose ref file's time is when `update-ref` wrote it,
+    // so it is the age since creation, not since last use. In the age-gated pass a ref with
+    // no readable loose file (packed by a gc or maintenance run, a reftable repo, an
+    // unresolvable git folder) is kept: its age is unknown, and deleting it could cut off
+    // another daemon's offload. It stays for a record-named sweep or a later gc'd-and-old pass.
+    let common = min_age.map(|_| git_common_dir(repo).ok());
     for name in refs.lines().map(str::trim).filter(|n| n.starts_with(BUNDLE_REF_PREFIX)) {
+        if let (Some(age), Some(common)) = (min_age, &common) {
+            let modified = common.as_ref().and_then(|c| std::fs::metadata(c.join(name)).and_then(|m| m.modified()).ok());
+            if modified.is_none() || is_young(modified, age) {
+                continue;
+            }
+        }
         let _ = git_ok(repo, &["update-ref", "-d", name]);
     }
     if let Ok(file) = scratch_file(repo, "probe") {
         if let Some(dir) = file.parent() {
             for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-                if entry.path().extension().is_some_and(|e| e == "bundle") {
-                    let _ = std::fs::remove_file(entry.path());
+                if !entry.path().extension().is_some_and(|e| e == "bundle") {
+                    continue;
                 }
+                if let Some(age) = min_age {
+                    if is_young(entry.metadata().and_then(|m| m.modified()).ok(), age) {
+                        continue;
+                    }
+                }
+                let _ = std::fs::remove_file(entry.path());
             }
         }
     }
 }
 
-/// A scratch file inside the repo's own git folder: it holds the project's
-/// source, so it keeps the repo's permissions rather than a shared temp dir's,
-/// and git never sees it as a working-tree file.
-pub(super) fn scratch_file(repo: &Path, kind: &str) -> Result<PathBuf, String> {
+/// The repo's shared git folder, as a drive path git can take back as an argument.
+fn git_common_dir(repo: &Path) -> Result<PathBuf, String> {
     let common = PathBuf::from(git_ok(repo, &["rev-parse", "--git-common-dir"])?);
     let common = if common.is_absolute() { common } else { repo.join(common) };
     // A `\\?\C:\...` path handed back to git as an argument becomes `//?/C:/...`,
@@ -423,6 +467,14 @@ pub(super) fn scratch_file(repo: &Path, kind: &str) -> Result<PathBuf, String> {
         Some(rest) if !rest.starts_with("UNC") => PathBuf::from(rest),
         _ => common,
     };
+    Ok(common)
+}
+
+/// A scratch file inside the repo's own git folder: it holds the project's
+/// source, so it keeps the repo's permissions rather than a shared temp dir's,
+/// and git never sees it as a working-tree file.
+pub(super) fn scratch_file(repo: &Path, kind: &str) -> Result<PathBuf, String> {
+    let common = git_common_dir(repo)?;
     let dir = common.join("cc-bundles");
     std::fs::create_dir_all(&dir).map_err(|e| format!("could not make {}: {e}", dir.display()))?;
     Ok(dir.join(format!("{kind}-{}.bundle", uuid::Uuid::new_v4().simple())))

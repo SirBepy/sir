@@ -40,13 +40,16 @@ pub fn machine_label(state: &crate::daemon::state::DaemonState, machine_id: &str
 /// records name (it is the home) and the ones its visiting subs work in (it is the
 /// host), and in every project repo `registered` names: a daemon killed in the middle of
 /// taking a copy for an offloaded sub leaves its `refs/cc-bundle/*` ref and temp index in a
-/// repo no record names yet (pc-1782). Nothing is making or importing a bundle yet.
+/// repo no record names yet (pc-1782). This process is making or importing nothing yet, but
+/// another daemon sharing the projects (a test rig, a `-dev` build) may be mid-offload in a
+/// registered repo, so that pass removes only what is older than `STALE_AFTER`; the repos
+/// this daemon's own records name are swept whole.
 pub fn sweep_at_start(registered: &[std::path::PathBuf]) {
     records::sweep_at_start();
     host::sweep_at_start();
     for repo in registered.iter().filter(|r| r.is_dir()) {
-        // `sweep_leftovers` touches only `refs/cc-bundle/*` and `*.bundle` under `.git/cc-bundles`.
-        git_sync::sweep_leftovers(repo);
+        // Touches only `refs/cc-bundle/*` and `*.bundle` under `.git/cc-bundles`, never another ref.
+        git_sync::sweep_stale_leftovers(repo, git_sync::STALE_AFTER);
     }
 }
 
@@ -102,6 +105,8 @@ mod tests {
         std::fs::write(&index, b"stale index").unwrap();
         std::fs::write(&other, b"not ours").unwrap();
         assert!(git_sync::resolve_commit(&repo, "refs/cc-bundle/stale").is_some());
+        age(&repo.join(".git").join("refs").join("cc-bundle").join("stale"));
+        age(&index);
 
         sweep_at_start(&[repo.clone(), repo.join("no-such-folder")]);
 
@@ -109,5 +114,53 @@ mod tests {
         assert!(!index.exists(), "the stale index is swept");
         assert!(git_sync::resolve_commit(&repo, "refs/heads/keep-me").is_some(), "another ref stays");
         assert!(other.exists(), "a file that is not a bundle scratch file stays");
+    }
+
+    /// Finding 6: another daemon sharing the projects may be mid-offload in a registered repo,
+    /// so the all-repos pass leaves a young bundle file and its ref alone.
+    #[test]
+    fn a_daemon_start_leaves_a_young_bundle_and_ref_of_a_registered_repo_alone() {
+        let _data = TempDataDir::new();
+        let pair = pair();
+        let repo = pair.home.clone();
+        git(&repo, &["update-ref", "refs/cc-bundle/live", "HEAD"]);
+        git(&repo, &["update-ref", "refs/cc-bundle/old", "HEAD"]);
+        age(&repo.join(".git").join("refs").join("cc-bundle").join("old"));
+        let dir = repo.join(".git").join("cc-bundles");
+        std::fs::create_dir_all(&dir).unwrap();
+        let young = dir.join("make-live.bundle");
+        let old = dir.join("make-old.bundle");
+        std::fs::write(&young, b"in flight").unwrap();
+        std::fs::write(&old, b"left by a crash").unwrap();
+        age(&old);
+
+        sweep_at_start(&[repo.clone()]);
+
+        assert!(git_sync::resolve_commit(&repo, "refs/cc-bundle/live").is_some(), "the young ref stays");
+        assert!(young.exists(), "the young bundle stays");
+        assert!(git_sync::resolve_commit(&repo, "refs/cc-bundle/old").is_none(), "the old ref goes");
+        assert!(!old.exists(), "the old bundle goes");
+    }
+
+    /// A gc or maintenance run by another tool can pack a young scratch ref, leaving no loose
+    /// file to date it by; the age-gated pass keeps it rather than guess.
+    #[test]
+    fn a_daemon_start_keeps_a_packed_scratch_ref_whose_age_is_unknown() {
+        let _data = TempDataDir::new();
+        let pair = pair();
+        let repo = pair.home.clone();
+        git(&repo, &["update-ref", "refs/cc-bundle/packed", "HEAD"]);
+        git(&repo, &["pack-refs", "--all"]);
+        assert!(!repo.join(".git").join("refs").join("cc-bundle").join("packed").exists());
+
+        sweep_at_start(&[repo.clone()]);
+
+        assert!(git_sync::resolve_commit(&repo, "refs/cc-bundle/packed").is_some());
+    }
+
+    /// Sets a file's modified time two hours back, past `git_sync::STALE_AFTER`.
+    fn age(path: &std::path::Path) {
+        let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+        file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 60 * 60)).unwrap();
     }
 }
