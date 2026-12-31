@@ -23,7 +23,10 @@ test("desktop: another project's asks are Feed cards above the news, with no Nee
   const pane = page.locator("#session-pane");
   const feed = pane.locator('[data-zone="feed"]');
   await expect(feed.locator('[data-fd-item="ask:cc3/q1"]')).toContainText("Which look for the Projects card?");
-  const items = await feed.locator("[data-fd-item]").evaluateAll((els) => els.map((e) => e.getAttribute("data-fd-item")));
+  const all = await feed.locator("[data-fd-item]").evaluateAll((els) => els.map((e) => e.getAttribute("data-fd-item")));
+  // The Feed's section heads ("day:Needs you", "day:Today") are items too; the asks sit under the Needs you head.
+  expect(all[0]).toBe("day:Needs you");
+  const items = all.filter((k) => !k?.startsWith("day:"));
   // The four other-project asks, then Jarvis's own newer report; Jarvis's own queue item is never a second card.
   // A draft ask is a draft card keyed by its draft (Joe opens and copies it here), not by its queue item.
   const isAsk = (k: string | null): boolean => !!k && (k.startsWith("ask:") || k === "draft:q3");
