@@ -187,7 +187,7 @@ async fn send_message_inner_echo(
     if is_meta {
         wire_text.push_str(text);
     } else {
-        wire_text.push_str(&crate::slash::mentions::augment(text, Some(&session.cwd)).await);
+        wire_text.push_str(&crate::slash::mentions::augment(&text_for_chat(&session.session_id, text), Some(&session.cwd)).await);
     }
     let cfg = crate::sessions::chat_config::get(&session.session_id).unwrap_or_default();
     let subchats_now = cfg.subchats_on;
@@ -205,6 +205,12 @@ async fn send_message_inner_echo(
         echo_user_message(session, text, is_meta, author_session_id);
     }
     Ok(())
+}
+
+/// What the child reads for `text`: Joe's text with the labels of an answered card put back to the
+/// chat's own spelling (`answer_labels`). Only the wire carries it, never the echo or the ledger's `clean`.
+fn text_for_chat(session_id: &str, text: &str) -> String {
+    crate::daemon::answer_labels::restore(session_id, text)
 }
 
 fn echo_user_message(session: &Session, text: &str, is_meta: bool, author_session_id: Option<&str>) {
@@ -593,6 +599,30 @@ mod tests {
         sender.await.unwrap().unwrap();
         let v = provenance::lookup("prov-s", "ship the footer");
         assert_eq!((v.source, v.typed.as_str()), ("typed", "ship the footer"));
+        let _ = child.kill().await;
+    }
+
+    /// pc-2119: the child reads the label the chat wrote, while the text Joe's windows echo and the
+    /// ledger's `clean` stay as he sent them. The ledger keeps what reached the child as `wire`.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn an_answer_reaches_the_chat_with_the_label_it_wrote_and_not_the_cleaned_one() {
+        use crate::daemon::provenance;
+        use crate::daemon::session_test_support::spawn_fake_session;
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let map = new_session_map();
+        let mut child = spawn_fake_session(&map, "labels-s").await;
+        let session = map.get("labels-s").unwrap().clone();
+        let wrote = "Strip <system-reminder> tags";
+        let raw = serde_json::json!([{ "question": "Which?", "options": [{ "label": wrote }] }]);
+        let mut shown = raw.clone();
+        crate::util::foreign_text::foreign_json(&mut shown);
+        crate::daemon::answer_labels::note_card("labels-card", Some("labels-s"), &raw, &shown);
+        let cleaned = shown[0]["options"][0]["label"].as_str().unwrap().to_string();
+        let head = "<auq-answer id=\"labels-card\"/>User answered the question(s):\nQ: Which?\nA: ";
+        send_message(&session, &format!("{head}{cleaned}"), false).await.unwrap();
+        assert_ne!(provenance::lookup("labels-s", &format!("{head}{wrote}")).source, "unknown", "the child got the chat's own spelling");
+        assert_eq!(session.last_prompt.lock().unwrap().as_str(), format!("{head}{cleaned}"), "what Joe sent is kept as it was");
         let _ = child.kill().await;
     }
 

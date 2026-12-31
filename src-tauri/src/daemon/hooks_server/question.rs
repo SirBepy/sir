@@ -247,7 +247,11 @@ pub(super) async fn on_question_request(
     // Card words often carry what a page, a mail or a peer said: no hidden characters (a bidi
     // override reorders what Joe reads) and no look-alike system tags reach the card or the
     // chat that reads the answer back.
+    let as_written = body.questions.clone();
     crate::util::foreign_text::foreign_json(&mut body.questions);
+    // The card keeps only the cleaned words. The labels the chat wrote stay in daemon memory
+    // (`answer_labels`), so its answer can name them back to it and to no one else.
+    crate::daemon::answer_labels::note_card(&body.id, body.session_id.as_deref(), &as_written, &body.questions);
     let mut payload = json!({
         "id": body.id,
         "questions": body.questions,
@@ -969,6 +973,27 @@ mod tests {
         let shown = prompts.iter().find(|p| p["id"] == "f1").unwrap()["payload"]["questions"].to_string();
         assert!(!shown.contains('\u{202E}') && !shown.contains("\\u202e") && !shown.contains('\u{200B}'), "{shown}");
         assert!(!shown.contains("<system-reminder") && !shown.contains("</ system-reminder") && shown.contains("Yes"), "{shown}");
+    }
+
+    /// pc-2119: the card shows a label cleaned, and the answer message names it back to the chat that
+    /// wrote it in the chat's own spelling, while the stored card never holds the original.
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_to_a_cleaned_label_names_the_label_the_chat_wrote_to_that_chat_only() {
+        let state = DaemonState::new(new_session_map(), SettingsCache::new(Settings::default()));
+        let ctx = Arc::new(HookCtx { state: state.clone() });
+        register(&state, "s1");
+        let wrote = "Strip <system-reminder> tags";
+        let mut body = tiny_body("lbl1", "s1");
+        body.kind = None;
+        body.questions = json!([{ "question": "Which?", "options": [{ "label": wrote }, { "label": "Keep" }] }]);
+        ask(&ctx, body).await;
+        let prompts = state.list_prompts().await;
+        let card = prompts.iter().find(|p| p["id"] == "lbl1").unwrap()["payload"].to_string();
+        assert!(!card.contains("<system-reminder") && !card.contains(wrote), "the card holds only the cleaned label: {card}");
+        let shown = prompts.iter().find(|p| p["id"] == "lbl1").unwrap()["payload"]["questions"][0]["options"][0]["label"].as_str().unwrap().to_string();
+        let answer = format!("<auq-answer id=\"lbl1\"/>User answered the question(s):\nQ: Which?\nA: {shown}");
+        assert_eq!(crate::daemon::answer_labels::restore("s1", &answer), answer.replace(&shown, wrote));
+        assert_eq!(crate::daemon::answer_labels::restore("someone-else", &answer), answer);
     }
 
     /// The card's header shows the asker's `title` beside its project icon (Joe, 2026-12-28), so the
