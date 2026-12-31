@@ -5,8 +5,8 @@ import { capture, invokeCalls } from "./harness";
 import { openJarvis } from "./visual-review-scenes";
 
 // Another project's open question card, on Jarvis's Feed, carries its options as buttons: one tap answers it in place
-// (held for the undo window, then sent to the asking chat as the ordinary question card's answer). Permission and secret
-// cards, a multi-select and a question with pictures keep Reply, which brings the real card up.
+// (held for the undo window, then sent to the asking chat as the ordinary question card's answer). A multi-select and a
+// question with pictures keep Reply, which brings the real card up; permission and secret cards: jarvis-feed-permission-secret-pick.
 
 const ASKER = "cc3";
 const QUESTION = "Which look for the Projects card?";
@@ -57,7 +57,7 @@ for (const viewport of ["desktop", "phone"] as const) {
       expect(await c.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       const box = (await c.boundingBox())!;
       expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
-      // A permission card of another project stays a plain card: no answer buttons.
+      // A permission card of another project the daemon listed no prompt for stays a plain card: no answer buttons.
       await expect(page.locator('#session-pane [data-fd-item="ask:rg1/q2"] .fd-yn-b')).toHaveCount(0);
       // The phone's picture would show the asking chat's own card over the Feed, not this one.
       if (viewport === "desktop") await capture(page.locator('#session-pane [data-zone="feed"]').first(), "jarvis-feed-question-pick-desktop");

@@ -32,8 +32,11 @@ export const WAITS_IN_ITS_CHAT: ReadonlySet<string> = new Set<JarvisAskKind>(["q
 export function askCandidate(a: JarvisAsk, picks?: ReadonlyMap<string, AskPick>): TopicCandidate {
   // A kind the daemon added after this build reads as a question: something waits on Joe, whatever it is.
   const s = SHAPE[a.kind] ?? SHAPE.question;
-  // A question one tap can answer carries its buttons; any other waits for Reply, which brings its card up.
-  const pick = a.kind === "question" && a.sourceId ? picks?.get(a.sourceId) : undefined;
+  // A card the Feed can answer carries its buttons (a question's options, a permission's Allow and Deny, a secret's masked
+  // field); any other waits for Reply, which brings its card up. The pick must be of the ask's own kind: an id is the daemon's
+  // prompt id, but the queue's kind decides which answer method the card may reach.
+  const found = (a.kind === "question" || a.kind === "permission" || a.kind === "secret") && a.sourceId ? picks?.get(a.sourceId) : undefined;
+  const pick = found && (found.kind ?? "question") === a.kind ? found : undefined;
   // A Jarvis sub's draft is stored in the project it wrote in, while the queue names Jarvis as the chat that shows it.
   const storeChat = a.kind === "draft" && a.storeChat && a.storeChat !== a.chatId ? a.storeChat : undefined;
   const ask: FeedAskRef = { chatId: a.chatId, kind: a.kind, cwd: a.cwd, projectName: a.projectName, machineId: a.machineId, openId: a.openId, ...(WAITS_IN_ITS_CHAT.has(a.kind) && a.sourceId ? { promptId: a.sourceId } : {}), ...(pick ? { pick } : {}), ...(storeChat ? { storeChat } : {}) };
@@ -69,7 +72,7 @@ export function jarvisAskCandidates(
   // Only an ask that names another project's store (`storeChat`) is kept: without it nothing reads that draft, so its card would be empty.
   const foreignDraft = (a: JarvisAsk): boolean => a.kind === "draft" && !!a.sourceId && !!a.storeChat && !!ownDrafts && !ownDrafts.has(a.sourceId);
   return side.asks
-    .filter((a) => (a.chatId !== jarvisId || foreignDraft(a)) && a.kind !== "yes_no" && !(a.kind === "question" && a.sourceId && answered.has(a.sourceId)))
+    .filter((a) => (a.chatId !== jarvisId || foreignDraft(a)) && a.kind !== "yes_no" && !(WAITS_IN_ITS_CHAT.has(a.kind) && a.sourceId && answered.has(a.sourceId)))
     .map((a) => askCandidate(a, byId));
 }
 

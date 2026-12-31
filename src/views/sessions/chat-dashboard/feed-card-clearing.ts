@@ -222,10 +222,24 @@ export class FeedClearing {
   answerPick(key: string, text: string): void {
     const row = this.host.rows.get(key);
     const pick = row?.ask?.pick;
-    if (!row || !pick || row.reason || !pick.labels.includes(text) || !this.host.deps.tiny?.answerPick) return;
+    if (!row || !pick || pick.kind === "secret" || row.reason || !pick.labels.includes(text) || !this.host.deps.tiny?.answerPick) return;
     const held = this.host.deps.tiny.answerPick(pick, text);
     this.pickKeys.set(pick.id, key);
     if (!this.clearAs([key], "answered", { cancel: held.undo })) held.undo();
+  }
+
+  /** Save (a typed `value`) or Cancel (`null`) on a secret card. Nothing is held and nothing can be undone: the daemon writes the value
+   *  at once, so the card is not cleared as an answered one (no undo toast for a value that cannot come back). It leaves with the
+   *  queue's ask once `TinySource` hides it. Resolves whether the daemon took it. */
+  async answerSecret(key: string, value: string | null): Promise<boolean> {
+    const row = this.host.rows.get(key);
+    const pick = row?.ask?.pick;
+    if (!row || pick?.kind !== "secret" || row.reason || !this.host.deps.tiny?.answerSecret) {
+      // The card was redrawn or answered elsewhere while Joe typed: the field is already empty, so say the value was not kept.
+      showToast("Not saved: the card changed. Paste the secret again.");
+      return false;
+    }
+    return this.host.deps.tiny.answerSecret(pick, value);
   }
 
   /** The card key an option of prompt `id` was pressed on: that row is not drawn while the answer is held, so its key comes from here. */

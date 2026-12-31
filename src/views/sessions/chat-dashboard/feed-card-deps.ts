@@ -47,6 +47,8 @@ export interface FeedDeps {
     answer(ref: TinyRef, question: string, text: string): { undo: () => boolean };
     /** An option of another chat's ordinary question card, held and sent the same way (the Jarvis Feed). */
     answerPick(pick: AskPick, text: string): { undo: () => boolean };
+    /** A secret card's Save (the typed value) or Cancel (null), sent at once and never held (desktop pipe only). */
+    answerSecret(pick: AskPick, value: string | null): Promise<boolean>;
   };
   /** True in the Jarvis chat, whose Feed holds every project's cards and leads each with its project's face (feed-face.ts). */
   jarvis?(): boolean;

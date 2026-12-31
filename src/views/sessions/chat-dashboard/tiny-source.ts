@@ -14,7 +14,7 @@ import { invoke } from "../../../shared/ipc";
 import { lastPendingSnapshot, onPendingSnapshot, pendingFeedActive, requestPendingSnapshot } from "../permission-modal/pending-snapshot";
 import { showToast } from "../../../shared/toast";
 import type { AskPick, TinyRef } from "../../../shared/chat/dashboard/feed-model";
-import { askPicksOf, tinyAnswerWords, tinyPromptsOf, type TinyAnswered, type TinyPrompt, type TinySide } from "../../../shared/chat/dashboard/tiny-model";
+import { askPicksOf, PERMISSION_ALLOW, tinyAnswerWords, tinyPromptsOf, type TinyAnswered, type TinyPrompt, type TinySide } from "../../../shared/chat/dashboard/tiny-model";
 import { isPromptClosedError } from "../../../shared/prompt-closed-error";
 
 /** How long an answer waits for an undo. */
@@ -160,7 +160,7 @@ export class TinySource {
     for (const p of next) this.firstSeen.set(p.id, p.at);
     const picks = every ? askPicksOf(list) : [];
     const sig = (l: readonly TinyPrompt[]): string => l.map((p) => `${p.id}@${p.at}`).join("|");
-    const pickSig = (l: readonly AskPick[]): string => l.map((p) => `${p.id}:${p.labels.join(",")}`).join("|");
+    const pickSig = (l: readonly AskPick[]): string => l.map((p) => `${p.id}:${p.kind ?? ""}:${p.labels.join(",")}:${p.facts ?? ""}`).join("|");
     if (sig(next) === sig(this.open) && pickSig(picks) === pickSig(this.picks)) return;
     this.open = next;
     this.picks = picks;
@@ -211,6 +211,30 @@ export class TinySource {
     };
   }
 
+  /** Joe typed a secret into another chat's card (or cancelled it: `value` null). Sent at once and never held: an undo window would
+   *  keep the value in memory, and a saved secret cannot be taken back. The value lives in this call's own variable only. Resolves
+   *  whether the daemon took it; a refusal (a refused target, a failed write) shows its words and the card stays. */
+  async answerSecret(pick: AskPick, value: string | null): Promise<boolean> {
+    try {
+      await invoke<boolean>("respond_secret", { requestId: pick.id, value, cancelled: value === null });
+    } catch (err) {
+      showToast(`Not saved: ${err instanceof Error ? err.message : "the daemon refused it"}`);
+      return false;
+    }
+    // The queue still lists the card for a moment, and the card must not come back in between.
+    this.hidden.add(pick.id);
+    try {
+      const { markPendingPromptAnswered } = await import("../permission-modal/gating");
+      markPendingPromptAnswered(pick.asker, pick.id);
+    } catch (err) {
+      console.warn("[feed] could not mark the answered prompt", err);
+    }
+    this.deps.schedule();
+    this.readAt = 0;
+    void this.read(true);
+    return true;
+  }
+
   /** Sends every answer still waiting (the dashboard is going, or the window is hidden). */
   flush(): void {
     for (const id of [...this.pending.keys()]) void this.send(id);
@@ -255,9 +279,20 @@ export class TinySource {
    *  one on screen: `respond_question` settles it, and the answer travels as the usual message unless it went in-band. */
   private async sendPick(id: string, p: Pending): Promise<void> {
     try {
-      const delivered = (await invoke<boolean>("respond_question", {
-        id, sessionId: p.ref.asker, answers: { [p.question]: p.text }, skipped: false, requireOpen: true,
-      })) === true;
+      let delivered = false;
+      if (p.pick?.kind === "permission") {
+        // The permission card's own answer (permission-modal/permission-card.ts): in-band, so no answer message follows. The input
+        // goes back exactly as the card showed it.
+        const allow = p.text === PERMISSION_ALLOW;
+        await invoke("respond_permission", {
+          id, sessionId: p.ref.asker, behavior: allow ? "allow" : "deny", updatedInput: allow ? (p.pick.input ?? {}) : null, message: allow ? null : "Denied by user.",
+        });
+        delivered = true;
+      } else {
+        delivered = (await invoke<boolean>("respond_question", {
+          id, sessionId: p.ref.asker, answers: { [p.question]: p.text }, skipped: false, requireOpen: true,
+        })) === true;
+      }
       // The floating card of the Jarvis window, if it is up, must not come back from a snapshot read before this answer.
       // Its own try: a failed import must not turn an answer the daemon already took into a restored card with no message sent.
       try {

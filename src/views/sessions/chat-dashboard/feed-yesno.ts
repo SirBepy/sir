@@ -4,7 +4,9 @@
 // at once, Ctrl+Z brings it back) and tiny-source.ts sends the answer once its undo window has passed.
 
 import { escapeHtml } from "../../../shared/escape-html";
-import type { FeedRow } from "../../../shared/chat/dashboard/feed-model";
+import { isRemote } from "../../../shared/transport";
+import type { AskPick, FeedRow } from "../../../shared/chat/dashboard/feed-model";
+import { PERMISSION_ALLOW, PERMISSION_DENY } from "../../../shared/chat/dashboard/tiny-model";
 import "./feed-yesno.css";
 
 /** The strip under the question: Yes and No. A card that was answered, or sits in History, has none. A card with
@@ -23,13 +25,33 @@ export function yesNoHtml(row: FeedRow): string {
     + `<button type="button" class="fd-yn-b" data-act="fd-yn" data-answer="no"><i class="ph ph-x"></i>No</button></div></div>`;
 }
 
-/** The options of another chat's question as buttons under its Feed card (the Jarvis Feed): one tap answers it. A card that was
- *  answered or sits in History has none, and a question with no buttons (several questions, a multi-select) stays with Reply. */
+/** What the card shows above its buttons: a permission's tool and whole input, a secret's file and key. Text, never markup. */
+function factsHtml(pick: AskPick): string {
+  return pick.facts ? `<pre class="fd-yn-facts" tabindex="0">${escapeHtml(pick.facts)}</pre>` : "";
+}
+
+/** The options of another chat's question as buttons under its Feed card (the Jarvis Feed): one tap answers it. A permission is
+ *  Allow and Deny under what it would run, and a secret a masked field (the phone only says where to enter it: the daemon takes a
+ *  secret from the desktop alone). A card that was answered or sits in History has none, and a question with no buttons (several
+ *  questions, a multi-select) stays with Reply. */
 export function askPickHtml(row: FeedRow): string {
   const pick = row.ask?.pick;
   if (!pick || row.reason !== null || row.tiny) return "";
-  const buttons = pick.labels.map((l) => `<button type="button" class="fd-yn-b" data-act="fd-ask" data-choice="${escapeHtml(l)}">${escapeHtml(l)}</button>`);
-  return `<div class="fd-yn" data-yn><div class="fd-yn-btns" role="group" aria-label="Answer ${escapeHtml(pick.question)}">${buttons.join("")}</div></div>`;
+  const q = escapeHtml(pick.question);
+  if (pick.kind === "secret") {
+    if (isRemote()) return `<div class="fd-yn fd-yn-secret" data-yn>${factsHtml(pick)}<p class="fd-yn-note"><i class="ph ph-desktop"></i>Enter this secret on the desktop. A phone can't submit it.</p></div>`;
+    return `<div class="fd-yn fd-yn-secret" data-yn>${factsHtml(pick)}`
+      + `<input type="password" class="fd-secret-in" autocomplete="off" spellcheck="false" placeholder="Paste the secret value" aria-label="${q}">`
+      + `<div class="fd-yn-btns" role="group" aria-label="Answer ${q}">`
+      + `<button type="button" class="fd-yn-b is-yes" data-act="fd-secret-save" disabled>Save</button>`
+      + `<button type="button" class="fd-yn-b" data-act="fd-secret-cancel">Cancel</button></div></div>`;
+  }
+  const icons: Record<string, string> = pick.kind === "permission" ? { [PERMISSION_ALLOW]: "check", [PERMISSION_DENY]: "x" } : {};
+  const buttons = pick.labels.map((l, i) => {
+    const icon = icons[l] ? `<i class="ph ph-${icons[l]}"></i>` : "";
+    return `<button type="button" class="fd-yn-b${pick.kind === "permission" && i === 0 ? " is-yes" : ""}" data-act="fd-ask" data-choice="${escapeHtml(l)}">${icon}${escapeHtml(l)}</button>`;
+  });
+  return `<div class="fd-yn" data-yn>${factsHtml(pick)}<div class="fd-yn-btns" role="group" aria-label="Answer ${q}">${buttons.join("")}</div></div>`;
 }
 
 /** What a pressed answer button says: a card's own label as it is, or the word of Yes and No. */

@@ -58,6 +58,60 @@
   font-size: 13px;
 }
 
+/* What a permission would run or a secret is for, shown whole above its buttons: Joe answers what he can read. */
+.fd-yn-facts {
+  flex: 1 1 100%;
+  min-width: 0;
+  max-height: 150px;
+  margin: 0;
+  padding: 6px 8px;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--color-text) 4%, var(--color-surface-alt));
+  color: var(--color-text);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.fd-yn-facts:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+/* The masked field of a secret: the card's own width, then Save and Cancel under it. */
+.fd-secret-in {
+  flex: 1 1 100%;
+  min-width: 0;
+  padding: 5px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: var(--color-surface-alt);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12.5px;
+  transition: border-color var(--motion-fast) var(--motion-ease);
+}
+.fd-secret-in:focus-visible {
+  border-color: color-mix(in srgb, var(--color-primary) 60%, var(--color-border));
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+.fd-yn-b:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.fd-yn-note {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
 /* A phone: the buttons are a finger's size. */
 @media (max-width: 768px) and (pointer: coarse) {
   .fd-yn-b {

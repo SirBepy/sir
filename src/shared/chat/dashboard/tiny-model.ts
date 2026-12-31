@@ -6,6 +6,8 @@
 
 import type { AskPick, FeedCandidate, FeedWriter, TinyRef } from "./feed-model";
 import type { TopicCandidate } from "./topic-keys";
+import { needsHumanApproval } from "../../../views/sessions/permission-modal/gating";
+import { extractQuestions } from "../../../views/sessions/permission-modal/question-ui";
 
 /** An open tiny yes/no, read from one stored prompt. */
 export interface TinyPrompt {
@@ -79,16 +81,62 @@ export function tinyPromptsOf(prompts: unknown, chatId: string, seen: ReadonlyMa
 /** Most options a Feed card draws as buttons; a longer list is a choice that wants the real card (its descriptions, its note). */
 const PICK_MAX = 5;
 
-/** The ordinary question cards of one `list_pending_prompts` snapshot that one tap can answer: one single-pick question whose
- *  options are plain labels. Everything else (several questions, a multi-select or ordered list, an option with a preview, a
- *  daemon or broker card, the final stamp, a quiet stall card, a tiny yes/no which has its own card) is left to the real card,
- *  which Reply brings up. Pure. */
+/** The labels of a permission card's two buttons: `answerPick` sends the label, `respond_permission` takes the behaviour. */
+export const PERMISSION_ALLOW = "Allow";
+export const PERMISSION_DENY = "Deny";
+/** Longest permission input a Feed card shows whole. A longer one stays with the real card: an Allow on a command Joe could only
+ *  read the start of would approve what he never saw. */
+export const PERMISSION_FACTS_MAX = 1500;
+
+/** The permission card of one stored prompt that Allow and Deny can answer, or null when the real card is needed: a tool call that
+ *  is really a question (the fallback path of `showPermissionCard`), the page-to-file secret save (approved one element at a time),
+ *  a daemon or broker card, or an input too long to show whole. */
+function permissionPickOf(id: string, payload: Record<string, unknown>): AskPick | null {
+  const asker = typeof payload.session_id === "string" ? payload.session_id : "";
+  const tool = typeof payload.tool_name === "string" ? payload.tool_name.trim() : "";
+  if (!asker || !tool) return null;
+  if (payload.daemon_card === true || payload.broker_card || payload.quiet === true) return null;
+  const input = payload.input;
+  // The tools only a person's click on the real card may allow (the page-to-file capture, a project MCP add, a guarded schedule).
+  if (needsHumanApproval({ tool_name: tool, input })) return null;
+  // The same test the real card uses to turn a tool call into a question, plus any `questions` array it would not parse.
+  if (extractQuestions(input) !== null) return null;
+  if (input && typeof input === "object" && Array.isArray((input as { questions?: unknown }).questions)) return null;
+  const shown = JSON.stringify(input ?? {}, null, 2) ?? "{}";
+  if (shown.length > PERMISSION_FACTS_MAX) return null;
+  return { id, asker, question: `Permission: ${tool}`, labels: [PERMISSION_ALLOW, PERMISSION_DENY], kind: "permission", facts: `${tool}\n${shown}`, input: input ?? {} };
+}
+
+/** The secret card of one stored prompt: its file and key, never a value (the daemon's payload holds none). */
+function secretPickOf(id: string, payload: Record<string, unknown>): AskPick | null {
+  const asker = typeof payload.session_id === "string" ? payload.session_id : "";
+  const file = typeof payload.file === "string" ? payload.file : "";
+  const key = typeof payload.key === "string" ? payload.key : "";
+  if (!asker || !file || !key) return null;
+  const temporary = payload.temporary === true ? "\nTemporary: deleted when this chat closes" : "";
+  return { id, asker, question: `Secret: ${key}`, labels: [], kind: "secret", facts: `File: ${file}\nKey: ${key}${temporary}` };
+}
+
+/** The open cards of one `list_pending_prompts` snapshot that the Jarvis Feed answers in place. A question: one single-pick
+ *  question whose options are plain labels. A permission: Allow or Deny, with its tool and input shown whole. A secret: a masked
+ *  field. Everything else (several questions, a multi-select or ordered list, an option with a preview, a daemon or broker card,
+ *  the final stamp, a quiet stall card, a tiny yes/no which has its own card) is left to the real card, which Reply brings up. Pure. */
 export function askPicksOf(prompts: unknown): AskPick[] {
   if (!Array.isArray(prompts)) return [];
   const out: AskPick[] = [];
   for (const raw of prompts) {
     const p = raw as { id?: unknown; event?: unknown; payload?: Record<string, unknown> | null } | null;
     const payload = p?.payload;
+    if (payload && typeof p?.id === "string" && p.id && p.event === "permission-requested") {
+      const pick = permissionPickOf(p.id, payload);
+      if (pick) out.push(pick);
+      continue;
+    }
+    if (payload && typeof p?.id === "string" && p.id && p.event === "secret-requested") {
+      const pick = secretPickOf(p.id, payload);
+      if (pick) out.push(pick);
+      continue;
+    }
     if (!payload || typeof p?.id !== "string" || !p.id || p.event !== "question-requested") continue;
     if (payload.tiny === true || payload.daemon_card === true || payload.broker_card || payload.final_stamp || payload.quiet === true) continue;
     const asker = typeof payload.session_id === "string" ? payload.session_id : "";

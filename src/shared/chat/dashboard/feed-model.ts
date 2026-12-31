@@ -129,8 +129,16 @@ export interface AskPick {
   /** The chat that asked (a sub's own id, not the main chat its card shows in): the answer goes to it. */
   asker: string;
   question: string;
-  /** The options' labels, one button each; the answer is the label as written. */
+  /** The options' labels, one button each; the answer is the label as written. A secret has none: its card draws a masked field. */
   labels: string[];
+  /** Absent for a question. A permission answers Allow or Deny through `respond_permission`; a secret is typed into the card's
+   *  masked field and goes through `respond_secret` (desktop pipe only: the phone's card says to enter it on the desktop). */
+  kind?: "permission" | "secret";
+  /** What the card shows above its buttons, so Joe sees exactly what he answers: a permission's tool and its whole input (a
+   *  permission whose input is too long to show whole is no pick), a secret's file and key. Never a secret's value. */
+  facts?: string;
+  /** A permission's input, sent back unchanged as `updatedInput` when Joe allows it. */
+  input?: unknown;
 }
 
 /** The daemon's reminder a card stands for (`remind_me`, daemon/reminders/). */

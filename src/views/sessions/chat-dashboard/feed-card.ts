@@ -247,6 +247,7 @@ export class FeedCard {
       this.host.removeEventListener("click", this.onClick);
       this.host.removeEventListener("contextmenu", this.onCardMenu);
       this.host.removeEventListener("keydown", this.onKey);
+      this.host.removeEventListener("input", this.onInput);
       this.host.removeEventListener("pointerenter", this.onEnter);
       this.host.removeEventListener("pointerleave", this.onLeave);
       this.host.removeEventListener("focusout", this.onFocusOut);
@@ -382,6 +383,7 @@ export class FeedCard {
     host.addEventListener("click", this.onClick);
     host.addEventListener("contextmenu", this.onCardMenu);
     host.addEventListener("keydown", this.onKey);
+    host.addEventListener("input", this.onInput);
     host.addEventListener("pointerenter", this.onEnter);
     host.addEventListener("pointerleave", this.onLeave);
     host.addEventListener("focusout", this.onFocusOut);
@@ -776,12 +778,55 @@ export class FeedCard {
       case "fd-rem-snooze": this.clearing.actReminder(key, "snooze"); break;
       case "fd-yn": this.clearing.answerTiny(key, tinyButtonAnswer(el)); break;
       case "fd-ask": this.clearing.answerPick(key, el.dataset.choice ?? ""); break;
+      case "fd-secret-save": this.answerSecret(key, el.closest<HTMLElement>(".fd-yn"), false); break;
+      case "fd-secret-cancel": this.answerSecret(key, el.closest<HTMLElement>(".fd-yn"), true); break;
       case "fd-face": openFace(el); break;
       default: break;
     }
   }
 
-  private readonly onKey = (e: KeyboardEvent): void => handleRowKey(e, this.keyHost);
+  /** A secret card's Save or Cancel. The typed value is read once into a local, the field is emptied before the daemon is asked, and
+   *  the controls stay off until it answers: a value is never left in the page, and a second press cannot send it twice. */
+  private answerSecret(key: string, strip: HTMLElement | null, cancel: boolean): void {
+    const input = strip?.querySelector<HTMLInputElement>(".fd-secret-in");
+    if (!strip || !input) return;
+    const value = cancel ? null : input.value;
+    if (value === "") return;
+    input.value = "";
+    const controls = Array.from(strip.querySelectorAll<HTMLElement>("input, button"));
+    const off = (on: boolean): void => controls.forEach((c) => { (c as HTMLInputElement | HTMLButtonElement).disabled = on; });
+    off(true);
+    void this.clearing.answerSecret(key, value).then((took) => {
+      // A refusal leaves the card (the field is empty: Joe pastes it again); the Save button waits for a typed value.
+      if (took || !strip.isConnected) return;
+      off(false);
+      strip.querySelector<HTMLButtonElement>('[data-act="fd-secret-save"]')!.disabled = true;
+      input.focus({ preventScroll: true });
+    });
+  }
+
+  /** Save stays off until the field holds something. */
+  private readonly onInput = (e: Event): void => {
+    const field = e.target as HTMLElement;
+    if (!field.classList.contains("fd-secret-in")) return;
+    const save = field.closest<HTMLElement>(".fd-yn")?.querySelector<HTMLButtonElement>('[data-act="fd-secret-save"]');
+    if (save) save.disabled = (field as HTMLInputElement).value === "";
+  };
+
+  private readonly onKey = (e: KeyboardEvent): void => {
+    const t = e.target as HTMLElement;
+    // Enter in a secret card's field saves it, and nothing else in the card reads the key.
+    if (t.classList?.contains("fd-secret-in")) {
+      if (e.key === "Enter" && !e.isComposing) {
+        e.preventDefault();
+        e.stopPropagation();
+        const row = t.closest<HTMLElement>("[data-fd-key]");
+        if (row) this.answerSecret(itemKeyOf(row), t.closest<HTMLElement>(".fd-yn"), false);
+      }
+      return;
+    }
+    handleRowKey(e, this.keyHost);
+  };
 
   /** Reply (the hover button or R): the row is quoted above the message box, and sending clears it. */
   private replyTo(key: string): void {
