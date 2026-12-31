@@ -12,7 +12,7 @@
 // cards in its right column, drawn from the project's daemon snapshot with the old page's own rows, and the menu's "Project stats"
 // row (the way to the old page) is gone.
 
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from "vitest";
 
 const invoke = vi.fn();
 vi.mock("../src/shared/ipc", () => ({ invoke: (...a) => invoke(...a) }));
@@ -234,6 +234,10 @@ describe("ProjectListCards", () => {
   });
 
   it("Next up: plan rows cut to their headline with the id, scheduled rows after them, and a PLAN.md link opening the project's file", () => {
+    // The row's "today" label reads the real clock, so the clock is pinned to NOW or the test only passes on NOW's date.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    onTestFinished(() => vi.useRealTimers());
     const sched = [{ id: "s1", label: "Ping the build", fire_at_ms: NOW + 3600_000, repo_cwd: CWD }];
     cards.update("nextUp", hosts.nextUp, { plan: [planItem("pc-9", "Ship the thing. Long prose follows here and on.", true), planItem(null, "No id")], scheduled: sched }, CWD, "a");
     const rows = [...hosts.nextUp.querySelectorAll(".pd-row")];
