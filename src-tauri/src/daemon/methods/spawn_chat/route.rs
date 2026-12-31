@@ -76,7 +76,16 @@ pub(crate) fn route_plain(
     let probe = routing::limits::prober(state, settings.poll_interval_secs);
     let mut r = routing::resolve_with(&settings, project, &accounts, kind, base, Explicit { account_id: explicit_account, model: m.as_deref(), effort: e.as_deref(), ..Default::default() }, &probe);
     routing::drop_unroutable(&mut r, &accounts);
-    let (model, effort) = resolve_model_effort(state, cwd, r.model.as_deref(), r.effort.as_deref(), inherited, respawn);
+    // A rule that put the chat on a Google or ChatGPT account: the Claude tier the app would default
+    // to is no model there, so the account's own default model and an effort it offers are used.
+    let harness = r.account_id.as_deref().filter(|_| r.sources.account != routing::Source::Explicit).and_then(|id| accounts.iter().find(|a| a.id == id && a.is_harness()));
+    let (model, effort) = match harness.and_then(|a| crate::daemon::subchats::spawn::harness_launch(a, r.model.as_deref(), r.effort.as_deref(), r.sources.model, false).ok()) {
+        Some((model, effort, notes)) => {
+            r.notes.extend(notes);
+            (model, effort)
+        }
+        None => resolve_model_effort(state, cwd, r.model.as_deref(), r.effort.as_deref(), inherited, respawn),
+    };
     let applied = Applied::of(kind, &r, &model, &effort, Vec::new());
     PlainRoute { model, effort, account_id: r.account_id, applied }
 }

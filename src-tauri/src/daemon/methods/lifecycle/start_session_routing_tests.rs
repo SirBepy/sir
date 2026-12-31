@@ -98,12 +98,30 @@ fn a_resume_and_a_kind_with_no_rule_are_left_exactly_as_sent() {
 }
 
 #[test]
-fn a_rule_naming_an_api_credit_or_google_account_never_moves_the_chat_there() {
+fn a_rule_naming_an_api_credit_account_never_moves_the_chat_there() {
     let _data = TempDataDir::new();
-    for kind in [AccountKind::ApiCredit, AccountKind::Harness] {
-        let st = state_with(&[("new_chat", on("odd"))], &[account("odd", kind), account("max-1", AccountKind::Subscription)]);
+    let st = state_with(&[("new_chat", on("odd"))], &[account("odd", AccountKind::ApiCredit), account("max-1", AccountKind::Subscription)]);
+    let mut p = params(None, None);
+    route_new_chat(&st, &mut p, false);
+    assert_eq!(p.account_id, None, "the chat stays on the account it would have run on");
+}
+
+/// Joe, 2026-12-29: any row may name any provider. The Claude tier the picker sent is no model on a
+/// Google account, so the chat takes that account's own default model and an effort it offers.
+#[test]
+fn a_rule_naming_a_google_account_moves_the_chat_there_on_the_accounts_own_model() {
+    let _data = TempDataDir::new();
+    let mut g = account("g1", AccountKind::Harness);
+    g.harness = Some(crate::accounts::model::HarnessConfig {
+        models: vec![crate::accounts::model::HarnessModel { id: "gemini-4-hydrogen".into(), label: "Gemini 4".into(), efforts: vec!["low".into(), "medium".into()] }],
+        default_model: Some("gemini-4-hydrogen".into()),
+        ..Default::default()
+    });
+    for kind in ["new_chat", "main_chat"] {
+        let st = state_with(&[(kind, RouteRule { account_id: Some("g1".into()), ..Default::default() })], &[g.clone(), account("max-1", AccountKind::Subscription)]);
         let mut p = params(None, None);
-        route_new_chat(&st, &mut p, false);
-        assert_eq!(p.account_id, None, "{kind:?}: the chat stays on the account it would have run on");
+        route_new_chat(&st, &mut p, kind == "main_chat").expect("a rule applied");
+        assert_eq!(p.account_id.as_deref(), Some("g1"), "{kind}");
+        assert_eq!((p.model.as_str(), p.effort.as_str()), ("gemini-4-hydrogen", "medium"), "{kind}: not the picker's opus/high");
     }
 }

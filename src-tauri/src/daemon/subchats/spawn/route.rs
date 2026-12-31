@@ -67,7 +67,7 @@ fn first_claude<'a>(accounts: &'a [Account], default_id: Option<&str>) -> Option
 /// the caller named that is not on it is refused, a rule's model (written for some other
 /// account) is dropped for the account's default with a note, and an effort the model does not
 /// offer falls to `medium` when offered, else the first one it lists.
-fn harness_launch(account: &Account, model: Option<&str>, effort: Option<&str>, model_src: Source, gate: bool) -> Result<(String, String, Vec<String>), String> {
+pub(crate) fn harness_launch(account: &Account, model: Option<&str>, effort: Option<&str>, model_src: Source, gate: bool) -> Result<(String, String, Vec<String>), String> {
     let cfg = account.harness.as_ref();
     let models = cfg.map(|h| h.models.as_slice()).unwrap_or_default();
     let listed = |id: &str| models.iter().any(|m| m.id == id);
