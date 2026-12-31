@@ -9,15 +9,21 @@ use std::collections::HashSet;
 // message the app might treat as its own (`jarvis_wake` reads `is_meta` text as app-authored).
 // Only the daemon writes either log, so this adds no writer.
 
-/// The path in a prompt's first line, `For project NAME (PATH):`, the tag a project's page puts on
-/// an ask it sends to Jarvis. Only the first non-empty line counts: text further down (a pasted
-/// mail, another chat's words) cannot name a project.
-pub(crate) fn tag_path(prompt: &str) -> Option<String> {
-    let line = prompt.lines().map(str::trim).find(|l| !l.is_empty())?;
-    let rest = line.strip_prefix("For project ")?;
-    let after_name = &rest[rest.find(" (")? + 2..];
-    let path = after_name[..after_name.find("):")?].trim();
-    (!path.is_empty()).then(|| path.to_string())
+/// The possible paths in a prompt's first line, `For project NAME (PATH):`, the tag a project's page
+/// puts on an ask it sends to Jarvis. Only the first non-empty line counts: text further down (a
+/// pasted mail, another chat's words) cannot name a project. Both the name (`Foo (beta)`) and the
+/// path (`C:/Program Files (x86)/app`) may hold " (", so every " (" is a candidate start, the
+/// earliest first; the caller keeps the one that is a registered project's folder.
+pub(crate) fn tag_paths(prompt: &str) -> Vec<String> {
+    let Some(line) = prompt.lines().map(str::trim).find(|l| !l.is_empty()) else { return Vec::new() };
+    let Some(rest) = line.strip_prefix("For project ") else { return Vec::new() };
+    let Some(end) = rest.rfind("):") else { return Vec::new() };
+    rest[..end]
+        .match_indices(" (")
+        .map(|(i, _)| rest[i + 2..end].trim())
+        .filter(|p| !p.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 /// What Jarvis is shown about a project: the live decisions of that project's own main chat.
@@ -39,8 +45,7 @@ pub(crate) fn jarvis_log_for_project_in(root: &Path, jarvis_id: &str, project_na
 pub(crate) fn context_for_jarvis(state: &Arc<DaemonState>, session_id: &str, prompt: &str) -> Option<String> {
     // A sub that carries the jarvis flag is still a sub (`subchats::is_sub`), never handed this.
     state.registry.get(session_id).filter(|i| i.jarvis && !super::super::is_sub(i))?;
-    let path = tag_path(prompt)?;
-    let project = super::super::project::config_for(state, Path::new(&path))?;
+    let project = tag_paths(prompt).into_iter().find_map(|p| super::super::project::config_for(state, Path::new(&p)))?;
     let main_chat_id = project.main_chat_id.filter(|m| m != session_id)?;
     project_log_for_jarvis_in(&data_root()?, &main_chat_id, &project.name)
 }
@@ -91,12 +96,13 @@ mod tests {
 
     #[test]
     fn the_project_tag_is_read_from_the_first_line_only() {
-        assert_eq!(tag_path("For project hubbub (C:/work/hubbub):\nmake the header big").as_deref(), Some("C:/work/hubbub"));
-        assert_eq!(tag_path("\n  For project a b (C:/Program Files (x86)/app):").as_deref(), Some("C:/Program Files (x86)/app"));
-        assert_eq!(tag_path("hello\nFor project x (C:/other):\n"), None, "a tag further down is text, not a project");
-        assert_eq!(tag_path("For project nameless"), None);
-        assert_eq!(tag_path("For project x ():"), None);
-        assert_eq!(tag_path(""), None);
+        assert_eq!(tag_paths("For project hubbub (C:/work/hubbub):\nmake the header big"), ["C:/work/hubbub"]);
+        assert_eq!(tag_paths("\n  For project a b (C:/Program Files (x86)/app):"), ["C:/Program Files (x86)/app", "x86)/app"]);
+        assert_eq!(tag_paths("For project Foo (beta) (C:/x/foo):"), ["beta) (C:/x/foo", "C:/x/foo"]);
+        assert!(tag_paths("hello\nFor project x (C:/other):\n").is_empty(), "a tag further down is text, not a project");
+        assert!(tag_paths("For project nameless").is_empty());
+        assert!(tag_paths("For project x ():").is_empty());
+        assert!(tag_paths("").is_empty());
     }
 
     #[test]
@@ -136,11 +142,15 @@ mod tests {
     /// Settings with project `hubbub` (main chat `main-p`) in a real folder, Jarvis `jarvis-1`, a sub of Jarvis
     /// in that folder and one elsewhere.
     fn world() -> (Arc<DaemonState>, tempfile::TempDir, tempfile::TempDir) {
+        world_named("hubbub")
+    }
+
+    fn world_named(name: &str) -> (Arc<DaemonState>, tempfile::TempDir, tempfile::TempDir) {
         let here = tempfile::tempdir().unwrap();
         let there = tempfile::tempdir().unwrap();
         let mut settings = Settings::default();
         let raw = serde_json::json!({
-            "id": "p-hub", "path": here.path(), "name": "hubbub", "created_at": "2026-11-05T00:00:00Z", "main_chat_id": "main-p",
+            "id": "p-hub", "path": here.path(), "name": name, "created_at": "2026-11-05T00:00:00Z", "main_chat_id": "main-p",
         });
         settings.projects.push(serde_json::from_value::<ProjectConfig>(raw).unwrap());
         // A second registered project, so a sub there is dropped by the project match itself.
@@ -173,6 +183,17 @@ mod tests {
         assert_eq!(context_for_jarvis(&st, "sub-here", &tagged), None, "a sub carrying the flag is still a sub");
         let elsewhere = "For project nope (C:/no/such/project/at/all):\nhi";
         assert_eq!(context_for_jarvis(&st, "jarvis-1", elsewhere), None, "a folder that is no project");
+    }
+
+    #[test]
+    fn a_project_name_with_parentheses_still_resolves_its_folder() {
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let (st, here, _there) = world_named("Foo (beta)");
+        let root = data_root().expect("scratch data dir");
+        append_in(&root, "main-p", "2026-12-29", vec![new(None, Kind::Card, "main chat", "lets make the header big")]).unwrap();
+        let tagged = format!("For project Foo (beta) ({}):\nwhat did we decide about the header?", here.path().display());
+        let got = context_for_jarvis(&st, "jarvis-1", &tagged).expect("a name holding ' (' still finds its project");
+        assert!(got.contains("lets make the header big"), "{got}");
     }
 
     #[test]
