@@ -305,6 +305,7 @@ export const ENTRIES: ChangelogEntry[] = [
         details: [
           "A project with a second main chat no longer draws two rows.",
           "An open Plan panel on the Projects card redraws live, and a +N fold lists its chats.",
+          "A project's done count and its Plan panel's done list cover the past 48 hours, not only today.",
         ],
       },
     ],
