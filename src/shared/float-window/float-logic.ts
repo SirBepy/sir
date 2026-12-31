@@ -8,48 +8,20 @@ export const WINDOW_W = 400;
 /** The phone's bottom sheet is this high in every state. */
 export const SHEET_H = 400;
 
-/** Speed is read over the last 80 ms of the drag. */
-export const SAMPLE_MS = 80;
-/** A drag at or above this (px per ms) is a flick, and keeps snapping while it stays above SLOW_SPEED. */
-export const FLICK_SPEED = 0.8;
-export const SLOW_SPEED = 0.35;
-/** Holding still this long before letting go lets go of the snap too. */
-export const STILL_MS = 120;
+// The flick rule (80 ms window, 0.8 / 0.35 px per ms, 120 ms still) lives once, in the kit's pane windows, so
+// every movable window in the app snaps by the same code.
+export { SAMPLE_MS, FLICK_SPEED, SLOW_SPEED, STILL_MS, speedOf, pushSample, snapIntent, letGoSnaps } from "../../../vendor/tauri_kit/frontend/pane-windows/flick";
+export type { Sample } from "../../../vendor/tauri_kit/frontend/pane-windows/flick";
+
 /** Pointer travel before a press on the bar is a drag, not a click. */
 export const DRAG_SLOP = 5;
 /** A window within this many px of a spot is sitting on it. */
 export const TAKEN_NEAR = 60;
 
-export interface Sample { t: number; x: number; y: number }
 export interface Point { x: number; y: number }
 export interface Size { w: number; h: number }
 /** `line` marks the spot under the window's own line, which a flick may return to but a fresh jump never takes. */
 export interface Spot extends Point { name: string; line?: boolean }
-
-/** Px per ms between the first and last sample; 0 without two samples apart in time. */
-export function speedOf(samples: readonly Sample[]): number {
-  const a = samples[0];
-  const b = samples[samples.length - 1];
-  if (!a || !b || b.t <= a.t) return 0;
-  return Math.hypot(b.x - a.x, b.y - a.y) / (b.t - a.t);
-}
-
-/** Adds a sample and drops those older than SAMPLE_MS, always keeping two so a speed can be read. */
-export function pushSample(samples: readonly Sample[], s: Sample): Sample[] {
-  const next = [...samples, s];
-  while (next.length > 2 && s.t - next[0]!.t > SAMPLE_MS) next.shift();
-  return next;
-}
-
-/** Whether the drag is aiming at a snap spot: a flick starts it, a fall under SLOW_SPEED ends it. */
-export function snapIntent(was: boolean, speed: number): boolean {
-  return speed >= FLICK_SPEED || (was && speed >= SLOW_SPEED);
-}
-
-/** Whether letting go snaps: a window held still for STILL_MS first stays where it is. */
-export function letGoSnaps(snapping: boolean, idleMs: number): boolean {
-  return snapping && idleMs < STILL_MS;
-}
 
 const SPOT_MARGIN = 12;
 const SPOT_GAP = 8;

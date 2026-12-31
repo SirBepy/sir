@@ -1,4 +1,5 @@
 // asserts: src/shared/float-window/float-window.ts, src/shared/float-window/float-window.css, src/shared/float-window/float-logic.ts
+// float-logic.ts re-exports the kit's flick rule (same values); this spec's flick and slow-drag cases pass unchanged.
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { capture, mountView, mountViewPhone } from "./harness";
 import { mountFloatFixture } from "./float-window-fixture";

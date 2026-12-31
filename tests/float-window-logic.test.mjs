@@ -19,6 +19,15 @@ describe("one height in every state", () => {
   });
 });
 
+describe("one copy of the flick rule", () => {
+  it("float-logic re-exports the kit pane windows' own speed rule, not a second copy", async () => {
+    const K = await import("../vendor/tauri_kit/frontend/pane-windows/flick.ts");
+    for (const name of ["speedOf", "pushSample", "snapIntent", "letGoSnaps", "SAMPLE_MS", "FLICK_SPEED", "SLOW_SPEED", "STILL_MS"]) {
+      expect(L[name], name).toBe(K[name]);
+    }
+  });
+});
+
 describe("flick against slow drag", () => {
   it("reads the speed over the last 80 ms only", () => {
     const old = { t: 0, x: 0, y: 0 };

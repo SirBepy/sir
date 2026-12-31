@@ -14,6 +14,8 @@ uses the sheet mode. How the Plan card chooses between this and the box under th
 
 - `float-logic.ts`: pure rules, no DOM (tests: `tests/float-window-logic.test.mjs`). Constants `WINDOW_H` 312,
   `WINDOW_W` 400, `SHEET_H` 400, `FLICK_SPEED` 0.8 px/ms, `SLOW_SPEED` 0.35, `STILL_MS` 120, `SAMPLE_MS` 80.
+  The flick rule (`speedOf`, `pushSample`, `snapIntent`, `letGoSnaps` and those four constants) is re-exported from
+  `vendor/tauri_kit/frontend/pane-windows/flick.ts`, the one copy the kit's pane windows use too.
   `openAction` decides follow / new / close / raise; `columnSpots`, `freeSpots`, `firstFreeSpot`, `nearestSpot`
   place a flicked window; `escTarget` picks what Esc closes.
 - `float-window.ts`: `createFloatWindows({ mode, stage, describe, anchorOf, spots, onChange, focusBack })`. The caller
