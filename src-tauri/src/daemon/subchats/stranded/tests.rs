@@ -230,6 +230,89 @@ async fn the_main_chat_is_woken_once_then_joe_gets_one_card() {
     assert_eq!(cards(&st).await, 1);
 }
 
+// ---- pc-2121: a sub that finished, was sent on and only sent a message is waiting, not stranded ----
+
+fn call(name: &str, input: serde_json::Value) -> String {
+    serde_json::json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": name, "input": input}]}}).to_string()
+}
+
+fn result() -> String {
+    serde_json::json!({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]}}).to_string()
+}
+
+fn joe(text: &str) -> String {
+    serde_json::json!({"type": "user", "message": {"role": "user", "content": text}}).to_string()
+}
+
+fn tail(lines: &[String]) -> String {
+    lines.join("\n")
+}
+
+const SEND: &str = "mcp__cc_conductor__send_message";
+
+#[test]
+fn a_transcript_ending_in_a_non_blocker_send_message_is_a_report() {
+    let work = call("Edit", serde_json::json!({"file_path": "a.rs"}));
+    let report = call(SEND, serde_json::json!({"kind": "report", "text": "done with the header"}));
+    let status = call("mcp__cc_conductor__report_turn_status", serde_json::json!({"status": "done"}));
+    assert!(last_act::last_act_is_a_report(&tail(&[joe("go on"), work.clone(), result(), report.clone(), result()])));
+    assert!(last_act::last_act_is_a_report(&tail(&[work, result(), report, result(), status, result()])), "the status call every turn ends with is no act");
+}
+
+#[test]
+fn a_blocker_or_other_last_act_or_a_later_message_is_not_a_report() {
+    let blocker = call(SEND, serde_json::json!({"kind": "blocker", "text": "stuck on auth"}));
+    assert!(!last_act::last_act_is_a_report(&tail(&[blocker, result()])), "a blocker is what a wake is for");
+    let report = call(SEND, serde_json::json!({"kind": "report", "text": "x"}));
+    let edit = call("Edit", serde_json::json!({"file_path": "a.rs"}));
+    assert!(!last_act::last_act_is_a_report(&tail(&[report.clone(), result(), edit, result()])), "it worked after the message");
+    assert!(!last_act::last_act_is_a_report(&tail(&[report, result(), joe("one more thing")])), "a message it never answered");
+    assert!(!last_act::last_act_is_a_report("not json\n{\"type\":\"summary\"}"), "no tool call in the tail");
+}
+
+/// `finished_once` is the finish record; the transcript is the CLI's jsonl.
+#[test]
+fn only_a_sub_with_a_finish_record_counts_as_reporting() {
+    let d = TempDataDir::new();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s.jsonl");
+    std::fs::write(&path, tail(&[call(SEND, serde_json::json!({"kind": "report", "text": "x"})), result()])).unwrap();
+    let root = crate::settings::paths::data_dir().unwrap();
+
+    assert!(!last_act::reported_after_finishing_in(&root, "s", Some(&path)), "never finished: its main chat would wait for it for good");
+    crate::daemon::subchats::finish::write_record_in(&root, &crate::daemon::subchats::finish::FinishRecord { sub_id: "s".into(), round: 1, ..Default::default() }).unwrap();
+    assert!(last_act::reported_after_finishing_in(&root, "s", Some(&path)));
+    assert!(!last_act::reported_after_finishing_in(&root, "s", None), "no transcript, no proof");
+    drop(d);
+}
+
+/// The wake the release gate of 0.2.189 called wasted: the sub finished, was continued, said
+/// what it had to say and stopped.
+#[tokio::test]
+async fn a_sub_idle_after_only_a_send_message_is_not_woken_but_a_never_finished_one_still_is() {
+    let _d = TempDataDir::new();
+    let st = state();
+    idle_sub(&st, "m", "sent", "sent");
+    idle_sub(&st, "m", "never", "never");
+    let last = quiet_for(7);
+
+    let due = tick_reporting(&st, t0(), &last, &has_transcript, &|id| id == "sent").await;
+    assert_eq!(due.wake, ["never"], "the sub that only reported is skipped, the one that never finished is woken");
+    let lines = wakes(&st, "m");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("never") && !lines[0].contains("sent"), "{}", lines[0]);
+}
+
+/// A plan with steps open says it stopped mid-job, whatever it sent last.
+#[tokio::test]
+async fn a_reporting_sub_with_its_plan_open_is_still_woken() {
+    let _d = TempDataDir::new();
+    let st = state();
+    stopped_at_step_one(&st, "m", "s");
+    let due = tick_reporting(&st, t0(), &quiet_for_minutes(11), &has_transcript, &|_| true).await;
+    assert_eq!(due.wake, ["s"]);
+}
+
 #[tokio::test]
 async fn a_sub_that_works_again_loses_its_marks_and_is_news_next_time() {
     let _d = TempDataDir::new();

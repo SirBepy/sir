@@ -14,6 +14,10 @@
 //! waited for it, pc-2087). A question card it waits on, a declared wait, background work and
 //! the writer slot's queue all still exempt it.
 //!
+//! A sub that finished once, was sent on and whose last act is a `send_message` that is not a
+//! blocker is waiting for its main chat and is skipped (`last_act.rs`, pc-2121), unless its own
+//! plan is still open; one that never finished is still woken for.
+//!
 //! After [`STRANDED_AFTER`] of silence the main chat is woken once per sub with the facts, so it
 //! can send the sub on or end it (Joe 2026-12-23: the main chat decides, a card is the fallback).
 //! A sub still stranded [`FALLBACK_SECS`] later gets the usual "Sub stopped" card, quietly, and
@@ -225,8 +229,23 @@ pub(crate) async fn tick_with(
     last_active: &(dyn Fn(&Instance) -> Option<DateTime<Utc>> + Sync),
     has_transcript: &(dyn Fn(&str) -> bool + Sync),
 ) -> Due {
+    tick_reporting(state, now, last_active, has_transcript, &|id| last_act::reported_after_finishing(state, id)).await
+}
+
+/// [`tick_with`] with the answer to "did this sub finish once and last send only a report":
+/// the real one reads the finish record and the transcript's end.
+pub(crate) async fn tick_reporting(
+    state: &Arc<DaemonState>,
+    now: DateTime<Utc>,
+    last_active: &(dyn Fn(&Instance) -> Option<DateTime<Utc>> + Sync),
+    has_transcript: &(dyn Fn(&str) -> bool + Sync),
+    reported: &(dyn Fn(&str) -> bool + Sync),
+) -> Due {
     let held = held::all();
     let mut candidates: Vec<Instance> = state.registry.list().into_iter().filter(|i| is_stranded(state, i, &held, now, last_active, has_transcript)).collect();
+    // A sub that finished, was sent on and answered with a message is waiting for its main chat; its
+    // plan, when it has one open, says it stopped mid-job instead.
+    candidates.retain(|i| has_open_plan(i) || !reported(&i.session_id));
     // `awaiting` is not always set for a card restored after a restart, so an open question card
     // is asked for directly: a sub waiting on Joe's answer is not stalled.
     let mut open = Vec::new();
@@ -278,6 +297,8 @@ pub(crate) async fn tick(state: &Arc<DaemonState>, now: DateTime<Utc>, transcrip
     let has = |id: &str| crate::context_status::resolve_transcript(&state.registry, id).is_some();
     tick_with(state, now, &last_active, &has).await
 }
+
+mod last_act;
 
 #[cfg(test)]
 mod tests;
