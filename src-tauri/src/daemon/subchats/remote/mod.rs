@@ -38,10 +38,16 @@ pub fn machine_label(state: &crate::daemon::state::DaemonState, machine_id: &str
 /// Daemon start: clears the scratch refs and bundle files a crash can leave, in
 /// every repo this daemon makes or imports a bundle in: the ones its remote-subs
 /// records name (it is the home) and the ones its visiting subs work in (it is the
-/// host). Nothing is making or importing a bundle yet.
-pub fn sweep_at_start() {
+/// host), and in every project repo `registered` names: a daemon killed in the middle of
+/// taking a copy for an offloaded sub leaves its `refs/cc-bundle/*` ref and temp index in a
+/// repo no record names yet (pc-1782). Nothing is making or importing a bundle yet.
+pub fn sweep_at_start(registered: &[std::path::PathBuf]) {
     records::sweep_at_start();
     host::sweep_at_start();
+    for repo in registered.iter().filter(|r| r.is_dir()) {
+        // `sweep_leftovers` touches only `refs/cc-bundle/*` and `*.bundle` under `.git/cc-bundles`.
+        git_sync::sweep_leftovers(repo);
+    }
 }
 
 pub use home::recover_finish_steps;
@@ -75,8 +81,33 @@ mod tests {
         crate::sessions::chat_config::set_subchat("visitor", Some(visiting));
         leftover(&pair.home);
         leftover(&pair.host);
-        sweep_at_start();
+        sweep_at_start(&[]);
         assert!(gone(&pair.home), "the home's side");
         assert!(gone(&pair.host), "the host's side");
+    }
+
+    /// pc-1782: a repo no remote-sub record or visiting brief names still has its crash
+    /// leftovers swept when a registered project points at it, and nothing else in it moves.
+    #[test]
+    fn a_daemon_start_sweeps_the_stale_bundle_ref_and_index_of_every_registered_repo() {
+        let _data = TempDataDir::new();
+        let pair = pair();
+        let repo = pair.home.clone();
+        git(&repo, &["update-ref", "refs/cc-bundle/stale", "HEAD"]);
+        git(&repo, &["update-ref", "refs/heads/keep-me", "HEAD"]);
+        let dir = repo.join(".git").join("cc-bundles");
+        std::fs::create_dir_all(&dir).unwrap();
+        let index = dir.join("index-0123456789abcdef.bundle");
+        let other = dir.join("notes.txt");
+        std::fs::write(&index, b"stale index").unwrap();
+        std::fs::write(&other, b"not ours").unwrap();
+        assert!(git_sync::resolve_commit(&repo, "refs/cc-bundle/stale").is_some());
+
+        sweep_at_start(&[repo.clone(), repo.join("no-such-folder")]);
+
+        assert!(git_sync::resolve_commit(&repo, "refs/cc-bundle/stale").is_none(), "the stale ref is swept");
+        assert!(!index.exists(), "the stale index is swept");
+        assert!(git_sync::resolve_commit(&repo, "refs/heads/keep-me").is_some(), "another ref stays");
+        assert!(other.exists(), "a file that is not a bundle scratch file stays");
     }
 }
