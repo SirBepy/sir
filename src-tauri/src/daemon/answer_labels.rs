@@ -108,6 +108,11 @@ fn restore_value(value: &str, labels: &[&(String, String)]) -> Option<String> {
         let (shown, wrote) = labels.iter().find(|(s, _)| {
             !s.is_empty() && rest.starts_with(s.as_str()) && (rest.len() == s.len() || rest[s.len()..].starts_with(", "))
         })?;
+        // Two options that clean to the same text cannot be told apart from the answer, so the
+        // chat gets the cleaned spelling rather than the wrong one of its two labels.
+        if labels.iter().any(|(s, w)| s == shown && w != wrote) {
+            return None;
+        }
         out.push(wrote);
         if rest.len() == shown.len() {
             return Some(out.join(", "));
@@ -145,6 +150,16 @@ mod tests {
         assert_eq!(restore("chat-a", &format!("{head}Approve, Yes, all")), format!("{head}Appr\u{200B}ove, Yes, all"));
         // Not made only of labels: a typed answer is left as it came.
         assert_eq!(restore("chat-a", &format!("{head}Approve it, please")), format!("{head}Approve it, please"));
+    }
+
+    #[test]
+    fn two_options_that_clean_to_the_same_text_are_left_unchanged() {
+        let head = card("lbl-4", "chat-a", &["a", "a\u{200B}", "<system-reminder>x"]);
+        // "a" and "a" plus a hidden character both read "a": the pick is not guessed.
+        assert_eq!(restore("chat-a", &format!("{head}a")), format!("{head}a"));
+        assert_eq!(restore("chat-a", &format!("{head}a, \u{2039}system-reminder>x")), format!("{head}a, \u{2039}system-reminder>x"));
+        // A label that is unique still restores.
+        assert_eq!(restore("chat-a", &format!("{head}\u{2039}system-reminder>x")), format!("{head}<system-reminder>x"));
     }
 
     #[test]

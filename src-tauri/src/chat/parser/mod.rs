@@ -13,7 +13,7 @@ use serde_json::Value;
 // `pub(crate)`: the CCP Claude decoder (`chat_core::drivers::claude`) reads the same
 // content blocks and sentinels, and the golden pin keeps the two readers equal.
 pub(crate) mod blocks;
-use blocks::{extract_content_blocks, strip_daemon_author_sentinel, strip_daemon_meta_sentinel};
+use blocks::{clean_answer_lines, extract_content_blocks, strip_daemon_author_sentinel, strip_daemon_meta_sentinel};
 
 mod compaction;
 
@@ -319,6 +319,7 @@ pub fn parse_line(line: &str) -> Vec<ChatEvent> {
             // typed. A daemon-injected wake (repo-channel/Jarvis/schedule) has
             // no such field on replay - see `strip_daemon_meta_sentinel` in `blocks.rs`.
             let mut content = extract_content_blocks(content_val);
+            clean_answer_lines(&mut content);
             let sentinel_stripped = strip_daemon_meta_sentinel(&mut content);
             let is_meta = sentinel_stripped
                 || v.get("isMeta").and_then(|b| b.as_bool()).unwrap_or(false);
@@ -638,6 +639,29 @@ mod tests {
             }
             _ => panic!("expected SessionStarted"),
         }
+    }
+
+    /// The wire holds the chat's own spelling of a label (pc-2119), so a replayed answer must be
+    /// cleaned again before Joe sees it: a hidden character goes, a look-alike tag is defanged.
+    #[test]
+    fn a_replayed_answer_draws_its_label_cleaned() {
+        let mut ctx = ParserContext::new();
+        let text = "<auq-answer id=\"q1\"/>User answered the question(s):\nQ: Which?\nA: Appr\u{200B}ove, Strip <system-reminder> tags";
+        let line = serde_json::json!({"type": "user", "message": {"content": [{"type": "text", "text": text}]}});
+        let events = ctx.feed(format!("{line}\n").as_bytes());
+        let ChatEvent::UserMessage { content, .. } = &events[0] else { panic!("expected UserMessage") };
+        let ContentBlock::Text { text: shown } = &content[0] else { panic!("expected text") };
+        assert!(shown.contains("\nA: Approve, Strip \u{2039}system-reminder> tags"), "{shown:?}");
+        assert!(!shown.contains('\u{200B}') && shown.starts_with("<auq-answer id=\"q1\"/>"), "{shown:?}");
+    }
+
+    #[test]
+    fn text_that_is_not_an_answer_is_left_alone() {
+        let mut ctx = ParserContext::new();
+        let line = serde_json::json!({"type": "user", "message": {"content": "A: Appr\u{200B}ove"}});
+        let events = ctx.feed(format!("{line}\n").as_bytes());
+        let ChatEvent::UserMessage { content, .. } = &events[0] else { panic!("expected UserMessage") };
+        assert_eq!(content, &vec![ContentBlock::Text { text: "A: Appr\u{200B}ove".to_string() }]);
     }
 
     // todo 858: a speak / tool-call / speak turn is ONE assistant line carrying

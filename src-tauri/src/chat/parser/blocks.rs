@@ -28,6 +28,26 @@ pub(crate) fn strip_daemon_author_sentinel(content: &mut [ContentBlock]) -> Opti
     author
 }
 
+/// An answered question card's `A:` lines cleaned with `foreign_text`. The wire the chat read
+/// carries the labels in the chat's own spelling (`daemon::answer_labels`), and the transcript
+/// keeps what the CLI was sent, so a replay would otherwise show Joe the uncleaned label.
+pub(crate) fn clean_answer_lines(content: &mut [ContentBlock]) {
+    for block in content {
+        let ContentBlock::Text { text } = block else { continue };
+        if !text.contains("<auq-answer") {
+            continue;
+        }
+        *text = text
+            .split('\n')
+            .map(|line| match line.strip_prefix("A: ") {
+                Some(value) => format!("A: {}", crate::util::foreign_text::foreign_text(value)),
+                None => line.to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
+}
+
 pub(crate) fn extract_content_blocks(v: &Value) -> Vec<ContentBlock> {
     if let Some(s) = v.as_str() {
         return vec![ContentBlock::Text { text: s.to_string() }];
