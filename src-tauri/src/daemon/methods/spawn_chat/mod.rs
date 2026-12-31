@@ -222,7 +222,13 @@ pub(crate) async fn spawn_chat_routed(
         }
         None => {
             let kind = plain_kind(respawn && inherited.subchats_on);
-            let r = route_plain(state, &target_cwd, kind, &inherited, None, model, effort, respawn)?;
+            // The slot claimed above is freed on this refusal like every other one after the claim.
+            let r = route_plain(state, &target_cwd, kind, &inherited, None, model, effort, respawn).map_err(|e| {
+                if respawn {
+                    release_turn_slot(caller_session_id);
+                }
+                e
+            })?;
             *routed = r.applied;
             (r.model, r.effort, r.account_id)
         }
