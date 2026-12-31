@@ -155,6 +155,29 @@ impl DaemonState {
         prompts
     }
 
+    /// Gives each prompt in `prompts` (a `list_prompts` copy, oldest first) that carries no `ts` or
+    /// `asked_at` an `asked_at` of when this daemon first read it, and forgets prompts that are no
+    /// longer open. A record carries no creation time, and a stamp taken fresh on every read made the
+    /// Jarvis ask list differ on every poll and redraw. A first read keeps the list's order by
+    /// dating the older prompts a millisecond earlier each.
+    pub fn stamp_prompt_first_seen(&self, prompts: &mut [Value], now_ms: i64) {
+        let mut seen = self.prompt_first_seen.lock().unwrap_or_else(|e| e.into_inner());
+        let open: std::collections::HashSet<&str> = prompts.iter().filter_map(|p| p["id"].as_str()).collect();
+        seen.retain(|id, _| open.contains(id.as_str()));
+        let n = prompts.len() as i64;
+        for (i, rec) in prompts.iter_mut().enumerate() {
+            let payload = &rec["payload"];
+            if payload["ts"].as_i64().is_some() || payload["asked_at"].as_i64().is_some() {
+                continue;
+            }
+            let Some(id) = rec["id"].as_str().map(str::to_string) else { continue };
+            let at = *seen.entry(id).or_insert_with(|| now_ms.saturating_sub(n - i as i64));
+            if let Some(map) = rec["payload"].as_object_mut() {
+                map.insert("asked_at".into(), serde_json::json!(at));
+            }
+        }
+    }
+
     /// The session a recorded prompt belongs to, if it is still open.
     /// `respond_*` uses this to resolve the session BEFORE removing the record.
     pub async fn prompt_session_id(&self, id: &str) -> Option<String> {

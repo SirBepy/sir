@@ -325,6 +325,33 @@ fn collect_reads_main_chats_their_idle_subs_and_prompts_and_skips_the_rest() {
     assert_eq!((a.chat_id.as_str(), a.project_id.as_str()), ("m1", "p1"));
 }
 
+/// A card carries no creation time, so the read dates it; two reads of an unchanged queue must date it the
+/// same, or the Jarvis ask list differs on every poll and redraws (pc-2111).
+#[tokio::test]
+async fn two_reads_of_an_unchanged_queue_give_every_prompt_the_same_time() {
+    let _data = TempDataDir::new();
+    let st = state();
+    st.registry.upsert_interactive("main-1", std::path::Path::new("."), "proj-1", "2026-12-23T00:00:00Z");
+    st.add_prompt("a", "question-requested", json!({ "session_id": "main-1", "seq": 1, "questions": [{ "question": "One?" }] }), true).await;
+    st.add_prompt("b", "permission-requested", json!({ "session_id": "main-1", "seq": 2 }), false).await;
+    let first = queue_now(&st).await.expect("first read");
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    let second = queue_now(&st).await.expect("second read");
+    let times = |q: &super::AttentionQueue| {
+        let mut t: Vec<_> = q.items.iter().map(|i| (i.id.clone(), i.at_ms)).collect();
+        t.sort();
+        t
+    };
+    assert_eq!(times(&first), times(&second));
+    let t = times(&first);
+    assert_eq!(t.len(), 2);
+    assert!(t[0].1 < t[1].1, "the older prompt (a) is dated earlier than the newer one: {t:?}");
+    // A closed prompt is forgotten, so an id that comes back is dated afresh rather than from a stale stamp.
+    st.remove_prompt("a").await;
+    queue_now(&st).await.expect("third read");
+    assert!(!st.prompt_first_seen.lock().unwrap().contains_key("a"));
+}
+
 #[tokio::test]
 async fn the_live_read_returns_open_prompts_in_order() {
     let _data = TempDataDir::new();

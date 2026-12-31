@@ -25,12 +25,15 @@ pub(super) struct Snapshot {
 /// list reads as "nothing waits on Joe".
 pub async fn queue_now(state: &Arc<DaemonState>) -> Result<AttentionQueue, String> {
     let settings = state.settings.snapshot();
+    let now_ms = now_epoch_ms();
+    let mut prompts = state.list_prompts().await;
+    state.stamp_prompt_first_seen(&mut prompts, now_ms);
     let snap = Snapshot {
-        now_ms: now_epoch_ms(),
+        now_ms,
         cfg: settings.attention.clone(),
         instances: state.registry.list(),
         projects: settings.effective_projects(),
-        prompts: state.list_prompts().await,
+        prompts,
     };
     let cfg = snap.cfg.clone();
     let now = snap.now_ms;

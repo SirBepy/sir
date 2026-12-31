@@ -48,6 +48,9 @@ pub struct DaemonState {
     /// `payload` is its body. Inserted when the prompt opens, removed when it is
     /// answered or times out.
     pub pending_prompts: Arc<Mutex<HashMap<String, Value>>>,
+    /// When the attention queue first read each open prompt (Unix ms, by prompt id), so an ask whose
+    /// card carries no time keeps one age across reads. See `stamp_prompt_first_seen`.
+    pub prompt_first_seen: std::sync::Mutex<HashMap<String, i64>>,
     /// See [`RenderConfirmMap`]'s doc for why this can't reuse `pending`.
     pub render_confirm: RenderConfirmMap,
     /// Signalled by the `shutdown_daemon` RPC so the main loop exits the
@@ -223,6 +226,7 @@ impl DaemonState {
             notifier: Notifier::new(),
             pending: Arc::new(Mutex::new(HashMap::new())),
             pending_prompts: Arc::new(Mutex::new(HashMap::new())),
+            prompt_first_seen: std::sync::Mutex::new(HashMap::new()),
             render_confirm: Arc::new(Mutex::new(HashMap::new())),
             shutdown: Arc::new(Notify::new()),
             db,

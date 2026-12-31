@@ -137,6 +137,14 @@ describe("sameQueue", () => {
     expect(sameQueue([item()], [])).toBe(false);
     expect(sameQueue([], null)).toBe(false);
   });
+
+  // pc-2111: the daemon now dates an undated prompt once (its first read), so two reads of an unchanged
+  // queue carry equal at_ms and the screen is not redrawn. A real change of the time still redraws.
+  it("is true for two reads of an unchanged queue that carry an at_ms, and false when the time moves", () => {
+    const read = () => [item({ at_ms: 1_700_000_000_000 }), item({ id: "2", at_ms: 1_700_000_000_500 })];
+    expect(sameQueue(read(), read())).toBe(true);
+    expect(sameQueue([item({ at_ms: 1_700_000_000_000 })], [item({ at_ms: 1_700_000_015_000 })])).toBe(false);
+  });
 });
 
 // A project group's home row stands for the whole group (jarvis-group.ts): Joe 2026-12-28, "i asked for the zirtue
