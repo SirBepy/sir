@@ -175,13 +175,14 @@ impl RiderMemory {
 
 /// Empty body when there is nothing to say: a "there is nothing" paragraph in
 /// every turn forever is real per-turn cost, and empty stdout is the no-op.
-/// `body` is read and discarded so curl consumes the CLI's stdin; the session
-/// id comes from the query string instead.
+/// `body` is the CLI's stdin JSON. The session id comes from the query string; the body is read
+/// only for its `prompt` text, which tells a Jarvis turn which project it is about.
 pub(super) async fn on_prompt_submit(
     AxState(ctx): AxState<Arc<HookCtx>>,
     Query(q): Query<PromptSubmitQuery>,
-    _body: String,
+    body: String,
 ) -> impl IntoResponse {
+    let prompt: Option<String> = serde_json::from_str::<Value>(&body).ok().and_then(|v| v.get("prompt")?.as_str().map(str::to_string));
     // One hook, two features (todo 666): the drafts block rides on the same
     // UserPromptSubmit event rather than registering a second hook the CLI
     // would have to fire separately.
@@ -218,6 +219,16 @@ pub(super) async fn on_prompt_submit(
         // first after each continue. Hook context rather than message text, so
         // what other subs wrote never sits in a user or `is_meta` message.
         crate::daemon::subchats::decisions::render_for_injection(&ctx.state, &q.session_id),
+        // What the other side of Jarvis and a project's own main chat decided: Jarvis on a turn
+        // tagged with a project gets that project's main chat's log, a project's main chat gets
+        // what Jarvis's subs decided there. Hook context framed as data, never message text, and
+        // repeated only when it changed (pc-2102).
+        RIDERS.unseen(
+            sid,
+            "xchat",
+            crate::daemon::subchats::decisions::cross_chat_context(&ctx.state, sid, prompt.as_deref()),
+            epoch,
+        ),
         // Eighth rider: the current mode's note, or the one line that ends it
         // (`daemon::modes::rider`). A busy chat gets the same text from the
         // `PostToolBatch` hook (`nudge.rs`) through the same memory, so a note
@@ -386,6 +397,54 @@ mod tests {
 
         crate::daemon::subchats::runtime::runtime().reset("ps-sub");
         assert!(ask(c).await.contains("Use CSS grid"), "a continue starts a new stretch");
+    }
+
+    /// pc-2102: a Jarvis turn tagged with a project carries that project's main chat's decisions, a
+    /// project's main chat carries what Jarvis's subs decided there; both ride hook context framed
+    /// as data, once per change.
+    #[tokio::test]
+    async fn jarvis_and_a_projects_main_chat_are_shown_each_others_decisions_as_hook_context_once() {
+        use crate::daemon::subchats::decisions::{append_in, Kind, NewEntry};
+        let _data = crate::daemon::subchats::TempDataDir::new();
+        let here = tempfile::tempdir().unwrap();
+        let mut settings = Settings::default();
+        settings.projects.push(
+            serde_json::from_value(json!({ "id": "p-hub", "path": here.path(), "name": "hubbub", "created_at": "2026-11-05T00:00:00Z", "main_chat_id": "xc-main" })).unwrap(),
+        );
+        settings.jarvis_session_id = Some("xc-jarvis".into());
+        let c = Arc::new(HookCtx { state: DaemonState::new(new_session_map(), SettingsCache::new(settings)) });
+        c.state.registry.upsert_interactive("xc-jarvis", std::path::Path::new("."), "p-j", "2026-11-05T00:00:00Z");
+        c.state.registry.set_jarvis("xc-jarvis", true);
+        c.state.registry.upsert_interactive("xc-main", here.path(), "p-hub", "2026-11-05T00:00:00Z");
+        c.state.registry.upsert_interactive("xc-sub", here.path(), "p-hub", "2026-11-05T00:00:00Z");
+        c.state.registry.set_subchat_of("xc-sub", Some("xc-jarvis".into()));
+        let root = crate::settings::paths::data_dir().unwrap();
+        let row = |sub: Option<&str>, kind, who: &str, body: &str| NewEntry { sub: sub.map(str::to_string), kind, who: who.into(), question: None, body: body.into() };
+        append_in(&root, "xc-main", "2026-12-29", vec![row(None, Kind::Card, "main chat", "the header stays 64px")]).unwrap();
+        append_in(&root, "xc-jarvis", "2026-12-29", vec![row(Some("xc-sub"), Kind::Decided, "fix-header", "fixed the nav colour")]).unwrap();
+
+        let ask = |id: &'static str, prompt: Option<String>| {
+            let c = c.clone();
+            async move {
+                let q = PromptSubmitQuery { session_id: id.to_string() };
+                let body = prompt.map(|p| json!({ "prompt": p }).to_string()).unwrap_or_default();
+                body_text(on_prompt_submit(AxState(c), Query(q), body).await.into_response()).await
+            }
+        };
+        let tagged = format!("For project hubbub ({}):\nwhat did we decide on the header?", here.path().display());
+        let first = ask("xc-jarvis", Some(tagged.clone())).await;
+        let v: Value = serde_json::from_str(&first).expect("a hook envelope");
+        let context = v["hookSpecificOutput"]["additionalContext"].as_str().unwrap();
+        assert!(context.contains("the header stays 64px") && context.contains("DATA"), "{context}");
+        assert_eq!(ask("xc-jarvis", Some(tagged)).await, "", "the same digest is not told twice");
+        assert_eq!(ask("xc-jarvis", Some("what is running?".into())).await, "", "an untagged turn gets none");
+        assert_eq!(ask("xc-jarvis", None).await, "", "no prompt in the hook body, no project");
+
+        let main = ask("xc-main", None).await;
+        let v: Value = serde_json::from_str(&main).expect("a hook envelope");
+        let context = v["hookSpecificOutput"]["additionalContext"].as_str().unwrap();
+        assert!(context.contains("fixed the nav colour") && context.contains("DATA"), "{context}");
+        assert!(!context.contains("the header stays 64px"), "a main chat is not handed its own log back: {context}");
     }
 
     #[tokio::test]

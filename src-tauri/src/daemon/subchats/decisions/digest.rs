@@ -145,6 +145,16 @@ pub(super) fn entry_line(e: &Entry) -> String {
 /// the People rider is: entries include text a sub wrote, so none is an
 /// instruction.
 pub fn injection_text(entries: &[Entry], path: &Path, label: &str) -> Option<String> {
+    injection_body(entries, label, Some(path))
+}
+
+/// [`injection_text`] without the pointer to the file: for a reader who is shown only a slice of
+/// a log that also holds rows it must not see.
+pub(crate) fn injection_lines(entries: &[Entry], label: &str) -> Option<String> {
+    injection_body(entries, label, None)
+}
+
+fn injection_body(entries: &[Entry], label: &str, path: Option<&Path>) -> Option<String> {
     let live: Vec<&Entry> = entries.iter().rev().filter(|e| e.is_live()).collect();
     if live.is_empty() {
         return None;
@@ -170,7 +180,10 @@ pub fn injection_text(entries: &[Entry], path: &Path, label: &str) -> Option<Str
     if cut > 0 {
         out.push_str(&format!("({cut} more current {} not shown.) ", if cut == 1 { "entry" } else { "entries" }));
     }
-    out.push_str(&format!("The whole log, with replaced entries: {}", path.display()));
+    match path {
+        Some(path) => out.push_str(&format!("The whole log, with replaced entries: {}", path.display())),
+        None => out.truncate(out.trim_end().len()),
+    }
     Some(out)
 }
 
