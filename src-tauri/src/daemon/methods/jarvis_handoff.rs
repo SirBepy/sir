@@ -107,9 +107,12 @@ fn plan(state: &Arc<DaemonState>, jarvis_session_id: &str, project: &str) -> Res
 }
 
 pub(crate) async fn hand_off(state: &Arc<DaemonState>, jarvis_session_id: &str, project: &str) -> Result<Value, String> {
+    let first = plan(state, jarvis_session_id, project)?;
+    let _sending = InFlight::claim(jarvis_session_id, &first.target)
+        .ok_or_else(|| format!("Joe's message is already on its way to {}'s main chat; do not send it twice.", first.project.name))?;
+    // Planned again under the claim: a call that planned before an earlier send finished would
+    // otherwise claim the freed pair and send the same message a second time.
     let plan = plan(state, jarvis_session_id, project)?;
-    let _sending = InFlight::claim(jarvis_session_id, &plan.target)
-        .ok_or_else(|| format!("Joe's message is already on its way to {}'s main chat; do not send it twice.", plan.project.name))?;
     lifecycle::refuse_if_put_away(state, &plan.target).map_err(|e| e.to_string())?;
     // The daemon has no turn queue: a write into a mid-turn child is undefined, so Jarvis retries
     // once the chat is idle, as `send_to_session` does for a worker.
