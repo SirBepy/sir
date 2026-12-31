@@ -259,6 +259,20 @@ fn a_transcript_ending_in_a_non_blocker_send_message_is_a_report() {
     assert!(last_act::last_act_is_a_report(&tail(&[work, result(), report, result(), status, result()])), "the status call every turn ends with is no act");
 }
 
+/// A progress note says the sub is mid-job; a rejected send draws nothing in the chat.
+#[test]
+fn a_progress_note_or_a_send_the_daemon_refused_is_not_a_report() {
+    let note = |kind: &str| tail(&[call(SEND, serde_json::json!({"kind": kind, "text": "checking"})), result()]);
+    assert!(!last_act::last_act_is_a_report(&note("plan")));
+    assert!(!last_act::last_act_is_a_report(&note("ack")));
+    assert!(last_act::last_act_is_a_report(&note("answer")));
+
+    let send = call(SEND, serde_json::json!({"kind": "report", "text": "x"}));
+    let refused = serde_json::json!({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": [{"type": "text", "text": "{\"ok\":false,\"error\":\"over the cap\"}"}]}]}}).to_string();
+    assert!(!last_act::last_act_is_a_report(&tail(&[send.clone(), refused])), "a rejected send was never delivered");
+    assert!(!last_act::last_act_is_a_report(&send), "a call with no result is not known to be delivered");
+}
+
 #[test]
 fn a_blocker_or_other_last_act_or_a_later_message_is_not_a_report() {
     let blocker = call(SEND, serde_json::json!({"kind": "blocker", "text": "stuck on auth"}));

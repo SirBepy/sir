@@ -16,10 +16,17 @@ const TAIL_BYTES: u64 = 256 * 1024;
 /// Chat plumbing a sub calls around its real last act ("report_turn_status" ends every turn).
 const NOISE: [&str; 4] = ["report_turn_status", "write_plan", "update_message", "TodoWrite"];
 
-/// Whether the sub's last act in `tail` (the end of its transcript) is a `send_message` that is
-/// not a blocker: a blocker says the sub is stuck, which is what a wake is for. A real message
-/// to the sub after it, or no tool call in the tail, is not a report.
+/// The `send_message` kinds that hand something to the main chat. `plan` and `ack` are
+/// progress notes and a `blocker` says the sub is stuck, which is what a wake is for.
+const REPORT_KINDS: [&str; 8] = ["report", "answer", "rating", "discovery", "do_this", "correction", "call", "handoff"];
+
+/// Whether the sub's last act in `tail` (the end of its transcript) is a `send_message` of a
+/// [`REPORT_KINDS`] kind that the daemon took (its result is neither an error nor `ok:false`: a
+/// rejected send draws nothing in the chat). A real message to the sub after it, a call
+/// with no result yet, or no tool call in the tail, is not a report.
 pub(super) fn last_act_is_a_report(tail: &str) -> bool {
+    // Tool results seen so far (the tail is read from its end, so a result comes before its call).
+    let mut taken: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
     for line in tail.lines().rev() {
         let Ok(v) = serde_json::from_str::<Value>(line.trim()) else { continue };
         // A subagent's lines are not the chat's own.
@@ -29,7 +36,17 @@ pub(super) fn last_act_is_a_report(tail: &str) -> bool {
         match v["type"].as_str() {
             // A tool's result follows its call; anything else is a message to the sub that it
             // has not answered with a tool call.
-            Some("user") if !only_tool_results(&v["message"]["content"]) => return false,
+            Some("user") => {
+                let content = &v["message"]["content"];
+                if !only_tool_results(content) {
+                    return false;
+                }
+                for block in content.as_array().into_iter().flatten() {
+                    if let Some(id) = block["tool_use_id"].as_str() {
+                        taken.entry(id.to_string()).or_insert_with(|| result_was_taken(block));
+                    }
+                }
+            }
             Some("assistant") => {
                 for block in v["message"]["content"].as_array().into_iter().flatten().rev() {
                     if block["type"] != "tool_use" {
@@ -40,7 +57,9 @@ pub(super) fn last_act_is_a_report(tail: &str) -> bool {
                     if NOISE.contains(&bare) {
                         continue;
                     }
-                    return bare == "send_message" && block["input"]["kind"].as_str() != Some("blocker");
+                    let kind = block["input"]["kind"].as_str().unwrap_or_default();
+                    let answered_ok = block["id"].as_str().and_then(|id| taken.get(id)).copied().unwrap_or(false);
+                    return bare == "send_message" && REPORT_KINDS.contains(&kind) && answered_ok;
                 }
             }
             _ => {}
@@ -51,6 +70,15 @@ pub(super) fn last_act_is_a_report(tail: &str) -> bool {
 
 fn only_tool_results(content: &Value) -> bool {
     content.as_array().is_some_and(|blocks| !blocks.is_empty() && blocks.iter().all(|b| b["type"] == "tool_result"))
+}
+
+/// A tool result that is not an error and does not say `ok:false`.
+fn result_was_taken(block: &Value) -> bool {
+    if block["is_error"] == true {
+        return false;
+    }
+    let flat: String = block["content"].to_string().chars().filter(|c| !c.is_whitespace() && *c != '\\').collect();
+    !flat.contains("\"ok\":false")
 }
 
 fn read_tail(path: &Path) -> Option<String> {
