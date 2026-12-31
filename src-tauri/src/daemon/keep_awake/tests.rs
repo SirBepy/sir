@@ -5,15 +5,63 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 struct Calls {
     acquired: Arc<AtomicUsize>,
     released: Arc<AtomicUsize>,
+    /// Stands for the helper (thread or caffeinate) having ended; a fresh acquire revives it, a release clears it.
+    dead: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl SleepBlock for Calls {
     fn acquire(&mut self) {
         self.acquired.fetch_add(1, Ordering::SeqCst);
+        self.dead.store(false, Ordering::SeqCst);
     }
     fn release(&mut self) {
         self.released.fetch_add(1, Ordering::SeqCst);
+        self.dead.store(false, Ordering::SeqCst);
     }
+    fn is_dead(&mut self) -> bool {
+        self.dead.load(Ordering::SeqCst)
+    }
+}
+
+/// The real helper (a Win32 thread, a `caffeinate` child) cannot be killed from a test, so these use the
+/// fake's dead flag; the OS-side `is_dead` checks in `os.rs` are not covered here.
+#[test]
+fn a_hold_whose_helper_died_takes_the_block_again() {
+    let calls = Calls::default();
+    let mut ctl = Controller::new(Box::new(calls.clone()));
+    assert!(ctl.step(&busy(1), 0).is_some());
+    assert_eq!(ctl.step(&busy(1), 30), None);
+    assert_eq!(counts(&calls), (1, 0), "a live helper is left alone");
+    calls.dead.store(true, Ordering::SeqCst);
+    assert_eq!(ctl.step(&busy(1), 60), None, "the reason is unchanged, so nothing is published");
+    assert_eq!(counts(&calls), (2, 0), "but the block is taken again");
+    assert_eq!(ctl.step(&busy(1), 90), None);
+    assert_eq!(counts(&calls), (2, 0), "and only once");
+}
+
+#[test]
+fn a_released_or_capped_hold_is_not_restarted_when_the_helper_is_dead() {
+    let calls = Calls::default();
+    let mut ctl = Controller::new(Box::new(calls.clone()));
+    assert!(ctl.step(&busy(1), 0).is_some());
+    assert_eq!(ctl.step(&Inputs::default(), 30), Some(None));
+    calls.dead.store(true, Ordering::SeqCst);
+    assert_eq!(ctl.step(&Inputs::default(), 60), None);
+    assert_eq!(counts(&calls), (1, 1), "released: a dead flag restarts nothing");
+
+    let calls = Calls::default();
+    let mut ctl = Controller::new(Box::new(calls.clone()));
+    assert!(ctl.step(&busy(1), 0).is_some());
+    let mut t = 0;
+    while t + 30 <= MAX_HOLD_SECS {
+        t += 30;
+        ctl.step(&busy(1), t);
+    }
+    t += 30;
+    assert_eq!(ctl.step(&busy(1), t), Some(None));
+    calls.dead.store(true, Ordering::SeqCst);
+    assert_eq!(ctl.step(&busy(1), t + 30), None);
+    assert_eq!(counts(&calls), (1, 1), "capped: not retaken until idle");
 }
 
 fn busy(n: usize) -> Inputs {

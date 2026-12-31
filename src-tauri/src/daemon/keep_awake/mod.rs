@@ -120,6 +120,10 @@ impl Holder {
 pub trait SleepBlock: Send {
     fn acquire(&mut self);
     fn release(&mut self);
+    /// True when a block that was acquired has since lost its helper (the Windows thread ended, the
+    /// `caffeinate` child exited) while nobody released it, so the machine may sleep despite the hold.
+    /// The controller then acquires again. A block that never held, or was released, is not dead.
+    fn is_dead(&mut self) -> bool;
 }
 
 /// Takes the block when a reason appears, drops it when the last one goes.
@@ -137,6 +141,11 @@ impl Controller {
     /// One tick. Returns the new reason text, as `Some(new)`, only when it differs from the last tick's.
     pub fn step(&mut self, inputs: &Inputs, now_secs: i64) -> Option<Option<String>> {
         let next = self.holder.step(decide(inputs), now_secs).map(Reason::text);
+        // Only while the hold is still wanted: a released or capped hold has dropped its block on purpose.
+        if next.is_some() && self.reason.is_some() && self.block.is_dead() {
+            log::warn!("keep_awake: the helper behind the hold ended; taking the block again");
+            self.block.acquire();
+        }
         if next == self.reason {
             return None;
         }

@@ -21,6 +21,9 @@ struct Block {
 impl SleepBlock for Block {
     fn acquire(&mut self) {
         use windows::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
+        if self.is_dead() {
+            self.release();
+        }
         if self.stop.is_some() {
             return;
         }
@@ -50,6 +53,12 @@ impl SleepBlock for Block {
         if let Some(handle) = self.thread.take() {
             let _ = handle.join();
         }
+    }
+
+    fn is_dead(&mut self) -> bool {
+        // The thread only returns after release closes its channel, so a finished one under a held sender
+        // means it died (a panic in the Win32 call path).
+        self.thread.as_ref().is_some_and(|h| h.is_finished())
     }
 }
 
@@ -84,6 +93,10 @@ impl SleepBlock for Block {
             let _ = child.wait();
         }
     }
+
+    fn is_dead(&mut self) -> bool {
+        self.child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(Some(_))))
+    }
 }
 
 /// Linux and the rest: no block is taken (the app ships for Windows and macOS only).
@@ -95,4 +108,7 @@ struct Block;
 impl SleepBlock for Block {
     fn acquire(&mut self) {}
     fn release(&mut self) {}
+    fn is_dead(&mut self) -> bool {
+        false
+    }
 }
