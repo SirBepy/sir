@@ -35,7 +35,13 @@ function workingDirs(names) {
 
 describe.skipIf(!isWindows)("wdio-sweep.ps1 in a scratch worktree", () => {
   it("found the specs that read process.cwd()", () => {
-    expect(cwdSpecs.length).toBeGreaterThanOrEqual(8);
+    expect(cwdSpecs.length).toBeGreaterThanOrEqual(6);
+  });
+
+  it("the script's list is exactly the specs that read process.cwd()", () => {
+    const block = readFileSync(SCRIPT, "utf8").match(/^\$cwdSpecs = @\(([\s\S]*?)\)/m)?.[1] ?? "";
+    const listed = [...block.matchAll(/'([a-z0-9-]+)'/g)].map((m) => m[1]);
+    expect([...listed].sort()).toEqual([...cwdSpecs].sort());
   });
 
   it("runs every spec that reads process.cwd() from the main checkout", () => {

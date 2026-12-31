@@ -137,9 +137,10 @@ $fakeClaudeFreeSpecs = @('question-card-reload', 'chat-dashboard')
 $billedOnlySpec = 'question-card-live'
 # Every spec that names the project after process.cwd() (grep process.cwd e2e/specs): the app only
 # has the main checkout's project registered, so in a scratch worktree they run from there too.
+# chat-flow and question-card-reload are not here: they open their chats in the No project folder.
 $cwdSpecs = @(
-    'chat-flow', 'reload-dup', 'held-messages', 'multi-account', 'question-card',
-    'question-card-reload', 'chat-dashboard', 'question-card-live'
+    'reload-dup', 'held-messages', 'multi-account', 'question-card',
+    'chat-dashboard', 'question-card-live'
 )
 
 # First entry of `git worktree list` is always the main checkout. Specs that name the project
