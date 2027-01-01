@@ -1,5 +1,5 @@
 // asserts: src/views/settings/subviews/permissions/allow-rules.ts, src/views/settings/subviews/permissions/permissions.ts, src/views/settings/subviews/permissions/permissions.css
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { capture, invokeCalls, mountView, mountViewPhone } from "./harness";
 
 // Settings > Permissions > Allow rules: the form that adds a rule to the CLI's own permissions.allow, global or
@@ -30,6 +30,9 @@ const INVOKE = {
   cli_permissions_add: ADDED_GLOBAL,
   cli_permissions_remove: REMOVED_GLOBAL,
 };
+
+/** The view's entrance animation (v-enter) moves boxes a few px; measure only after it ends. */
+const settled = (page: Page) => page.waitForFunction(() => document.getAnimations().length === 0);
 
 test.describe("view-harness / Settings Permissions allow rules", () => {
   test("desktop: lists the rules by scope, adds a rule to the global list and removes one", async ({ page }) => {
@@ -74,11 +77,13 @@ test.describe("view-harness / Settings Permissions allow rules", () => {
   });
 
   test("desktop: an empty rule asks for one and sends nothing", async ({ page }) => {
-    await page.setViewportSize({ width: 900, height: 900 });
+    // Tall enough that the page never scrolls: the Defaults toggles plus the lists overflow 900px, and a click or hover would scroll the body and shift every box.
+    await page.setViewportSize({ width: 900, height: 1300 });
     await mountView(page, { view: "settings-permissions", invoke: INVOKE });
     const section = page.locator("#perm-allow");
     await section.locator(".perm-allow__rule").first().waitFor();
     const msg = section.locator(".perm-add__msg");
+    await settled(page);
     const before = (await msg.boundingBox())!;
     await section.locator(".perm-add__go").click();
     await expect(msg).toContainText("Type a tool name");
@@ -89,11 +94,12 @@ test.describe("view-harness / Settings Permissions allow rules", () => {
   });
 
   test("desktop: the add form's controls and each rule row keep their size on hover", async ({ page }) => {
-    await page.setViewportSize({ width: 900, height: 900 });
+    await page.setViewportSize({ width: 900, height: 1300 });
     await mountView(page, { view: "settings-permissions", invoke: INVOKE });
     const section = page.locator("#perm-allow");
     const row = section.locator(".perm-allow__rule").first();
     await row.waitFor();
+    await settled(page);
     const rest = (await row.boundingBox())!;
     await row.hover();
     const hovered = (await row.boundingBox())!;

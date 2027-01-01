@@ -28,6 +28,8 @@ async function mountTitlebar(page: Page): Promise<void> {
     (await import("/shared/window-titlebar.ts")).initWindowTitlebar();
   });
   await expect(page.locator("#win-titlebar")).toBeVisible();
+  // The off-canvas side menu slides out of the top-left corner while the page's CSS and entrance animations settle; it covers the bar until then.
+  await page.waitForFunction(() => document.getAnimations().length === 0 && (document.getElementById("sidemenu")?.getBoundingClientRect().right ?? 0) <= 0);
 }
 
 /** What is topmost at a point in the bar's own row, away from its buttons: the drag region wins or it does not. */
