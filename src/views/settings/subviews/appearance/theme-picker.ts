@@ -7,7 +7,10 @@ import { html, render } from "lit-html";
 import { SIRBEPY_PALETTES } from "../../../../../vendor/tauri_kit/frontend/settings/palettes/sirbepy-default";
 import type { PaletteDef } from "../../../../../vendor/tauri_kit/frontend/settings/pages/theme";
 import { saveSettings } from "../../../../shared/settings-save";
+import { writeSetting } from "../../../../shared/setting-write";
 import { getSettings, setSettings } from "../../../../shared/state";
+import { showToast } from "../../../../shared/toast";
+import { isRemote } from "../../../../shared/transport";
 import { applyAppearance } from "../../../../shared/theme-sync";
 // The preview's bubbles are the real chat classes. Settings can open before
 // the Chats view has ever loaded its CSS in this window, so pull them in here.
@@ -69,7 +72,13 @@ export function hydrateThemePicker(): void {
     s.theme = fullId(next);
     setSettings(s);
     applyAppearance(s);
-    saveSettings();
+    // The phone cannot save the whole settings object; it sends the one key.
+    if (isRemote()) {
+      writeSetting("theme", s.theme).catch((e) => {
+        console.error("[theme-picker] saving the theme failed", e);
+        showToast("Couldn't save the theme - see the console.");
+      });
+    } else saveSettings();
     draw();
   };
 

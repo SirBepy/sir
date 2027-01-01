@@ -19,10 +19,9 @@ async function hydrateInterface(): Promise<void> {
   const s = getSettings();
 
   // Sidebar animations is a local-storage-only control (not a settings write),
-  // so it stays live on the phone even though the save_settings-backed
-  // sections below are gated out of the template there (todo 1023: the
-  // daemon refuses settings writes from the phone and saveSettings() just
-  // toasts "Couldn't save settings" every time).
+  // so it is the same on the phone. The theme goes through writeSetting there;
+  // the screen-capture switch and the background effects are saveSettings-backed
+  // and the daemon refuses that from the phone, so they are gated out.
   const sidebarAnimations = $("sidebarAnimations") as HTMLInputElement | null;
   if (sidebarAnimations) {
     try { sidebarAnimations.checked = localStorage.getItem(LS_ANIM) !== "off"; }
@@ -64,9 +63,7 @@ function template() {
       ${settingsHeader("Appearance")}
       <div class="view-body">
 
-        ${isRemote() ? "" : html`
         ${themePickerSection()}
-        `}
 
         <div class="kit-section">
           <div class="kit-section-title">Interface</div>
@@ -77,7 +74,7 @@ function template() {
           `}
         </div>
 
-        ${isRemote() ? "" : backgroundSection()}
+        ${isRemote() ? html`<p class="hint only-on-pc-hint"><i class="ph ph-desktop"></i> The screen-capture hiding and the background effects are only on the PC.</p>` : backgroundSection()}
 
       </div>
     </div>

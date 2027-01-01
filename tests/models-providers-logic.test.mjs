@@ -468,9 +468,11 @@ describe("the models table says Default honestly", () => {
     expect(loading).toContain("<b>Main chat</b>");
   });
 
-  it("on the phone every dropdown is disabled and no caret opens the sheet", () => {
-    const html = row("plan", { account_id: "s", fallback: { kind: "wait" } }, { ...TCTX, readOnly: true });
-    expect((html.match(/<cc-select aria-label="[^"]*" disabled/g) ?? []).length).toBe(3);
+  it("on the phone only the account dropdown is disabled (model and effort are live) and no caret opens the sheet", () => {
+    const html = row("plan", { account_id: "s", fallback: { kind: "wait" } }, { ...TCTX, remote: true });
+    const disabled = [...html.matchAll(/<cc-select aria-label="([^"]*)" disabled/g)].map((m) => m[1]);
+    expect(disabled).toHaveLength(1);
+    expect(disabled[0]).toMatch(/account$/);
     expect(html).not.toContain("mp-row-go");
     expect(html).toContain("Waits at limit");
   });

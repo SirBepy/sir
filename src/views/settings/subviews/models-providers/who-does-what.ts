@@ -15,8 +15,8 @@ export interface WhoHandle {
 export interface WhoTemplateOpts {
   /** The payment group the page opens on. */
   group: string;
-  /** The phone: the daemon refuses its settings writes, so the page reads the rules and says where to change them. */
-  readOnly: boolean;
+  /** The phone: model and effort change here, everything else on the page says it is changed on the PC. */
+  remote: boolean;
 }
 
 export function whoTemplate(opts: WhoTemplateOpts) {
@@ -25,7 +25,7 @@ export function whoTemplate(opts: WhoTemplateOpts) {
       <p class="acc-explainer">What every chat and job runs on, one row each, changed in place. The caret opens the rarer parts: what happens at its limit, and how far the main chat may move it. A job left on "Same as main chat" runs on the account of the chat that started it; pick a Google account on a job (Build is the one that writes code) to run those subs on Gemini. The push gate and the chats you talk to stay on Claude.</p>
       <label class="mp-for">For <cc-select id="mp-for" aria-label="Payment group">${PAYMENT_GROUPS.map((g) => html`<option value=${g.id} ?selected=${g.id === opts.group}>${g.label}</option>`)}</cc-select></label>
     </div>
-    ${opts.readOnly ? html`<p class="hint mp-ro-hint"><i class="ph ph-desktop"></i> Change these on your PC: the phone shows them but cannot set them.</p>` : ""}
+    ${opts.remote ? html`<p class="hint mp-ro-hint"><i class="ph ph-desktop"></i> Model and effort change here. The account, limits, the Every job strip and the offered models are changed only on the PC.</p>` : ""}
     <div class="mp-bulk" id="mp-bulk-${opts.group}" role="group" aria-label="Set every job"><span class="v-skeleton mp-skel mp-skel-bulk"></span></div>
     <div class="mp-tbl" id="mp-tbl" role="table" aria-label="Account, model and effort per chat and job"></div>
     <div class="mp-offer" id="mp-offer">

@@ -1503,8 +1503,8 @@ test.describe("@changelog-assets", () => {
 
   test("0.2.168 the offload switch covers research and test subs", async ({ page }) => {
     await page.setViewportSize({ width: 520, height: 900 });
-    await mountView(page, { view: "settings-chat-defaults", invoke: { get_settings: { theme: "void" }, save_settings: null } });
-    await page.locator(".view-settings-chat-defaults").waitFor();
+    await mountView(page, { view: "settings-remote-access", invoke: { get_settings: { theme: "void" }, save_settings: null } });
+    await page.locator(".view-settings-remote-access").waitFor();
     const row = page.locator(".kit-row", { has: page.locator("#chatDefaultsOffload") });
     await expect(row).toContainText("Offload research and test subs");
     await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
@@ -2702,7 +2702,7 @@ test("0.2.183 ChatGPT plan limits on the dashboard", async ({ page }) => {
 
 test("0.2.183 the brain digest switch in chat settings", async ({ page }) => {
   await page.setViewportSize({ width: 820, height: 2200 });
-  await mountView(page, { view: "settings-chat-defaults", invoke: { get_settings: { theme: "void", brainEnabled: true, brainReview: true }, save_settings: null } });
+  await mountView(page, { view: "settings-brain", invoke: { get_settings: { theme: "void", brainEnabled: true, brainReview: true }, save_settings: null } });
   const row = page.locator(".kit-row", { has: page.locator("#chatDefaultsBrainDigest") });
   await expect(row).toBeVisible();
   await page.waitForTimeout(600);

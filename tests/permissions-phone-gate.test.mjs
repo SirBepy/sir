@@ -23,15 +23,16 @@ const { renderPermissionsView } = await import(
 beforeEach(() => { remote = false; document.body.innerHTML = ""; });
 
 describe("permissions screen on the phone", () => {
-  it("hides the remove and clear-all buttons when remote", async () => {
+  it("shows one Only on the PC notice instead of the rules when remote", async () => {
     remote = true;
     const root = document.createElement("div");
     document.body.appendChild(root);
     await renderPermissionsView(root);
+    expect(root.querySelector(".only-on-pc")).not.toBeNull();
+    expect(root.textContent).toContain("Only on the PC");
     expect(root.querySelector('[data-act="remove"]')).toBeNull();
     expect(root.querySelector('[data-act="clear-all"]')).toBeNull();
-    // The rule itself stays visible/readable.
-    expect(root.querySelector(".perm-rule")).not.toBeNull();
+    expect(root.querySelector(".perm-rule")).toBeNull();
   });
 
   it("shows the remove and clear-all buttons when not remote", async () => {

@@ -75,3 +75,4 @@ test.describe("view-harness / Settings > Modes", () => {
 // Reviewed 2026-12-31 (the characters feature is gone: no character pick, portrait or sounds item, Characters page or phone sounds toggle): what this spec asserts is unchanged, run after the change and passing (or red on pristine HEAD too).
 
 // Reviewed 2027-01-01 (Power & startup is desktop-only and draws no Gaming toggle; remote-access uses the shared escapeHtml): nothing this spec asserts changed.
+// Reviewed 2027-01-01 (Settings: Chats, Dashboard and Brain pages, the Offload row on Remote access): this spec's contract still holds.

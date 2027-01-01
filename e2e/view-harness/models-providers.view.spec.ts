@@ -470,22 +470,38 @@ test.describe("view-harness / Accounts and Models & effort", () => {
     expect(await props("#sh-fold")).toContain("grid-template-rows");
   });
 
-  test("on the phone the table reads the rules with every control disabled and says where to change them", async ({ page }) => {
+  test("on the phone a row's model and effort change and the rest says it is changed on the PC", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
+    const rpc: Array<{ method: string; params?: Record<string, unknown> }> = [];
     await mountViewPhone(page, {
       view: "settings-models",
       invoke: {
         list_accounts: [SUB, CREDIT, KIMI, DEEPSEEK],
         list_projects: PROJECTS,
         get_settings: { theme: "void", routing: ROUTING, default_account_id: "acct-sub", defaultModel: "opus", defaultEffort: "medium" },
+        set_setting: (p?: Record<string, unknown>) => { rpc.push({ method: "set_setting", params: p }); return { ok: true, value: p?.["value"] }; },
+        set_route_rule: (p?: Record<string, unknown>) => { rpc.push({ method: "set_route_rule", params: p }); return { ok: true }; },
+        // The phone is refused the whole-object save, so a page that reached for it would fail here.
+        save_settings: () => { rpc.push({ method: "save_settings" }); return null; },
       },
     });
     await page.locator(".view-settings-models .mp-tr:not(.is-loading)").first().waitFor();
     await expect(page.locator(".mp-ro-hint")).toBeVisible();
-    await expect(page.locator(".mp-cell-sel:not([disabled])")).toHaveCount(0);
+    await expect(page.locator(".mp-cell-sel:not([disabled])").first()).toBeVisible();
+    // The account column is the one thing the phone cannot change; every row's model and effort are live.
+    await expect(page.locator(".mp-tr .mp-c-acc .mp-cell-sel:not([disabled])")).toHaveCount(0);
+    await expect(page.locator(".mp-tr .mp-c-mod .mp-cell-sel[disabled], .mp-tr .mp-c-eff .mp-cell-sel[disabled]")).toHaveCount(0);
     await expect(page.locator(".mp-row-go")).toHaveCount(0);
+    // New chat's model is the app-wide default key; one row's model is a one-row rule edit.
+    await pickCc(cell(page, "new_chat", "model"), "sonnet");
+    await expect.poll(() => rpc.some((c) => c.method === "set_setting")).toBe(true);
+    expect(rpc.find((c) => c.method === "set_setting")?.params).toEqual({ key: "defaultModel", value: "sonnet" });
+    await pickCc(cell(page, "plan", "effort"), "high");
+    await expect.poll(() => rpc.some((c) => c.method === "set_route_rule")).toBe(true);
+    expect(rpc.find((c) => c.method === "set_route_rule")?.params).toMatchObject({ group: "personal", kind: "plan", effort: "high" });
+    expect(rpc.some((c) => c.method === "save_settings")).toBe(false);
     await expect(page.locator("#mp-bulk-go-personal")).toBeDisabled();
-    await expect(face(cell(page, "new_chat", "model"))).toHaveText("Opus");
+    await expect(face(cell(page, "new_chat", "model"))).toHaveText("Sonnet");
     // Each row stacks: the name, then the account on its own line, then model beside effort.
     const [acc, mod, eff] = await Promise.all(["account", "model", "effort"].map((c) => cell(page, "plan", c as "account").boundingBox()));
     expect(mod!.y).toBeGreaterThan(acc!.y + acc!.height - 1);

@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-// Chat defaults on the phone: the daemon refuses settings writes from it, so a
-// desktop-only control is gated out of the render there. The default model,
-// effort and offered-models list moved to Settings > Models & effort (the New
-// chat row and its fold); this page only links there. The auto-allow toggles
-// that used to share this gate moved to Permissions (settings-system-split.test.mjs).
+// asserts: src/views/settings/subviews/chat-defaults/chat-defaults.ts, src/views/settings/subviews/brain/brain.ts
+// Settings > Chats on the phone: every row it holds is phone-writable (set_setting, see
+// setting-write.ts), so none is gated out. The brain switches moved to the Brain page, which is
+// PC-only and draws one "Only on the PC" notice on the phone. The default model, effort and offered
+// models live on Models & effort.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
@@ -18,45 +18,52 @@ vi.mock("../src/shared/transport.ts", () => ({ isRemote: () => remote }));
 const { renderChatDefaultsView } = await import(
   "../src/views/settings/subviews/chat-defaults/chat-defaults.ts"
 );
+const { renderBrainView } = await import("../src/views/settings/subviews/brain/brain.ts");
 
 beforeEach(() => { remote = false; document.body.innerHTML = ""; });
 
-async function mount() {
+async function mount(render) {
   const root = document.createElement("div");
   document.body.appendChild(root);
-  return { root, dispose: await renderChatDefaultsView(root) };
+  return { root, dispose: await render(root) };
 }
 
-describe("chat defaults screen on the phone", () => {
-  it("hides the desktop-only controls when remote", async () => {
-    remote = true;
-    const { root, dispose } = await mount();
-    expect(root.querySelector("#chatDefaultsChatView")).toBeNull();
-    expect(root.querySelector("#chatDefaultsCompactOn")).toBeNull();
-    // Chat order is by age plus Joe's drag now, so there is no Sort control to keep reachable.
-    expect(root.querySelector("#chatDefaultsSort")).toBeNull();
-    dispose();
-  });
-
-  it("has no default model, effort or models list of its own, on either screen, only a link to Models & effort", async () => {
+describe("Chats settings screen", () => {
+  it("draws the same rows on the phone and the desktop, in three groups", async () => {
     for (const on of [false, true]) {
       remote = on;
-      const { root, dispose } = await mount();
-      expect(root.querySelector("#chatDefaultsModel, #chatDefaultsEffort, #chatDefaultsModels")).toBeNull();
-      const link = [...root.querySelectorAll(".kit-nav-row")].find((r) => r.textContent.includes("Model and effort"));
-      expect(link).toBeTruthy();
+      const { root, dispose } = await mount(renderChatDefaultsView);
+      expect([...root.querySelectorAll(".kit-section-title")].map((e) => e.textContent)).toEqual(["Chat window", "Housekeeping", "Compaction"]);
+      for (const id of ["#chatDefaultsChatView", "#chatDefaultsChatDetail", "#chatDefaultsOpenSubAs", "#chatDefaultsAutoHide", "#chatDefaultsOpenPreview", "#chatDefaultsNextChips", "#chatDefaultsCompactOn"]) {
+        expect(root.querySelector(id), id).not.toBeNull();
+      }
       dispose();
       document.body.innerHTML = "";
     }
   });
 
-  it("the link opens Settings > Models & effort", async () => {
-    const navigateTo = vi.fn(async () => {});
-    window.navigateTo = navigateTo;
-    const { root, dispose } = await mount();
-    [...root.querySelectorAll(".kit-nav-row")].find((r) => r.textContent.includes("Model and effort")).click();
-    expect(navigateTo).toHaveBeenCalledWith("settings-models");
-    delete window.navigateTo;
+  it("has no default model, effort, offload, brain switch or dashboard card of its own", async () => {
+    const { root, dispose } = await mount(renderChatDefaultsView);
+    expect(root.querySelector("#chatDefaultsModel, #chatDefaultsEffort, #chatDefaultsModels, #chatDefaultsOffload, #chatDefaultsBrain, [id^='chatDefaultsSection-']")).toBeNull();
+    expect(root.textContent).not.toContain("New chats");
+    dispose();
+  });
+});
+
+describe("Brain settings screen", () => {
+  it("has the four switches on the desktop", async () => {
+    const { root, dispose } = await mount(renderBrainView);
+    for (const id of ["#chatDefaultsBrain", "#chatDefaultsBrainVaultSync", "#chatDefaultsBrainReview", "#chatDefaultsBrainDigest"]) {
+      expect(root.querySelector(id), id).not.toBeNull();
+    }
+    dispose();
+  });
+
+  it("is one Only on the PC notice on the phone", async () => {
+    remote = true;
+    const { root, dispose } = await mount(renderBrainView);
+    expect(root.querySelector(".only-on-pc")).not.toBeNull();
+    expect(root.querySelector("input")).toBeNull();
     dispose();
   });
 });

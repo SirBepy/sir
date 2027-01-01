@@ -11,6 +11,7 @@ import type { RouteRule, RoutingConfig } from "../../../../types/ipc.generated";
 import { escapeHtml } from "../../../../shared/escape-html";
 import { readGlobalDefault, readModels } from "../../../../shared/effort-presets";
 import { updateSettings } from "../../../../shared/settings-update";
+import { writeRouteRule, writeSetting } from "../../../../shared/setting-write";
 import { showToast } from "../../../../shared/toast";
 import { routingKind } from "../../../../shared/routing-kinds";
 import { PAYMENT_GROUPS, applyToKinds, normalizeRule, readRule, resetKinds, restoreKinds, writeRule, type BulkPatch } from "../../../../shared/routing-rules";
@@ -36,8 +37,8 @@ interface SheetState {
 export interface WhoOptions {
   /** The payment group the page opens on (the one the For dropdown was drawn with). */
   group: string;
-  /** The phone: every control is disabled, since the daemon refuses settings writes from it. */
-  readOnly: boolean;
+  /** The phone: model and effort change through the daemon's narrow `set_setting` and `set_route_rule`; the account, limit, range, Every job strip and offered models stay on the PC. */
+  remote: boolean;
 }
 
 /** A row's dropdown -> the role sheet control it stands for, so a row change runs the sheet's own reducer. */
@@ -72,7 +73,7 @@ export function mountWhoDoesWhat(root: HTMLElement, opts: WhoOptions): WhoHandle
   let saveChain: Promise<unknown> = Promise.resolve();
   let offerTimer: ReturnType<typeof setTimeout> | undefined;
   const sheetCtx = (): SheetCtx => ({ accounts, claudeModels, defaults, newChat });
-  const tableCtx = (): TableCtx => ({ accounts, claudeModels, defaults, newChat, readOnly: opts.readOnly });
+  const tableCtx = (): TableCtx => ({ accounts, claudeModels, defaults, newChat, remote: opts.remote });
 
   const tbl = q("#mp-tbl");
   const bulkHost = q(".mp-bulk");
@@ -108,13 +109,14 @@ export function mountWhoDoesWhat(root: HTMLElement, opts: WhoOptions): WhoHandle
     bulkHost.id = `mp-bulk-${group}`;
     bulkHost.innerHTML = bulkStripHtml(group, claudeModels);
     // The phone keeps the strip's place and size, dimmed: it cannot write settings.
-    if (opts.readOnly) bulkHost.querySelectorAll("cc-select, button").forEach((el) => el.setAttribute("disabled", ""));
+    // Setting every job at once is Jarvis's and the PC's: the phone edits one row at a time.
+    if (opts.remote) bulkHost.querySelectorAll("cc-select, button").forEach((el) => el.setAttribute("disabled", ""));
   }
 
   // The button is dim until one of the two selects names something to set.
   const syncBulk = (): void => {
     const id = bulkIds(group);
-    q<HTMLButtonElement>(`#${id.apply}`).disabled = opts.readOnly || (!bulkVal(id.model) && !bulkVal(id.effort));
+    q<HTMLButtonElement>(`#${id.apply}`).disabled = opts.remote || (!bulkVal(id.model) && !bulkVal(id.effort));
   };
 
   /** Writes the strip's change to the group's 11 job rules and offers an Undo that puts those rules back. `change` is re-run on the stored routing so a rule another window wrote meanwhile is kept. */
@@ -165,6 +167,7 @@ export function mountWhoDoesWhat(root: HTMLElement, opts: WhoOptions): WhoHandle
   /** The New chat row's model or effort: what every new chat opens on, written where Chat defaults wrote it. */
   function persistNewChat(cell: "model" | "effort", value: string): void {
     const key = NEW_CHAT_KEYS[cell]!;
+    const before = { settingsRaw, newChat, defaults };
     settingsRaw = { ...settingsRaw, [key]: value };
     newChat = readGlobalDefault(settingsRaw);
     // A chat kind with no rule names the default model and effort, so every row that reads it follows.
@@ -182,6 +185,17 @@ export function mountWhoDoesWhat(root: HTMLElement, opts: WhoOptions): WhoHandle
       }
       return out;
     };
+    if (opts.remote) {
+      // The phone cannot rewrite the routing rules, so a stored New chat rule that names its own model stays (its chip says so).
+      saveChain = saveChain.then(() => writeSetting(key, value)).catch((e) => {
+        console.error("[models-providers] saving the new chat default failed", e);
+        // The row shows what the daemon still holds, not the pick it refused.
+        ({ settingsRaw, newChat, defaults } = before);
+        paintTable();
+        showToast("Couldn't save that - it was left as it was.");
+      });
+      return;
+    }
     routing = strip(routing) ?? routing;
     saveChain = saveChain.then(() => updateSettings((fresh) => {
       const r = strip(fresh["routing"] as RoutingConfig | undefined);
@@ -195,6 +209,34 @@ export function mountWhoDoesWhat(root: HTMLElement, opts: WhoOptions): WhoHandle
       });
   }
 
+  /** The phone's row edit: the one model or effort goes to the daemon, which checks it, and the row is drawn from what it stored. */
+  async function onPhoneCellChange(kind: string, cell: string, value: string): Promise<void> {
+    const g = group;
+    const field = cell === "model" || cell === "effort" ? cell : null;
+    if (!field) return;
+    if (!value) {
+      // Back to the default clears a field, which the phone's one-row edit cannot do.
+      showToast("Back to the default is set on your PC.");
+      paintRow(kind, field);
+      return;
+    }
+    saveChain = saveChain.then(async () => {
+      try {
+        await writeRouteRule(g, kind, { [field]: value });
+      } catch (e) {
+        console.error("[models-providers] saving the rule failed", e);
+        showToast("Couldn't save that - it was left as it was.");
+      }
+      // The stored rule is the truth: the daemon may have refused or adjusted the pick.
+      try {
+        const fresh = await api.getSettings();
+        routing = (fresh?.["routing"] as RoutingConfig | undefined) ?? routing;
+      } catch { /* the row keeps what it had */ }
+      if (g === group) paintRow(kind, field);
+    });
+    await saveChain;
+  }
+
   function onCellChange(row: HTMLElement, sel: HTMLElement & { value: string }): void {
     const kind = row.dataset["kind"]!;
     const cell = sel.dataset["cell"]!;
@@ -204,6 +246,7 @@ export function mountWhoDoesWhat(root: HTMLElement, opts: WhoOptions): WhoHandle
       focusCell(kind, cell);
       return;
     }
+    if (opts.remote) { void onPhoneCellChange(kind, cell, sel.value); return; }
     const before = readRule(routing, group, kind);
     const res = applySheetChange({ ...(before ?? {}) }, CELL_TO_SHEET[cell]!, sel.value, false, sheetCtx());
     const after = normalizeRule(res.rule);
@@ -277,7 +320,8 @@ export function mountWhoDoesWhat(root: HTMLElement, opts: WhoOptions): WhoHandle
     if (target.closest(".mp-bulk")) { syncBulk(); return; }
     const row = target.closest<HTMLElement>(".mp-tr");
     const sel = target.closest<HTMLElement & { value: string }>(".mp-cell-sel");
-    if (row && sel && !opts.readOnly) onCellChange(row, sel);
+    // The phone's account cell is disabled; only model and effort reach onCellChange there.
+    if (row && sel) onCellChange(row, sel);
   });
 
   // ── Role sheet: a row's limit and range ─────────────────────────────────
@@ -378,7 +422,7 @@ export function mountWhoDoesWhat(root: HTMLElement, opts: WhoOptions): WhoHandle
     }
     loaded = true;
     // Typing before the stored list arrived would be overwritten by it, so the field opens only now.
-    offerInput.disabled = opts.readOnly;
+    offerInput.disabled = opts.remote;
     paintBulk();
     paintTable();
     paintOffer();

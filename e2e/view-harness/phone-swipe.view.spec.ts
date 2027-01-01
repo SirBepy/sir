@@ -355,3 +355,4 @@ test.describe("view-harness / no swipe while the recorder's place is off", () =>
     await atRest(page, "sessions");
   });
 });
+// Reviewed 2027-01-01 (Settings: Chats, Dashboard and Brain pages, the Offload row on Remote access): this spec's contract still holds.

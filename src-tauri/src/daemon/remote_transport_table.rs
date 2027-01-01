@@ -702,6 +702,24 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     // path or a command. P, never M: the placement is this daemon's own settings, a peer
     // has no phone UI here.
     ("set_feed_kind", P),
+    // Write: the phone's Settings pages (appearance, new-chat model and effort, chat behaviour,
+    // notification switches) set ONE key of `Settings.extra` at a time. The daemon holds a fixed
+    // list of keys, each with the shape its value must have (a boolean, one of a few words, a short
+    // id, a map of switches, a compaction size), and refuses every other key, so `save_settings`
+    // (a full replace) stays out of reach and a typed field, a path, a command, a secret or an
+    // account can never be written through it (`phone_settings_keys_*` tests pin the refusals).
+    // P, never PM: the paired-machine route for a setting is `settings_sync`, which keeps to
+    // `PERSONAL_KEYS` and needs the owner's switch; a peer must not write this machine's settings
+    // by asking, and the page it feeds is the phone's own.
+    ("set_setting", P),
+    // Write: one job kind's model and effort in one payment group, the cell edit of Settings >
+    // Models & effort. It reuses the same plan and patch the Jarvis tool does, so the rule's own
+    // account decides what it can serve, an account, fallback and range are never touched, and a
+    // chat kind or an unknown kind is refused. There is no bulk, project or reset form (the Every
+    // job strip stays the PC's and Jarvis's). A phone already picks the model and effort of any
+    // chat through `set_session_model`/`set_session_effort` and spawns with `start_session`, so
+    // this is no new spend class. P, never PM: a payment group names this machine's own accounts.
+    ("set_route_rule", P),
     // Write: stores one number (the daemon's own clock, never one from params) in the
     // chat's own `chat-config.json` entry: "Joe had this chat on screen now". It only
     // moves forward, names a session id the caller already knows and opens nothing, so

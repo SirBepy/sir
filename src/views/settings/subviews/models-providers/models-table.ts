@@ -24,8 +24,8 @@ export interface TableCtx {
   defaults?: DefaultSpec;
   /** Settings' `defaultModel` / `defaultEffort` as `readGlobalDefault` reads them: the New chat row's values. */
   newChat: { model: string; effort: string };
-  /** The phone: the daemon refuses its settings writes, so every control is shown but disabled and no caret opens the sheet. */
-  readOnly?: boolean;
+  /** The phone: model and effort are live, the account is shown but disabled, and no caret opens the sheet (limits and ranges are set on the PC). */
+  remote?: boolean;
 }
 
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
@@ -83,11 +83,11 @@ function effortCell(kind: RoutingKindMeta, rule: RouteRule | undefined, account:
   return { options, selected: e, isDefault: !e };
 }
 
-function cellSelect(kind: RoutingKindMeta, cell: "account" | "model" | "effort", c: Cell, readOnly: boolean): string {
+function cellSelect(kind: RoutingKindMeta, cell: "account" | "model" | "effort", c: Cell, disabled: boolean): string {
   const html = selectHtml({ className: "mp-cell-sel", dataset: { cell }, options: c.options, selected: c.selected });
   // aria-label names the row, since the column heading is not read with the control.
   const label = `${kind.label} ${cell}`;
-  return html.replace("<cc-select", `<cc-select aria-label="${escapeHtml(label)}"${readOnly ? " disabled" : ""}`);
+  return html.replace("<cc-select", `<cc-select aria-label="${escapeHtml(label)}"${disabled ? " disabled" : ""}`);
 }
 
 /** One row: what it is, then account, model and effort as dropdowns, then the caret to the limit and range. */
@@ -109,13 +109,13 @@ export function tableRowHtml(kind: RoutingKindMeta, rule: RouteRule | undefined,
   const chips = rule
     ? `${legacy}${v.fallbackChip ? `<span class="mp-then" title="${escapeHtml(v.fallbackText)}"><i class="ph ${v.fallbackIcon}"></i>${escapeHtml(v.fallbackChip)}</span>` : ""}${v.flexible ? `<span class="mp-then" title="${escapeHtml(v.flexibleText)}"><i class="ph ph-arrows-down-up"></i>Main chat can adjust</span>` : ""}`
     : "";
-  const ro = ctx.readOnly === true;
-  const caret = ro ? "" : `<button type="button" class="icon-btn-sq mp-row-go" data-kind="${escapeHtml(kind.id)}" title="At its limit, and how far the main chat may move it" aria-label="${escapeHtml(kind.label)}: limit and range"><i class="ph ph-caret-right"></i></button>`;
+  const remote = ctx.remote === true;
+  const caret = remote ? "" : `<button type="button" class="icon-btn-sq mp-row-go" data-kind="${escapeHtml(kind.id)}" title="At its limit, and how far the main chat may move it" aria-label="${escapeHtml(kind.label)}: limit and range"><i class="ph ph-caret-right"></i></button>`;
   return `<div class="mp-tr" data-kind="${escapeHtml(kind.id)}" role="row">
     <span class="mp-k" role="rowheader"><span class="mp-rb"><i class="${escapeHtml(kind.icon)}"></i></span><span class="t"><b>${escapeHtml(kind.label)}</b><small>${escapeHtml(kind.blurb)}</small></span></span>
-    <span class="mp-cell mp-c-acc${acc.isDefault ? " is-dflt" : ""}" role="cell">${badgeHtml(runsOn)}${cellSelect(kind, "account", acc, ro)}</span>
-    <span class="mp-cell mp-c-mod${mod.isDefault ? " is-dflt" : ""}" role="cell">${cellSelect(kind, "model", mod, ro)}</span>
-    <span class="mp-cell mp-c-eff${eff.isDefault ? " is-dflt" : ""}" role="cell">${pipsHtml(fill.filled, fill.of)}${cellSelect(kind, "effort", eff, ro)}</span>
+    <span class="mp-cell mp-c-acc${acc.isDefault ? " is-dflt" : ""}" role="cell">${badgeHtml(runsOn)}${cellSelect(kind, "account", acc, remote)}</span>
+    <span class="mp-cell mp-c-mod${mod.isDefault ? " is-dflt" : ""}" role="cell">${cellSelect(kind, "model", mod, false)}</span>
+    <span class="mp-cell mp-c-eff${eff.isDefault ? " is-dflt" : ""}" role="cell">${pipsHtml(fill.filled, fill.of)}${cellSelect(kind, "effort", eff, false)}</span>
     ${caret}
     ${chips ? `<span class="mp-chip-row">${chips}</span>` : ""}
   </div>`;

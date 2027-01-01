@@ -7,6 +7,7 @@ import {
 } from "./machines-section";
 import { renderEntityList, renameFieldHtml, wireRenameFields } from "./entity-list";
 import { appLockSectionTemplate } from "./app-lock-section";
+import { offloadSectionTemplate, wireOffload } from "./offload-section";
 import "./remote-access.css";
 import { APP_NAME } from "../../../../shared/app-name";
 import { escapeHtml } from "../../../../shared/escape-html";
@@ -126,6 +127,7 @@ export async function renderRemoteAccessView(
   root: HTMLElement,
 ): Promise<() => void> {
   render(template(), root);
+  wireOffload(root);
   resetMachinesSection();
 
   try { await hydrate(root); }
@@ -192,6 +194,8 @@ function template() {
         </div>
 
         ${machinesSectionTemplate()}
+
+        ${offloadSectionTemplate()}
 
         <div class="kit-section" id="ra-devices-section" style="display:none">
           <div class="kit-section-title">Paired devices</div>

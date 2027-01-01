@@ -3,7 +3,7 @@
 // defaults, stored in settings.json's extra map, so it needs no Rust field.
 
 import { getSettings } from "../../../shared/state";
-import { updateSettings } from "../../../shared/settings-update";
+import { writeSetting } from "../../../shared/setting-write";
 import { isRemote } from "../../../shared/transport";
 import { isMobileViewport } from "../../../shared/mobile-viewport";
 
@@ -22,7 +22,7 @@ export function readChatView(settings: Record<string, unknown>): ChatView {
 /** Saves the app-wide view and switches the open chat in place. updateSettings
  *  refreshes the settings cache before the event fires, so the chat reads the new value. */
 export function saveChatView(view: ChatView): Promise<void> {
-  return updateSettings((fresh) => ({ ...fresh, [CHAT_VIEW_KEY]: view }))
+  return writeSetting(CHAT_VIEW_KEY, view)
     .then(() => { document.dispatchEvent(new CustomEvent(CHAT_VIEW_CHANGED)); });
 }
 

@@ -3,6 +3,7 @@ import { saveSettings, NOTIF_TYPES } from "../../../../shared/settings-save";
 import { getSettings, setSettings } from "../../../../shared/state";
 import { isRemote } from "../../../../shared/transport";
 import { invoke } from "../../../../shared/ipc";
+import { writeSetting } from "../../../../shared/setting-write";
 import { settingsHeader, toggleRow } from "../../ui";
 import {
   buildNotifCards,
@@ -76,6 +77,30 @@ async function hydrateNotifications(): Promise<void> {
   // Phone: same toggle as the desktop one, but saveSettings is refused there,
   // so it goes through the dedicated single-key RPC instead.
   if (isRemote()) {
+    const muteAll = $("muteAllSwitch") as HTMLInputElement | null;
+    const muteSounds = $("muteSoundsSwitch") as HTMLInputElement | null;
+    const pauseInMeeting = $("pauseInMeetingSwitch") as HTMLInputElement | null;
+    if (muteAll && muteSounds && pauseInMeeting) {
+      muteAll.checked = !!s.muteAll;
+      muteSounds.checked = !!s.muteSounds;
+      pauseInMeeting.checked = s.pauseInMeeting !== false;
+      applyMuteAllVisual();
+      // A refused or failed write puts the switch back so it never shows what the PC does not do.
+      const wire = (el: HTMLInputElement, key: string): void => {
+        el.addEventListener("change", () => {
+          const wanted = el.checked;
+          if (key === "muteAll") applyMuteAllVisual();
+          writeSetting(key, wanted).catch((e) => {
+            console.error(`[notifications] saving ${key} failed`, e);
+            el.checked = !wanted;
+            if (key === "muteAll") applyMuteAllVisual();
+          });
+        });
+      };
+      wire(muteAll, "muteAll");
+      wire(muteSounds, "muteSounds");
+      wire(pauseInMeeting, "pauseInMeeting");
+    }
     const phoneShowName = $("pushShowChatNamePhoneSwitch") as HTMLInputElement | null;
     if (phoneShowName) {
       phoneShowName.checked = s.pushShowChatName !== false;
@@ -109,6 +134,30 @@ export async function renderNotificationsView(
   return () => { /* no teardown */ };
 }
 
+/** The PC's mute switches. The phone has them too: they change the PC's settings, sent one key at a time (setting-write.ts). */
+function muteSection() {
+  return html`
+        <div class="kit-section" id="muteSection">
+          <div class="kit-section-title">Mute</div>
+          <div class="kit-row">
+            <span class="kit-row-label">Mute all notifications</span>
+            <label class="kit-toggle">
+              <input type="checkbox" id="muteAllSwitch">
+              <span class="kit-toggle-track"></span>
+            </label>
+          </div>
+          <div class="kit-row mute-child">
+            <span class="kit-row-label">Mute sounds</span>
+            <label class="kit-toggle">
+              <input type="checkbox" id="muteSoundsSwitch">
+              <span class="kit-toggle-track"></span>
+            </label>
+          </div>
+          ${toggleRow({ label: "Pause sounds during meetings", inputId: "pauseInMeetingSwitch", checked: true })}
+          <div class="settings-caption">Silences sounds and voice while your camera or mic is in use, or a meeting app (Teams, Zoom, Discord...) is in a call. Windows only.</div>
+        </div>`;
+}
+
 function template() {
   return html`
     <div class="view view-settings-notifications">
@@ -131,31 +180,14 @@ function template() {
           ${toggleRow({ label: "Show chat name in notifications", inputId: "pushShowChatNamePhoneSwitch", checked: true })}
           <div class="settings-caption">Off sends a generic "A chat is waiting on you", so no chat title shows on a lock screen.</div>
         </div>
+        ${isRemote() ? muteSection() : ""}
         ${isRemote() ? "" : html`
         <div class="kit-section" id="phonePushSection">
           <div class="kit-section-title">Phone notifications</div>
           ${toggleRow({ label: "Show chat name in notifications", inputId: "pushShowChatNameSwitch", checked: true })}
           <div class="settings-caption">Off sends a generic "A chat is waiting on you" to the phone's web push and the Android app, so no chat title shows on a lock screen.</div>
         </div>
-        <div class="kit-section" id="muteSection">
-          <div class="kit-section-title">Mute</div>
-          <div class="kit-row">
-            <span class="kit-row-label">Mute all notifications</span>
-            <label class="kit-toggle">
-              <input type="checkbox" id="muteAllSwitch">
-              <span class="kit-toggle-track"></span>
-            </label>
-          </div>
-          <div class="kit-row mute-child">
-            <span class="kit-row-label">Mute sounds</span>
-            <label class="kit-toggle">
-              <input type="checkbox" id="muteSoundsSwitch">
-              <span class="kit-toggle-track"></span>
-            </label>
-          </div>
-          ${toggleRow({ label: "Pause sounds during meetings", inputId: "pauseInMeetingSwitch", checked: true })}
-          <div class="settings-caption">Silences sounds and voice while your camera or mic is in use, or a meeting app (Teams, Zoom, Discord...) is in a call. Windows only.</div>
-        </div>
+        ${muteSection()}
         <template id="notifCardTemplate">
           <div class="kit-section notif-card">
             <div class="kit-section-title notif-title"></div>

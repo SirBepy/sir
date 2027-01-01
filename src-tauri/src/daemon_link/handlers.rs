@@ -325,6 +325,23 @@ pub(super) fn handle_push_show_chat_name_set(app: &tauri::AppHandle, params: ser
     }
 }
 
+/// The phone changed one setting (`set_setting`, `daemon::methods::phone_settings`): the daemon
+/// already checked the key and value against its list and holds the value in its own cache; store
+/// the same value under the same key here, persist, and tell the desktop windows so an open
+/// Settings page or chat redraws.
+pub(super) fn handle_setting_set(app: &tauri::AppHandle, params: serde_json::Value) {
+    use tauri::{Emitter, Manager};
+    let (Some(key), Some(value)) = (params.get("key").and_then(|v| v.as_str()), params.get("value")) else { return };
+    let state = app.state::<crate::state::AppState>();
+    let mut settings_guard = state.settings.lock().unwrap();
+    settings_guard.extra.insert(key.to_string(), value.clone());
+    settings_guard.bump_generation();
+    let snapshot = settings_guard.clone();
+    drop(settings_guard);
+    crate::settings::persist(app, &snapshot);
+    let _ = app.emit("settings-changed", snapshot);
+}
+
 /// The phone set where a kind of Feed card sits (`set_feed_kind`) and the daemon updated its
 /// own cache; merge the same entry here, persist, and tell the desktop windows so an open
 /// Feed redraws.

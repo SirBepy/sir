@@ -29,6 +29,10 @@ pub struct Request {
     pub project: Option<String>,
     /// One payment group; none means every group. Not allowed with `project`.
     pub group: Option<String>,
+    /// The phone's row edit may also name `main_chat`, the one chat kind a rule can set that Jarvis's
+    /// tool never touches. Never read from JSON: only `phone_settings::set_route_rule` sets it.
+    #[serde(skip)]
+    pub main_chat: bool,
 }
 
 /// Rules to store, `None` = remove the rule. Group id (or project id) -> kind -> rule.
@@ -129,6 +133,10 @@ fn job_kinds(req: &Request) -> Result<Vec<String>, String> {
     let mut out: Vec<String> = Vec::new();
     for k in list {
         let k = k.trim();
+        if req.main_chat && k == "main_chat" {
+            out.push(k.to_string());
+            continue;
+        }
         if !KINDS.contains(&k) {
             return Err(format!("unknown job kind \"{k}\": the job kinds are {} (the chat kinds are never touched)", KINDS.join(", ")));
         }
@@ -372,6 +380,20 @@ mod tests {
         assert_eq!(kept.range.as_ref().and_then(|r| r.min_model.as_deref()), Some("sonnet"), "a range stays");
         assert_eq!(out.range_kept, vec!["client/build".to_string()]);
         assert!(!s.routing.groups["client"].contains_key("main_chat") && !s.routing.groups["client"].contains_key("new_chat"), "chat kinds are never written");
+    }
+
+    #[test]
+    fn the_phones_row_edit_may_set_main_chat_and_nothing_else_outside_the_job_kinds() {
+        let s = settings_with(&[("personal", &[])], vec![]);
+        let mut r = req(Some("opus"), None);
+        r.group = Some("personal".into());
+        r.kinds = Some(vec!["main_chat".into()]);
+        assert!(plan(&s, &accounts(), &r).unwrap_err().contains("unknown job kind"), "Jarvis's tool never sets a chat kind");
+        r.main_chat = true;
+        let out = plan(&s, &accounts(), &r).unwrap();
+        assert_eq!(out.applied, vec!["main_chat".to_string()]);
+        r.kinds = Some(vec!["new_chat".into()]);
+        assert!(plan(&s, &accounts(), &r).is_err(), "new chat is set through defaultModel and defaultEffort");
     }
 
     #[test]

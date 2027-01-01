@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 import { capture, invokeCalls, mountView, mountViewPhone } from "./harness";
 
 // Settings > Mail deep dives: the link switch, the dives switch (off by default) and the two per-dive limits.
-// The page is a plain copy of the Power page's rows. The phone is refused save_settings, so it shows the rows read-only.
+// The page is a plain copy of the Power page's rows. The link is machine-local (the PC that runs rodge), so the phone shows an Only on the PC notice instead.
 
 const SETTINGS = { theme: "void", poll_interval_secs: 900, triage_link: { enabled: true, dives_enabled: false, max_dive_calls: 30, max_dive_secs: 600, max_dives_per_hour: 2 } };
 const INVOKE = { get_settings: SETTINGS, save_settings: null };
@@ -43,20 +43,12 @@ test.describe("view-harness / Settings Mail deep dives page", () => {
   test.describe("on a phone", () => {
     test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
 
-    test("phone: the same rows, read-only, and a tap saves nothing", async ({ page }) => {
-      const posted: { method: string }[] = [];
+    test("phone: no controls at all, one Only on the PC notice", async ({ page }) => {
       await mountViewPhone(page, { view: "settings-triage", invoke: INVOKE });
-      await page.route("**/api/rpc", async (route) => {
-        posted.push(route.request().postDataJSON());
-        await route.fallback();
-      });
-      await page.locator(".view-settings-triage #triageDivesOn").waitFor({ state: "attached" });
-      await expect(page.locator("#triageDivesOn")).toBeDisabled();
-      await expect(page.locator("#triageCalls")).toBeDisabled();
-      await expect(page.locator(".view-settings-triage")).toContainText("set on the PC");
-      await capture(page.locator(".view-settings-triage"), "settings-triage-phone");
-      await expect(page.locator("#triageDivesOn")).not.toBeChecked();
-      expect(posted.some((p) => p.method === "save_settings")).toBe(false);
+      await page.locator(".view-settings-only-on-pc .only-on-pc").waitFor();
+      await expect(page.locator(".only-on-pc")).toContainText("Only on the PC");
+      await expect(page.locator("#triageDivesOn, #triageLinkOn, #triageCalls, #triageMinutes")).toHaveCount(0);
+      await capture(page.locator(".view-settings-only-on-pc"), "settings-triage-phone");
     });
   });
 });

@@ -174,6 +174,7 @@ pub(super) async fn on_set_job_defaults(
         kinds: body.kinds,
         project: body.project,
         group: body.group,
+        ..Default::default()
     };
     match jarvis_defaults::set_job_defaults(&ctx.state, &body.jarvis_session_id, req) {
         Ok(v) => (StatusCode::OK, Json(v)),

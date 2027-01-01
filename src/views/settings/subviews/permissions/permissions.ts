@@ -10,7 +10,7 @@ import {
 import { askConfirm } from "../../../../shared/confirm";
 import { isRemote } from "../../../../shared/transport";
 import { readDefaultFlags } from "../../../../shared/effort-presets";
-import { settingsHeader, toggleRow } from "../../ui";
+import { onlyOnPcView, settingsHeader, toggleRow } from "../../ui";
 import { mountAllowRules } from "./allow-rules";
 import "./permissions.css";
 
@@ -33,7 +33,7 @@ function ruleRow(cwd: string, rule: PermissionRule) {
   return html`
     <div class="perm-rule" data-cwd="${cwd}" data-rule="${rule.raw}">
       <span class="perm-rule__label"><strong>${rule.toolName}</strong> ${patternHtml}</span>
-      ${isRemote() ? "" : html`<button class="perm-rule__rm" data-act="remove" title="Remove rule" aria-label="Remove rule"><i class="ph ph-trash"></i></button>`}
+      <button class="perm-rule__rm" data-act="remove" title="Remove rule" aria-label="Remove rule"><i class="ph ph-trash"></i></button>
     </div>
   `;
 }
@@ -43,7 +43,7 @@ function projectBlock(cwd: string, rules: PermissionRule[]) {
     <div class="perm-project" data-cwd="${cwd}">
       <span class="perm-project__cwd" title="${cwd}">${projectShortName(cwd)} - ${cwd}</span>
       ${rules.map((r) => ruleRow(cwd, r))}
-      ${isRemote() ? "" : html`<button class="perm-project__clear-all" data-act="clear-all">Clear all rules for this project</button>`}
+      <button class="perm-project__clear-all" data-act="clear-all">Clear all rules for this project</button>
     </div>
   `;
 }
@@ -57,10 +57,7 @@ function readSpawnFlags(settings: Record<string, unknown>): { inherit: boolean; 
   };
 }
 
-// Desktop-only: each toggle persists through updateSettings, which the daemon
-// refuses from the phone.
 function defaultsSection(settings: Record<string, unknown>) {
-  if (isRemote()) return "";
   const flags = readDefaultFlags(settings);
   const spawn = readSpawnFlags(settings);
   return html`
@@ -90,7 +87,7 @@ function template(rulesByCwd: Record<string, PermissionRule[]>, settings: Record
       ${settingsHeader("Permissions")}
       <div class="view-body">
         ${defaultsSection(settings)}
-        ${isRemote() ? "" : html`<div class="kit-section perm-allow" id="perm-allow"></div>`}
+        <div class="kit-section perm-allow" id="perm-allow"></div>
         <div class="kit-section">
           <div class="kit-section-title">Remembered rules</div>
           <p class="perm-hint">
@@ -113,6 +110,11 @@ function template(rulesByCwd: Record<string, PermissionRule[]>, settings: Record
 }
 
 export async function renderPermissionsView(root: HTMLElement): Promise<() => void> {
+  // The rules sit in the PC's and the CLI's own settings files, which the phone never reads or writes.
+  if (isRemote()) {
+    render(onlyOnPcView("Permissions", "Remembered rules and the auto-allow defaults live in this PC's settings files."), root);
+    return () => { /* nothing to tear down */ };
+  }
   let settings: Record<string, unknown> = {};
   try {
     settings = await invoke<Record<string, unknown>>("get_settings");

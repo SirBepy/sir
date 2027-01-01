@@ -140,7 +140,8 @@ describe("Permissions defaults", () => {
     remote = true;
     const { root, dispose } = await mount(renderPermissionsView);
     expect(root.querySelector("#chatDefaultsAutoAllow")).toBeNull();
-    expect(root.querySelector(".kit-section-title").textContent).toBe("Remembered rules");
+    // The whole page is one Only on the PC notice: the rules live in this PC's settings files.
+    expect(root.querySelector(".only-on-pc")).not.toBeNull();
     dispose();
   });
 });

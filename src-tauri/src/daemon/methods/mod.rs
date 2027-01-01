@@ -63,6 +63,7 @@ pub(crate) mod jarvis_notes;
 // shape as `jarvis_notes` above.
 pub(crate) mod jarvis_handoff;
 mod feed_kind;
+mod phone_settings;
 mod chat_seen;
 mod hidden_chats;
 mod history;
@@ -136,6 +137,7 @@ pub use cli_permissions::register_cli_permissions;
 pub use gaming_mode::register_gaming_mode;
 pub use modes::register_modes;
 pub use feed_kind::register_feed_kind;
+pub use phone_settings::register_phone_settings;
 pub use chat_seen::register_chat_seen;
 pub use hidden_chats::register_hidden_chats;
 pub use history::register_history;

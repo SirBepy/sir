@@ -274,3 +274,4 @@ test.describe("view-harness / the phone's bottom navigation bar", () => {
 
 // Reviewed 2027-01-01 (Power & startup is desktop-only and draws no Gaming toggle; remote-access uses the shared escapeHtml): nothing this spec asserts changed.
 // Reviewed for the phone's three tabs and no bottom bar or header dials (2026-12-31): contract holds.
+// Reviewed with the phone settings writes (setting-write.ts): this spec's contract still holds.

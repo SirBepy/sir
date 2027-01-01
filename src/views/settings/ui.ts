@@ -56,6 +56,25 @@ export function settingsHeader(title: string, opts?: SettingsHeaderOpts): Templa
   `;
 }
 
+/**
+ * A whole settings page for something the phone cannot change: the header and one short notice,
+ * with no controls to tap. `why` says in a few words what the PC does that the phone cannot.
+ */
+export function onlyOnPcView(title: string, why: string): TemplateResult {
+  return html`
+    <div class="view view-settings-only-on-pc">
+      ${settingsHeader(title)}
+      <div class="view-body">
+        <div class="v-empty only-on-pc" role="note">
+          <i class="ph ph-desktop v-empty-icon"></i>
+          <div class="v-empty-title">Only on the PC</div>
+          <div class="v-empty-hint">${why}</div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 // ── Rows ────────────────────────────────────────────────────────────────────
 
 /** A tappable settings row that drills into another page, with a leading Phosphor icon. */

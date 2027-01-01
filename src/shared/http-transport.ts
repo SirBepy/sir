@@ -391,6 +391,12 @@ export class HttpTransport implements Transport {
       // The phone's Settings > Feed pick: one kind's place, validated daemon side.
       case "set_feed_kind":
         return this.rpc<T>("set_feed_kind", { kind: args.kind, value: args.value });
+      // The phone's other settings writes: one allow-listed key, and one model/effort row.
+      // Both are checked daemon side (daemon/methods/phone_settings.rs).
+      case "set_setting":
+        return this.rpc<T>("set_setting", { key: args.key, value: args.value });
+      case "set_route_rule":
+        return this.rpc<T>("set_route_rule", { group: args.group, kind: args.kind, model: args.model, effort: args.effort });
       // Dictation cleanup pass: stateless.
       case "voice_clean_transcript":
         return this.rpc<T>("voice_clean_transcript", { text: args.text });

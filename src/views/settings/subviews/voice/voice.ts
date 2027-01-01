@@ -1,6 +1,7 @@
 import { html, render } from "lit-html";
 import { saveSettings } from "../../../../shared/settings-save";
 import { getSettings } from "../../../../shared/state";
+import { writeSetting } from "../../../../shared/setting-write";
 import { isRemote } from "../../../../shared/transport";
 import { settingsHeader, toggleRow } from "../../ui";
 import { populateMicPicker, wirePttCapture } from "../notifications/audio-devices";
@@ -12,15 +13,19 @@ function $(id: string): HTMLElement | null {
 }
 
 async function hydrateVoice(): Promise<void> {
-  // Voice dictation persists via saveSettings(), which the daemon refuses from
-  // the phone, so its row only exists on the desktop. Mic picker
-  // and push-to-talk are localStorage-only and stay live on the phone.
-  if (!isRemote()) {
-    const voiceSwitch = $("voiceDictationSwitch") as HTMLInputElement | null;
-    if (voiceSwitch) {
-      voiceSwitch.checked = getSettings().voiceDictationEnabled === true;
-      voiceSwitch.addEventListener("change", saveSettings);
-    }
+  // The dictation switch is a PC setting: the desktop saves it with saveSettings(), the phone sends the one key
+  // (setting-write.ts). Mic picker and push-to-talk are localStorage-only; push-to-talk has no place on a phone.
+  const voiceSwitch = $("voiceDictationSwitch") as HTMLInputElement | null;
+  if (voiceSwitch) {
+    voiceSwitch.checked = getSettings().voiceDictationEnabled === true;
+    voiceSwitch.addEventListener("change", () => {
+      if (!isRemote()) { saveSettings(); return; }
+      const wanted = voiceSwitch.checked;
+      writeSetting("voiceDictationEnabled", wanted).catch((e) => {
+        console.error("[voice] saving voice dictation failed", e);
+        voiceSwitch.checked = !wanted;
+      });
+    });
   }
   await populateMicPicker();
   wirePttCapture();
@@ -40,10 +45,8 @@ function template() {
       <div class="view-body">
         <div class="kit-section">
           <div class="kit-section-title">Dictation</div>
-          ${isRemote() ? "" : html`
           ${toggleRow({ label: "Voice dictation", inputId: "voiceDictationSwitch", checked: false })}
           <div class="settings-caption">Shows the mic and push-to-talk in chats. While on, opening a chat loads the speech model (about 1.4 GB of RAM) so the first recording starts instantly.</div>
-          `}
           <div class="kit-row">
             <span class="kit-row-label">Microphone</span>
             <cc-select id="audioInputDevice">

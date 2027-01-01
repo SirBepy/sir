@@ -105,10 +105,12 @@ test.describe("view-harness / Settings Permissions allow rules", () => {
   test.describe("on a phone", () => {
     test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
 
-    test("phone: no allow-rules section, a phone never writes a file on the PC", async ({ page }) => {
+    test("phone: no allow-rules section, a phone never writes a file on the PC: the page says Only on the PC", async ({ page }) => {
       await mountViewPhone(page, { view: "settings-permissions", invoke: INVOKE });
-      await page.locator(".view-settings-permissions").waitFor();
+      await page.locator(".view-settings-only-on-pc .only-on-pc").waitFor();
+      await expect(page.locator(".only-on-pc")).toContainText("Only on the PC");
       await expect(page.locator("#perm-allow")).toHaveCount(0);
+      await expect(page.locator(".perm-rule__rm")).toHaveCount(0);
     });
   });
 });

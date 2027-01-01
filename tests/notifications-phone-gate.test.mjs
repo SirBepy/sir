@@ -22,12 +22,14 @@ const { NOTIF_TYPES } = await import("../src/shared/settings-save.ts");
 beforeEach(() => { remote = false; document.body.innerHTML = ""; });
 
 describe("notifications settings screen on the phone", () => {
-  it("hides desktop-only controls, and offers no phone sounds toggle, when remote", async () => {
+  it("hides desktop-only controls and shows the mute switches, with no phone sounds toggle, when remote", async () => {
     remote = true;
     const root = document.createElement("div");
     document.body.appendChild(root);
     const dispose = await renderNotificationsView(root);
-    expect(root.querySelector("#muteAllSwitch")).toBeNull();
+    // The mute switches are phone-writable (set_setting); cards and the output device are PC-only.
+    expect(root.querySelector("#muteAllSwitch")).not.toBeNull();
+    expect(root.querySelector("#pauseInMeetingSwitch")).not.toBeNull();
     expect(root.querySelector("#notifCards")).toBeNull();
     expect(root.querySelector("#audioOutputDevice")).toBeNull();
     expect(root.querySelector("#phoneSoundsSwitch")).toBeNull();

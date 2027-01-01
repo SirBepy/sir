@@ -630,6 +630,22 @@
         assert!(!allowed("save_settings", &Transport::Phone));
     }
 
+    /// The phone's settings pages write through two narrow methods, each phone and desktop pipe only;
+    /// `save_settings` stays refused and no credential, account or file setting has a row.
+    #[test]
+    fn set_setting_and_set_route_rule_are_phone_only_and_save_settings_stays_refused() {
+        for m in ["set_setting", "set_route_rule"] {
+            assert!(allowed(m, &Transport::Phone), "{m} must be callable by the phone");
+            assert!(allowed(m, &Transport::Local), "{m} must stay callable over the desktop pipe");
+            assert!(!allowed(m, &Transport::PeerMachine("x".into())), "{m} must not be callable by a peer machine");
+        }
+        assert!(!allowed("save_settings", &Transport::Phone));
+        assert!(!allowed("set_settings", &Transport::Phone));
+        for m in ["set_job_defaults", "set_console_session", "add_endpoint_account", "update_project", "update_repo_group"] {
+            assert!(!allowed(m, &Transport::Phone), "{m} must stay off the phone");
+        }
+    }
+
     /// The viewed mark clears a head's badge on every device: the phone and a peer machine
     /// both send and read it, so a view on one device reaches the others. `save_settings`
     /// stays out of reach, and neither method is a broker or secret method.

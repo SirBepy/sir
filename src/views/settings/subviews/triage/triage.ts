@@ -3,7 +3,7 @@ import { getSettings } from "../../../../shared/state";
 import { updateSettings } from "../../../../shared/settings-update";
 import { showToast } from "../../../../shared/toast";
 import { isRemote } from "../../../../shared/transport";
-import { settingsHeader, toggleRow } from "../../ui";
+import { onlyOnPcView, settingsHeader, toggleRow } from "../../ui";
 import "./triage.css";
 
 // The daemon clamps to these anyway (HARD_MAX_DIVE_CALLS, HARD_MAX_DIVE_SECS, and a 30 s floor); the page
@@ -28,8 +28,8 @@ function clampInt(raw: string, lo: number, hi: number, fallback: number): number
   return Number.isFinite(n) && raw.trim() !== "" ? Math.min(hi, Math.max(lo, n)) : fallback;
 }
 
-// triage_link is machine-local and the phone is refused save_settings, so the phone shows the page read-only.
-function template(t: TriageShape, readOnly: boolean) {
+// triage_link is machine-local (the PC that runs rodge), so the phone shows "Only on the PC" instead of this page.
+function template(t: TriageShape) {
   return html`
     <div class="view view-settings-triage">
       ${settingsHeader("Mail deep dives")}
@@ -40,14 +40,12 @@ function template(t: TriageShape, readOnly: boolean) {
             label: "Look for urgent mail in rodge",
             inputId: "triageLinkOn",
             checked: t.enabled,
-            disabled: readOnly,
             tooltip: "This PC asks rodge for new mail it filed as urgent and needing a reply. Nothing starts until you approve a deep dive in rodge.",
           })}
           ${toggleRow({
             label: "Deep dives on approved mail",
             inputId: "triageDivesOn",
             checked: t.dives_enabled,
-            disabled: readOnly,
             tooltip: "An approved deep dive starts a short Claude chat that reads the conversation and leaves one draft reply in rodge. Each one uses part of your weekly allowance.",
           })}
         </div>
@@ -55,13 +53,13 @@ function template(t: TriageShape, readOnly: boolean) {
           <div class="kit-section-title">Limits for one dive</div>
           <div class="kit-row">
             <span class="kit-row-label">Lookups per dive</span>
-            <input type="number" id="triageCalls" class="kit-select tl-num" min="1" max=${MAX_CALLS} step="1" ?disabled=${readOnly} .value=${String(Math.min(MAX_CALLS, t.max_dive_calls))}>
+            <input type="number" id="triageCalls" class="kit-select tl-num" min="1" max=${MAX_CALLS} step="1" .value=${String(Math.min(MAX_CALLS, t.max_dive_calls))}>
           </div>
           <div class="kit-row">
             <span class="kit-row-label">Minutes per dive</span>
-            <input type="number" id="triageMinutes" class="kit-select tl-num" min="1" max=${MAX_MINUTES} step="1" ?disabled=${readOnly} .value=${String(Math.min(MAX_MINUTES, Math.max(1, Math.round(t.max_dive_secs / 60))))}>
+            <input type="number" id="triageMinutes" class="kit-select tl-num" min="1" max=${MAX_MINUTES} step="1" .value=${String(Math.min(MAX_MINUTES, Math.max(1, Math.round(t.max_dive_secs / 60))))}>
           </div>
-          <p class="tl-hint">${readOnly ? "These are set on the PC that runs rodge." : "A dive that reaches either limit stops and is shown as stopped."}</p>
+          <p class="tl-hint">A dive that reaches either limit stops and is shown as stopped.</p>
         </div>
       </div>
     </div>
@@ -69,9 +67,11 @@ function template(t: TriageShape, readOnly: boolean) {
 }
 
 export async function renderTriageView(root: HTMLElement): Promise<() => void> {
-  const readOnly = isRemote();
-  render(template(readTriage(), readOnly), root);
-  if (readOnly) return () => { /* nothing to tear down */ };
+  if (isRemote()) {
+    render(onlyOnPcView("Mail deep dives", "The PC that runs rodge looks for urgent mail and starts the deep dives."), root);
+    return () => { /* nothing to tear down */ };
+  }
+  render(template(readTriage()), root);
 
   const save = (patch: (t: Record<string, unknown>) => void) => {
     void updateSettings((s) => {

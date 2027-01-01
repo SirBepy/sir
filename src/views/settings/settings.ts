@@ -41,7 +41,9 @@ function template() {
 
         <div class="kit-section">
           <div class="kit-section-title">Chats</div>
-          ${navRow("Chat defaults", "ph-chats-circle", () => nav("settings-chat-defaults"))}
+          ${navRow("Chats", "ph-chats-circle", () => nav("settings-chat-defaults"))}
+          ${navRow("Dashboard", "ph-squares-four", () => nav("settings-dashboard"))}
+          ${navRow("Brain", "ph-brain", () => nav("settings-brain"))}
           ${navRow("Feed", "ph-stack", () => nav("settings-feed"))}
           ${desktop ? navRow("Modes", "ph-moon", () => nav("settings-modes")) : ""}
           ${navRow("Permissions", "ph-shield-check", () => nav("settings-permissions"))}

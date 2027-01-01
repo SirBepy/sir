@@ -77,3 +77,4 @@ test("remote access page: every kit-row is the shared control-height row", async
 // Checked after the visible app name became Sir: nothing here asserts the old name.
 
 // Reviewed 2027-01-01 (Power & startup is desktop-only and draws no Gaming toggle; remote-access uses the shared escapeHtml): nothing this spec asserts changed.
+// Reviewed 2027-01-01 (Settings: Chats, Dashboard and Brain pages, the Offload row on Remote access): this spec's contract still holds.

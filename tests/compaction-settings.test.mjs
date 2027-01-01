@@ -96,10 +96,11 @@ describe("Settings > Chat defaults > Compaction", () => {
     dispose();
   });
 
-  it("is not offered on the phone", async () => {
+  it("is offered on the phone too: its write is the one-key set_setting", async () => {
     remote = true;
     const { root, dispose } = await open();
-    expect(root.querySelector("#chatDefaultsCompactOn")).toBeNull();
+    expect(root.querySelector("#chatDefaultsCompactOn")).not.toBeNull();
+    expect(root.querySelector("#chatDefaultsCompactK")).not.toBeNull();
     dispose();
   });
 });

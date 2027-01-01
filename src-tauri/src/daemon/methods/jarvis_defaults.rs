@@ -29,6 +29,12 @@ pub(crate) fn set_job_defaults(state: &Arc<DaemonState>, jarvis_session_id: &str
     set_job_defaults_with(state, req, &accounts())
 }
 
+/// The phone's single-row edit (`phone_settings::set_route_rule`): no Jarvis check, because the
+/// caller only ever names one job kind in one group and the transport table gates who may ask.
+pub(super) fn set_rule_from_phone(state: &Arc<DaemonState>, req: Request) -> Result<Value, String> {
+    set_job_defaults_with(state, req, &accounts())
+}
+
 /// The write itself, with the accounts passed in so a test never reads this machine's registry.
 fn set_job_defaults_with(state: &Arc<DaemonState>, req: Request, accounts: &[crate::accounts::model::Account]) -> Result<Value, String> {
     let outcome = state.settings.edit(|s| {

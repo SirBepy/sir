@@ -705,3 +705,4 @@ test("outside the Chats window Settings stays the full-screen view", async ({ pa
 // Reviewed 2026-12-28 (the phone's Settings moved from the bottom bar into the ⋮ sheet, the phone Settings index gained a back arrow to Jarvis, the recorder's bar place is off): what this spec asserts is unchanged, run after it and passing.
 
 // Reviewed 2027-01-01 (Power & startup is desktop-only and draws no Gaming toggle; remote-access uses the shared escapeHtml): nothing this spec asserts changed.
+// Reviewed with the phone settings writes (setting-write.ts): this spec's contract still holds.
