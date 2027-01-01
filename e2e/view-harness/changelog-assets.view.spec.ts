@@ -3391,3 +3391,38 @@ test.describe("0.2.191 @changelog-assets", () => {
   });
 });
 // 0.2.191 entry added to src/changelog/entries.ts: contract unchanged (reviewed).
+
+// 0.2.192: capture-only, gated like the earlier blocks (writes a PNG into src/changelog/img/0.2.192/).
+const V192 = "0.2.192";
+test.describe("0.2.192 @changelog-assets", () => {
+  test.skip(!process.env.CC_CHANGELOG_SHOTS, "capture-only, run it with CC_CHANGELOG_SHOTS=1");
+
+  test("0.2.192 The Usage card is account cards with a ring per limit", async ({ page }) => {
+    const now = Date.now();
+    const inHours = (h: number): string => new Date(now + h * 3_600_000).toISOString();
+    const snap = (five: number, seven: number, fiveIn: number, sevenIn: number) => ({
+      captured_at: new Date(now).toISOString(),
+      five_hour: { utilization: five, resets_at: inHours(fiveIn) },
+      seven_day: { utilization: seven, resets_at: inHours(sevenIn) },
+    });
+    const base = { config_dir: "", chrome_profile_dir: "", email: "", org_uuid: "", subscription_tier: "", created_at: "", fleet_eligible: false };
+    await openJarvis(page, "desktop", {
+      inChats: true,
+      invoke: {
+        list_accounts: [
+          { ...base, id: "acc-personal", label: "personal", colour: "#8b5cf6", icon: "user", kind: "subscription" },
+          { ...base, id: "acc-work", label: "work", colour: "#f59e0b", icon: "briefcase", kind: "subscription" },
+        ],
+        get_usage_map: { "acc-personal": snap(38, 15, 2.2, 114), "acc-work": snap(71, 48, 0.8, 64) },
+        get_provider_usage: { usage: {}, tokens: {}, plan_usage: {} },
+        get_auth_state_map: {},
+      },
+    });
+    const zone = page.locator('#session-pane .cdash-right [data-zone="usage"]');
+    await zone.locator(".ug-acct .ug-ring").first().waitFor();
+    await page.waitForTimeout(1200);
+    await hideBanner(page);
+    await shoot(page, zone, V192, "usage-card", 16);
+  });
+});
+// 0.2.192 entry added to src/changelog/entries.ts: contract unchanged (reviewed).

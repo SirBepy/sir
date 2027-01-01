@@ -18,6 +18,7 @@
 // split reads only `image`, so a change nobody can see in the UI (a fix, a
 // "not there yet" list) is simply a card without one.
 
+import usageCard from "./img/0.2.192/usage-card.png";
 import phoneTabs from "./img/0.2.191/phone-tabs.png";
 import phoneSettings from "./img/0.2.191/phone-settings.png";
 import subDashboard from "./img/0.2.191/sub-dashboard.png";
@@ -192,6 +193,24 @@ export interface ChangelogEntry {
 }
 
 export const ENTRIES: ChangelogEntry[] = [
+  {
+    version: "0.2.192",
+    date: "2027-01-01",
+    items: [
+      {
+        icon: "ph-gauge",
+        title: "Usage card shows real figures",
+        caption: "Jarvis's Usage card is one card per account again, with a ring per limit and when it resets.",
+        image: usageCard,
+        alt: "The Usage card with a personal and a work account, each showing a 5h and a 7d ring with percent used, safe pace, time to reset and its clock",
+        details: [
+          "Each ring shows the percent used and, under it, the safe pace for this point in the window.",
+          "Under each ring: the time left until the limit resets, and the clock time it resets at.",
+          "Hover, focus or tap any part of a card to see what it means.",
+        ],
+      },
+    ],
+  },
   {
     version: "0.2.191",
     date: "2027-01-01",

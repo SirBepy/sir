@@ -290,10 +290,10 @@ describe("keyboard and screen reader wiring", () => {
     trigger(pane).focus();
     window.dispatchEvent(new CustomEvent(state.PENDING_EVENT));
     expect(document.activeElement).toBe(trigger(pane));
-    const card = pane.querySelector("[data-wn='card'][data-wn-idx='1']");
+    const card = pane.querySelector("[data-wn='card'][data-wn-idx='0']");
     card.focus();
     window.dispatchEvent(new CustomEvent(state.PENDING_EVENT));
-    expect(document.activeElement).toBe(pane.querySelector("[data-wn='card'][data-wn-idx='1']"));
+    expect(document.activeElement).toBe(pane.querySelector("[data-wn='card'][data-wn-idx='0']"));
   });
 
   it("a key event dispatched on the document itself is ignored, not an error", () => {
@@ -339,7 +339,8 @@ describe("keyboard and screen reader wiring", () => {
 // The newest release's cards carry detail lists; an older release's are picture-only, which
 // is the lightbox path. Both are read from the bundled data so a new release needs no edit here.
 const pictureOnly = ENTRIES.find((e) => e.items.length > 1 && e.items.every((it) => it.image && !it.details?.length));
-const detailed = ENTRIES.find((e) => e.items.some((it) => it.details?.length));
+// The side-pane tests swap between two detailed cards and open a plain one, so the entry they use needs both.
+const detailed = ENTRIES.find((e) => e.items.filter((it) => it.details?.length).length > 1 && e.items.some((it) => it.details?.length && !it.image));
 
 describe("a picture-only card opens its picture in the lightbox", () => {
   const mount = () => {
