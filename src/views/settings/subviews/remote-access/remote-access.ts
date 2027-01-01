@@ -9,17 +9,10 @@ import { renderEntityList, renameFieldHtml, wireRenameFields } from "./entity-li
 import { appLockSectionTemplate } from "./app-lock-section";
 import "./remote-access.css";
 import { APP_NAME } from "../../../../shared/app-name";
+import { escapeHtml } from "../../../../shared/escape-html";
 
 function $(root: HTMLElement, sel: string): HTMLElement | null {
   return root.querySelector<HTMLElement>(sel);
-}
-
-function escapeHtml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 let currentPairingUrl = "";

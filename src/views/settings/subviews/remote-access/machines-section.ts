@@ -9,6 +9,7 @@ import { isRemote } from "../../../../shared/transport";
 import { renderEntityList, renameFieldHtml, wireRenameFields } from "./entity-list";
 import { iconButtonHtml, isIconPickerOpen, onIconPickerClosed, wireIconPickers } from "./icon-picker";
 import { assignMachineIcons } from "../../../sessions/machine-icons";
+import { escapeHtml } from "../../../../shared/escape-html";
 
 function $(root: HTMLElement, sel: string): HTMLElement | null {
   return root.querySelector<HTMLElement>(sel);
@@ -24,14 +25,6 @@ interface MachineRow {
   can_drive?: boolean;
   sync_settings?: boolean;
   settings_note?: string | null;
-}
-
-function escapeHtml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 /** Paired-machines section: machine rows (this one first) + pairing form.

@@ -27,8 +27,6 @@ vi.mock("../src/shared/transport.ts", async (importOriginal) => {
 });
 
 const api = (await import("../src/shared/api.ts")).api;
-vi.spyOn(api, "getGamingMode").mockResolvedValue({ on: false });
-vi.spyOn(api, "onGamingModeChanged").mockImplementation(() => () => {});
 vi.spyOn(api, "getStorageInfo").mockResolvedValue([]);
 vi.spyOn(api, "listApiKeys").mockResolvedValue([{ env_name: "FOO_KEY", label: "Foo", is_set: false }]);
 vi.spyOn(api, "listAccounts").mockResolvedValue([]);
@@ -50,28 +48,20 @@ async function mount(render) {
 beforeEach(() => { remote = false; document.body.innerHTML = ""; });
 
 describe("Power & startup", () => {
-  it("holds Launch at login and Gaming mode", async () => {
+  it("holds Launch at login and no Gaming mode toggle", async () => {
     const { root, dispose } = await mount(renderPowerView);
     expect(root.querySelector("#launchAtLogin")).not.toBeNull();
-    expect(root.querySelector("#gamingModeToggle")).not.toBeNull();
+    expect(root.querySelector("#gamingModeToggle")).toBeNull();
     dispose();
   });
 
-  it("on the phone keeps only Gaming mode", async () => {
+  it("on the phone draws none of its rows", async () => {
     remote = true;
     const { root, dispose } = await mount(renderPowerView);
     expect(root.querySelector("#launchAtLogin")).toBeNull();
     expect(root.querySelector("#nightlyWhenDoneEnabled")).toBeNull();
-    expect(root.querySelector("#gamingModeToggle")).not.toBeNull();
+    expect(root.querySelector("#gamingModeToggle")).toBeNull();
     dispose();
-  });
-
-  it("disposer stops listening for gaming mode changes", async () => {
-    const unlisten = vi.fn();
-    api.onGamingModeChanged.mockImplementationOnce(() => unlisten);
-    const { dispose } = await mount(renderPowerView);
-    dispose();
-    expect(unlisten).toHaveBeenCalled();
   });
 });
 

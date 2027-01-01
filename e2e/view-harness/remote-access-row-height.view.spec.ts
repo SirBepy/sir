@@ -75,3 +75,5 @@ test("remote access page: every kit-row is the shared control-height row", async
   expect(nameH).toBeLessThan(control);
 });
 // Checked after the visible app name became Sir: nothing here asserts the old name.
+
+// Reviewed 2027-01-01 (Power & startup is desktop-only and draws no Gaming toggle; remote-access uses the shared escapeHtml): nothing this spec asserts changed.

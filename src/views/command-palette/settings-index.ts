@@ -44,7 +44,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
   { route: "settings-api-keys", group: "Accounts", title: "API keys", icon: "key", dir: "api-keys", desktopOnly: true, keywords: ["token", "shortcut", "linear", "figma", "trackers"] },
   { route: "settings-project-groups", group: "Accounts", title: "Project groups", icon: "stack-simple", dir: "project-groups", desktopOnly: true, keywords: ["repos", "multi-repo", "defaults", "inherit", "home repo", "zirtue"] },
   { route: "settings-remote-access", group: "Accounts", title: "Remote access", icon: "device-mobile", dir: "remote-access", keywords: ["phone", "pairing", "machines"] },
-  { route: "settings-power", group: "System", title: "Power & startup", icon: "power", dir: "power", keywords: ["sleep", "shutdown", "login"] },
+  { route: "settings-power", group: "System", title: "Power & startup", icon: "power", dir: "power", desktopOnly: true, keywords: ["sleep", "shutdown", "login"] },
   { route: "settings-triage", group: "System", title: "Mail deep dives", icon: "envelope-open", dir: "triage", keywords: ["rodge", "urgent", "mail", "draft"] },
   { route: "settings-shortcuts", group: "System", title: "Shortcuts", icon: "keyboard", dir: "shortcuts", desktopOnly: true, keywords: ["keybindings", "hotkeys"] },
   { route: "settings-data", group: "System", title: "Data & storage", icon: "database", dir: "data", desktopOnly: true, keywords: ["retention", "history"] },
@@ -82,6 +82,5 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
   { route: "settings-remote-access", label: "Lock this app", keywords: ["password", "fingerprint"] },
   { route: "settings-remote-access", label: "Ask for fingerprint" },
   { route: "settings-power", label: "Launch at login", keywords: ["startup", "autostart"] },
-  { route: "settings-power", label: "Gaming mode" },
   { route: "settings-power", label: "Sleep or shut down once chats are done", keywords: ["when done"] },
 ];

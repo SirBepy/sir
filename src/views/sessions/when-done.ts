@@ -19,6 +19,7 @@ import { state } from "./state";
 import { visibleInterval } from "../../shared/visible-interval";
 import { localTime } from "../../shared/formatters";
 import { showToast } from "../../shared/toast";
+import { escapeHtml as esc } from "../../shared/escape-html";
 
 type Listener = (s: ProtocolState | null) => void;
 
@@ -225,10 +226,6 @@ export async function cancelWhenDone(): Promise<void> {
   } catch (err) {
     console.error("[when-done] cancel failed", err);
   }
-}
-
-function esc(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 /**

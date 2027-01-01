@@ -5,6 +5,7 @@
 
 import { openActionPopover, type ActionPopoverHandle } from "../../../../shared/chat/anchored-popover";
 import { CLASH_POOL, OS_LOGO } from "../../../sessions/machine-icons";
+import { escapeHtml as esc } from "../../../../shared/escape-html";
 
 /** Deduped so the grid never shows the same glyph twice. */
 export const PICKER_ICONS: string[] = [...new Set([...Object.values(OS_LOGO), ...CLASH_POOL])];
@@ -15,10 +16,6 @@ let open: ActionPopoverHandle | null = null;
  *  since a re-render would detach the button the grid is anchored to. */
 export function isIconPickerOpen(): boolean {
   return open !== null;
-}
-
-function esc(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }
 
 /** Runs `cb` once, after the grid next closes (or now if none is open), so a
