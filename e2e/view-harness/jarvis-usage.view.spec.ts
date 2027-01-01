@@ -10,10 +10,11 @@ import { delayInvokes, openChat, type InvokeMap } from "./harness";
 import { openJarvis } from "./visual-review-scenes";
 
 // Usage lives on Jarvis (docs/design/jarvis-home/ pictures 1, 4, 5, 6, 8 and 10; .for_bepy/jarvis-home-build/plan.md
-// round R6): on a desktop a Usage card above Projects with the tray's dials, one per subscription, grouped by provider
-// with names, the reset popup on hover (no chart button: the old Dashboard screen is gone); on the phone the same card is the only thing on
-// Jarvis's left-hand Dashboard page (docs/design/phone-tabs/) and no header carries dials. Before the first figures both
-// draw three round placeholders, never an empty card or a gap.
+// round R6): on a desktop a Usage card above Projects with one account card per subscription in the old Dashboard's look
+// (a ring per limit with its percent inside, the window, the countdown and its clock), each marked with its provider, and a
+// tooltip on every part you hover (no chart button: the old Dashboard screen is gone); on the phone the same card is the only
+// thing on Jarvis's left-hand Dashboard page (docs/design/phone-tabs/) and no header carries dials. Before the first figures
+// both draw three placeholder cards, never an empty card or a gap.
 
 const NOW = Date.now();
 const base = { config_dir: "", chrome_profile_dir: "", email: "", org_uuid: "", subscription_tier: "", created_at: "", fleet_eligible: false };
@@ -72,18 +73,26 @@ test.describe("desktop", () => {
     await expect(page.locator('#session-pane [data-zone="usage"]')).toHaveCount(0);
   });
 
-  test("each account's row shows the real figures: percent used and time to each reset, beside its bars", async ({ page }) => {
+  test("each account's card shows the real figures: a ring with the percent used, the time to each reset and its clock", async ({ page }) => {
     await openJarvis(page, "desktop", { inChats: true, invoke: USAGE });
     const work = page.locator('#session-pane [data-zone="usage"] .ug-acct[data-acc-id="acc-work"]');
     await work.waitFor();
     await expect(work.locator(".ug-name")).toHaveText("work");
     await expect(work.locator('.ug-met[data-win="5h"] .ug-pct')).toHaveText("71%");
     await expect(work.locator('.ug-met[data-win="7d"] .ug-pct')).toHaveText("48%");
+    await expect(work.locator('.ug-met[data-win="5h"] .ug-safe')).toHaveText(/^\/\d+%$/);
     await expect(work.locator('.ug-met[data-win="5h"] .ug-reset')).toHaveText(/^\d+m$|^0h \d+m$/);
     await expect(work.locator('.ug-met[data-win="7d"] .ug-reset')).toHaveText(/^2d \d+h$/);
-    // The bar's fill is as long as the percent says.
-    const scale = await work.locator('.ug-met[data-win="5h"] .ug-fill').evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
-    expect(scale).toBeCloseTo(0.71, 2);
+    await expect(work.locator('.ug-met[data-win="5h"] .ug-clock')).toHaveText(/^\d{2}:\d{2}$/);
+    await expect(work.locator('.ug-met[data-win="7d"] .ug-clock')).toHaveText(/^[A-Z][a-z]{2} \d{2}:\d{2}$/);
+    // The ring's solid arc is as long as the percent says (71% of 360 degrees: the safe pace, 84%, is past it).
+    await expect.poll(() => work.locator('.ug-met[data-win="5h"] .ug-ring').evaluate((el) => getComputedStyle(el).getPropertyValue("--ug-a").trim())).toBe("255.6deg");
+    // Every card keeps its size, and the rings sit inside it.
+    const card = await box(work);
+    const ring = await box(work.locator('.ug-met[data-win="5h"] .ug-ring'));
+    expect(ring.width).toBeGreaterThanOrEqual(64);
+    expect(ring.x).toBeGreaterThanOrEqual(card.x);
+    expect(ring.x + ring.width).toBeLessThanOrEqual(card.x + card.width);
     // A Gemini account has its windows too.
     await expect(page.locator('#session-pane [data-zone="usage"] .ug-acct[data-acc-id="acc-google"] .ug-met[data-win="5h"] .ug-pct')).toHaveText(/^[45](\.5)?%$/);
   });
@@ -109,13 +118,13 @@ test.describe("desktop", () => {
       expect(t.x + t.width).toBeLessThanOrEqual(vp.width);
       expect(t.y + t.height).toBeLessThanOrEqual(vp.height);
     };
-    await open(work.locator('.ug-met[data-win="5h"] .ug-bar'), /71% of the 5-hour limit used/);
-    await open(work.locator('.ug-met[data-win="5h"] .ug-pct'), /71% of the 5-hour limit used/);
+    await open(work.locator('.ug-met[data-win="5h"] .ug-ring'), /71% of the 5-hour limit used/);
+    await open(work.locator('.ug-met[data-win="5h"] .ug-pct'), /safe pace/);
     await open(work.locator('.ug-met[data-win="5h"] .ug-reset'), /5-hour limit resets \d{2}:\d{2}/);
+    await open(work.locator('.ug-met[data-win="7d"] .ug-clock'), /7-day limit resets /);
     await open(work.locator('.ug-met[data-win="7d"] .ug-k'), /7-day limit/);
-    await open(work.locator(".ug-dial"), /work: 5h 71%, 7d 48%/);
     await open(work.locator(".ug-prov"), /Claude subscription/);
-    await open(work.locator(".ug-name"), /A Claude account/);
+    await open(work.locator(".ug-ref"), /A Claude account/);
     // Leaving the card closes it.
     await page.mouse.move(2, 2);
     await expect(tip).not.toHaveClass(/is-open/);
@@ -155,12 +164,12 @@ test.describe("desktop", () => {
     await expect(card.locator(".ug-open, .cdash-head button")).toHaveCount(0);
   });
 
-  test("before the first figures the card shows three round dial places, and keeps its height when the dials land", async ({ page }) => {
+  test("before the first figures the card shows three card places, and keeps its height when the cards land", async ({ page }) => {
     await openJarvis(page, "desktop", { inChats: true, invoke: USAGE, beforeOpen: (p) => delayInvokes(p, ["list_accounts", "get_usage_map"], 4000) });
     const card = page.locator('#session-pane [data-zone="usage"] .cdash-usage');
     const skel = card.locator(".ug-skel");
     await expect(skel).toBeVisible();
-    await expect(skel.locator(".ug-skel-dial.v-skeleton")).toHaveCount(3);
+    await expect(skel.locator(".ug-skel-card")).toHaveCount(3);
     const loading = await box(card);
     await card.locator(".ug-acct").first().waitFor({ timeout: 15_000 });
     await expect(skel).toHaveCount(0);
@@ -205,7 +214,7 @@ test.describe("phone", () => {
     await expect(page.locator('#session-pane .cdp-page[data-key="dashboard"] .cdp-empty')).toHaveText("Nothing here yet.");
   });
 
-  test("before the first figures the Dashboard page shows three round dial places, and keeps the card's height when the dials land", async ({ page }) => {
+  test("before the first figures the Dashboard page shows three card places, and keeps the card's height when the cards land", async ({ page }) => {
     await openJarvis(page, "phone", {
       invoke: USAGE,
       // A route added later runs first: the reads wait, then go on to the harness's own answers.
@@ -225,7 +234,7 @@ test.describe("phone", () => {
     const card = page.locator('#session-pane .cdp-page[data-key="dashboard"] [data-zone="usage"] .cdash-usage');
     const skel = card.locator(".ug-skel");
     await expect(skel).toBeVisible();
-    await expect(skel.locator(".ug-skel-dial.v-skeleton")).toHaveCount(3);
+    await expect(skel.locator(".ug-skel-card")).toHaveCount(3);
     const loading = await box(card);
     await card.locator(".ug-acct").first().waitFor({ timeout: 15_000 });
     await expect(skel).toHaveCount(0);

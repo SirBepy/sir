@@ -1,7 +1,7 @@
 // The wording of the Usage card's tooltips (src/views/sessions/chat-dashboard/usage-tip-text.ts).
 
 import { describe, it, expect } from "vitest";
-import { clockLabel, dialTip, metricSentence, metricTip, shortCountdown } from "../src/views/sessions/chat-dashboard/usage-tip-text.ts";
+import { clockLabel, metricSentence, metricTip, shortClock, shortCountdown } from "../src/views/sessions/chat-dashboard/usage-tip-text.ts";
 
 const NOW = new Date(2027, 0, 1, 12, 0, 0).getTime();
 const at = (days, h, m) => new Date(2027, 0, 1 + days, h, m, 0).toISOString();
@@ -33,10 +33,18 @@ describe("usage tip text", () => {
     expect(shortCountdown(at(0, 11, 0), NOW)).toBeNull();
   });
 
-  it("explains the rings, and a plan with one limit has one ring", () => {
+  it("explains a ring: its percent, and the safe pace the small figure and the arcs mark", () => {
     const five = { win: "5h", pct: 38, safe: 40, resetIso: null };
-    const week = { win: "7d", pct: 15, safe: 10, resetIso: null };
-    expect(dialTip("work", [five, week]).title).toBe("work: 5h 38%, 7d 15%");
-    expect(dialTip("work", [week]).lines[0]).toContain("no 5-hour limit");
+    const tip = metricTip("ring", five, NOW);
+    expect(tip.title).toBe("38% of the 5-hour limit used");
+    expect(tip.lines[0]).toContain("safe pace, 40%");
+    expect(metricTip("ring", { win: "7d", pct: null, safe: null, resetIso: null }, NOW).title).toBe("7-day limit: no figure yet");
+  });
+
+  it("writes the clock under a ring short: the time today or tomorrow, the weekday later", () => {
+    expect(shortClock(at(0, 14, 30), NOW)).toBe("14:30");
+    expect(shortClock(at(1, 9, 5), NOW)).toBe("09:05");
+    expect(shortClock(at(4, 4, 10), NOW)).toMatch(/^[A-Z][a-z]{2} 04:10$/);
+    expect(shortClock(at(0, 11, 0), NOW)).toBeNull();
   });
 });

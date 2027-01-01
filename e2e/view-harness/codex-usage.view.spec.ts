@@ -137,3 +137,4 @@ test.describe("view-harness / ChatGPT limits: Settings > Accounts", () => {
   });
 });
 // Reviewed 2026-12-27 (Jarvis home R6: a Usage card above Projects on desktop Jarvis, the phone's header dial row moved into Jarvis's header, one shared usage source): passes unchanged.
+// Reviewed 2027-01-01 (the Usage card's accounts are cards with a ring per limit, usage-dials.ts): the account count, provider names, ChatGPT mark and data-kind this spec asserts are unchanged, run after the change and passing.

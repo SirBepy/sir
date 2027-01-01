@@ -1,21 +1,20 @@
-// The account rows the Jarvis chat's Usage card draws, on the desktop and on the phone's Dashboard page
-// (chat-dashboard/usage-card.ts): one row per configured account, each with the overlay window's dial-ring visuals
-// (shared/usage-dial.ts + overlay.css) beside the real figures, percent used and time to reset for the 5-hour and the
-// 7-day limit. The phone used to carry a row of dials in its header; Joe moved them to the Dashboard page (2026-12-31).
-// The figures come from usage-source.ts.
+// The account cards the Jarvis chat's Usage card draws, on the desktop and on the phone's Dashboard page
+// (chat-dashboard/usage-card.ts): one card per configured account in the look of the old Dashboard's account cards,
+// a header (icon badge, name, provider), then a big ring per limit with its percent used and safe pace inside, the
+// window under it, and the time to reset and its clock. The phone used to carry a row of dials in its header; Joe moved
+// them to the Dashboard page (2026-12-31). The figures come from usage-source.ts.
 
 import { escapeHtml } from "../../shared/escape-html";
 import { valueColor, type ValueColorSettings } from "../../shared/formatters";
-import { dialHtml } from "../../shared/usage-dial";
 import { buildOverlayCodexRows, buildOverlayGoogleRows, buildOverlayRows, type OverlayMetric, type OverlayRow } from "../overlay/overlay-logic";
-import { metricSentence, shortCountdown, type LimitWindow } from "./chat-dashboard/usage-tip-text";
+import { metricSentence, shortClock, shortCountdown, type LimitWindow } from "./chat-dashboard/usage-tip-text";
 import type { UsageSnapshot } from "./usage-source";
 
-/** The card's dials: a little under the tray's own size, to leave the row room for its figures. */
-const DIAL_SCALE = 0.95;
-/** How long the one-shot entrance runs, the last row's stagger included. */
+/** How long the one-shot entrance runs, the last card's stagger included. */
 const ARRIVE_MS = 900;
 const ARRIVE_STAGGER_MS = 40;
+const NEAR_MS = 3_600_000;
+const HOT_MS = 300_000;
 
 interface ProviderRow {
   /** `data-provider` and the tooltip's key. */
@@ -34,29 +33,48 @@ function providerRows(snap: UsageSnapshot): ProviderRow[] {
   ];
 }
 
-const unit = (pct: number | null): string => (pct === null ? "0" : String(Math.max(0, Math.min(100, pct)) / 100));
+/** The ring's fill as four custom properties usage-card.css draws a conic-gradient from (and transitions): a solid arc up to
+ *  the nearer of the fill and the safe pace, then a second arc to the farther one. Under the pace that second arc is a faded
+ *  ghost of the room left; over it the first is darker and the second is the bright overshoot. */
+function ringVars(m: OverlayMetric, colour: string): string {
+  if (m.pct === null) return "--ug-a:0deg;--ug-b:0deg;--ug-c1:transparent;--ug-c2:transparent";
+  const clamp = (n: number): number => Math.max(0, Math.min(100, n));
+  const cur = clamp(m.pct);
+  const safe = m.safePct === null ? cur : clamp(m.safePct);
+  const ghost = `color-mix(in srgb, ${colour} 30%, var(--color-surface-alt))`;
+  const darker = `color-mix(in srgb, ${colour} 52%, #08060c)`;
+  const c1 = cur <= safe ? colour : darker;
+  const c2 = cur < safe ? ghost : colour;
+  return `--ug-a:${(Math.min(cur, safe) * 3.6).toFixed(1)}deg;--ug-b:${(Math.max(cur, safe) * 3.6).toFixed(1)}deg;--ug-c1:${c1};--ug-c2:${c2}`;
+}
 
 function metricHtml(win: LimitWindow, m: OverlayMetric, settings: ValueColorSettings, now: number): string {
-  const colour = m.pct === null ? "var(--color-text-muted)" : valueColor(m.pct, m.safePct, settings, "overlay");
+  const colour = m.pct === null ? "var(--color-text-muted)" : valueColor(m.pct, m.safePct, settings, "dashboard");
   const left = shortCountdown(m.resetIso, now);
+  const clock = shortClock(m.resetIso, now);
+  const ms = m.resetIso ? Date.parse(m.resetIso) - now : Infinity;
+  const urgency = ms <= HOT_MS ? "hot" : ms <= NEAR_MS ? "near" : "";
   const facts = { win, pct: m.pct, safe: m.safePct, resetIso: m.resetIso };
-  const safeStyle = m.safePct === null ? "" : `;--ug-safe:${unit(m.safePct)}`;
-  return `<div class="ug-met" tabindex="0" role="group" data-tip="met" data-win="${win}" data-pct="${m.pct ?? ""}" data-safe="${m.safePct ?? ""}" data-reset="${escapeHtml(m.resetIso ?? "")}" aria-label="${escapeHtml(metricSentence(facts, now))}" style="--ug-col:${escapeHtml(colour)};--ug-pct:${unit(m.pct)}${safeStyle}">`
+  return `<div class="ug-met" tabindex="0" role="group" data-tip="met" data-win="${win}" data-pct="${m.pct ?? ""}" data-safe="${m.safePct ?? ""}" data-reset="${escapeHtml(m.resetIso ?? "")}" aria-label="${escapeHtml(metricSentence(facts, now))}">`
+    + `<span class="ug-ring" data-tip="ring" style="${escapeHtml(ringVars(m, colour))}"><span class="ug-hole">`
+    + `<b class="ug-pct" style="color:${escapeHtml(colour)}">${m.pct === null ? "--" : `${m.pct}%`}</b>`
+    + `<span class="ug-safe">${m.pct === null || m.safePct === null ? "" : `/${m.safePct}%`}</span>`
+    + `</span></span>`
     + `<span class="ug-k" data-tip="key">${win}</span>`
-    + `<span class="ug-bar" data-tip="bar"><span class="ug-track"><i class="ug-fill"></i></span>${m.safePct === null ? "" : '<i class="ug-tick"></i>'}</span>`
-    + `<b class="ug-pct" data-tip="pct">${m.pct === null ? "--" : `${m.pct}%`}</b>`
-    + `<span class="ug-reset" data-tip="reset">${left ?? "--"}</span>`
+    + `<span class="ug-time" data-tip="reset" data-urgency="${urgency}"><b class="ug-reset">${left ?? "--"}</b><span class="ug-clock">${clock ?? ""}</span></span>`
     + `</div>`;
 }
 
 function accountHtml({ key, name, row }: ProviderRow, index: number, settings: ValueColorSettings, now: number): string {
-  // A Google or ChatGPT dial's click re-reads the daemon's own poll (data-kind "provider"), as in the tray.
+  // A Google or ChatGPT card's click re-reads the daemon's own poll (data-kind "provider"), as in the tray.
   const kind = key === "claude" ? "" : ' data-kind="provider"';
   const label = escapeHtml(row.label);
-  return `<div class="ug-acct" data-acc-id="${escapeHtml(row.id)}"${kind} data-label="${label}" data-provider="${key}" role="group" aria-label="${label}" style="--i:${Math.min(index, 5)}">`
-    + `<button type="button" class="ug-dial" data-tip="dial" aria-label="${label}: read its usage again">${dialHtml(row, settings, false, DIAL_SCALE)}</button>`
-    + `<div class="ug-body">`
-    + `<div class="ug-head"><span class="ug-name" data-tip="name">${label}</span><span class="ug-prov" data-tip="prov" data-prov="${key}">${escapeHtml(name)}</span></div>`
+  return `<div class="ug-acct" data-acc-id="${escapeHtml(row.id)}"${kind} data-label="${label}" data-provider="${key}" role="group" aria-label="${label}" style="--acc:${escapeHtml(row.colour)};--i:${Math.min(index, 5)}">`
+    + `<div class="ug-ah">`
+    + `<button type="button" class="ug-ref" data-tip="name" aria-label="${label}: read its usage again"><span class="ug-badge"><i class="ph ph-${escapeHtml(row.icon)}"></i></span><span class="ug-name">${label}</span></button>`
+    + `<span class="ug-prov" data-tip="prov" data-prov="${key}">${escapeHtml(name)}</span>`
+    + `</div>`
+    + `<div class="ug-rings">`
     + (row.sessionLimited ? metricHtml("5h", row.session, settings, now) : "")
     + metricHtml("7d", row.weekly, settings, now)
     + `</div></div>`;

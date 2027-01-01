@@ -1,93 +1,101 @@
-/* The Jarvis chat's Usage card (usage-card.ts, rows from usage-dials.ts): one row per account, the dial (overlay.css .oc-*)
-   beside its name and a line per limit: window, bar with the safe-pace tick, percent used, time to reset. Every part carries
-   a tooltip (usage-tips.ts, the .ug-tip box at the end of this file). Rows are a fixed 56px, so the placeholders and the
-   loaded rows share one height. */
+/* The Jarvis chat's Usage card (usage-card.ts, cards from usage-dials.ts): one card per account in the look of the old
+   Dashboard's account cards, a header (badge, name, provider) and a big ring per limit with its percent used and safe pace
+   inside, the window under it, then the time to reset and its clock. Every part carries a tooltip (usage-tips.ts, the
+   .ug-tip box at the end of this file). Cards are a fixed height, so the placeholders and the loaded cards share one size. */
+
+/* The ring's fill, drawn as a conic-gradient from four properties so a poll slides the arcs instead of jumping them. */
+@property --ug-a { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@property --ug-b { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@property --ug-c1 { syntax: "<color>"; inherits: false; initial-value: transparent; }
+@property --ug-c2 { syntax: "<color>"; inherits: false; initial-value: transparent; }
 
 .cdash-usage {
   overflow: visible;
 }
 
+/* A card needs 176px: two 70px rings, the 10px between them, and its padding. Two share a row from 362px, under that they stack. */
 .ug-list {
   position: relative;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: 10px;
+}
+
+.ug-acct,
+.ug-skel-card {
+  box-sizing: border-box;
+  height: 182px;
+  padding: 10px;
+  border-radius: 10px;
 }
 
 .ug-acct {
-  position: relative;
+  --ug-bg: var(--color-background);
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 10px;
-  height: 56px;
-  /* The hover wash reaches past the text by the same 6px the row's padding gives it, so the card's text stays flush. */
-  margin: 0 -6px;
-  padding: 0 6px;
-  border-radius: 8px;
+  /* Account identity is a 1px border in the account's colour, as on the old Dashboard: the badge already carries it. */
+  border: 1px solid var(--acc, var(--color-border));
+  background: var(--ug-bg);
   transition: background-color var(--motion-fast) ease;
 }
-.ug-acct + .ug-acct::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 6px;
-  right: 6px;
-  height: 1px;
-  background: var(--color-border);
-}
 @media (hover: hover) {
-  .ug-acct:hover { background: color-mix(in srgb, var(--color-text) 4%, transparent); }
+  .ug-acct:hover { --ug-bg: color-mix(in srgb, var(--color-text) 5%, var(--color-background)); }
 }
 
-/* The dial is the refresh button: a press shrinks it a little, a hover grows it. */
-.ug-dial {
+.ug-ah {
   flex: none;
-  display: block;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  color: inherit;
-  cursor: pointer;
-  transition: transform var(--motion-fast) var(--motion-ease);
-}
-.ug-dial .oc-dial { display: block; }
-@media (hover: hover) {
-  .ug-dial:hover { transform: scale(1.06); }
-}
-.ug-dial:active { transform: scale(0.97); }
-.ug-dial:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
-}
-/* The spinner the tray shows while a dial's account is read again (overlay.css has it for .oc-cell). */
-.ug-acct.is-refreshing .oc-ic-glyph { display: none; }
-.ug-acct.is-refreshing .oc-ic-spin {
-  display: block;
-  animation: oc-ic-spin 0.8s linear infinite;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 28px;
 }
 
-.ug-body {
+/* The name is the refresh button: a press darkens it, a hover lifts it. */
+.ug-ref {
   flex: 1;
   min-width: 0;
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 0 -2px;
+  padding: 2px 8px 2px 2px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-body);
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease;
 }
-.ug-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  height: 16px;
+@media (hover: hover) {
+  .ug-ref:hover { background: color-mix(in srgb, var(--color-text) 8%, transparent); }
+}
+.ug-ref:active { background: color-mix(in srgb, var(--color-text) 14%, transparent); }
+.ug-ref:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+.ug-badge {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--acc, var(--color-primary)) 20%, transparent);
+  color: var(--acc, var(--color-primary));
+  font-size: 12px;
 }
 .ug-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--fs-body);
-  font-weight: 600;
 }
 .ug-prov {
   flex: none;
@@ -96,129 +104,151 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--color-text-muted);
+  transition: color var(--motion-fast) ease;
+}
+@media (hover: hover) {
+  .ug-prov:hover { color: var(--color-text); }
 }
 
-/* One limit: window | bar | percent | reset. Focusable, so a keyboard user reaches the whole sentence of a tip. */
+.ug-rings {
+  flex: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 10px;
+  /* A card whose account is being read again dims its rings until the new figures land. */
+  transition: opacity var(--motion-fast) ease;
+}
+.ug-acct.is-refreshing .ug-rings { opacity: 0.45; }
+
+/* One limit: ring, window, countdown. Focusable, so a keyboard user reaches the whole sentence of a tip. */
 .ug-met {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) 34px 52px;
+  flex: none;
+  width: 70px;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 8px;
-  height: 18px;
-  margin: 0 -4px;
-  padding: 0 4px;
-  border-radius: 5px;
-  font-size: 11px;
+  gap: 4px;
+  border-radius: 10px;
   font-variant-numeric: tabular-nums;
-  transition: background-color var(--motion-fast) ease;
 }
 .ug-met:focus-visible {
   outline: 2px solid var(--color-primary);
-  outline-offset: 0;
-}
-.ug-k {
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
-}
-.ug-bar {
-  position: relative;
-  display: flex;
-  align-items: center;
-  height: 100%;
-}
-.ug-track {
-  position: relative;
-  flex: 1;
-  height: 6px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: var(--color-surface-alt);
-}
-/* A data update retargets the transition from the bar's current length, so a poll slides it and never restarts it. */
-.ug-fill {
-  position: absolute;
-  inset: 0;
-  background: var(--ug-col);
-  transform: scaleX(var(--ug-pct, 0));
-  transform-origin: left;
-  transition: transform var(--motion-slow) var(--motion-ease), background-color var(--motion-slow) ease;
-}
-.ug-tick {
-  position: absolute;
-  top: 50%;
-  left: calc(var(--ug-safe, 0) * 100%);
-  width: 2px;
-  height: 12px;
-  border-radius: 1px;
-  background: var(--color-text);
-  opacity: 0.55;
-  transform: translate(-50%, -50%);
-  transition: left var(--motion-slow) var(--motion-ease);
-}
-.ug-pct {
-  text-align: right;
-  font-weight: 700;
-  color: var(--ug-col);
-  transition: color var(--motion-slow) ease;
-}
-.ug-reset {
-  text-align: right;
-  color: var(--color-text-muted);
-  white-space: nowrap;
-}
-@media (hover: hover) {
-  .ug-name:hover, .ug-prov:hover { color: var(--color-text); }
-  .ug-met:hover { background: color-mix(in srgb, var(--color-text) 5%, transparent); }
+  outline-offset: 3px;
 }
 
-/* Loading: one placeholder row per account, at a row's own height. */
-.ug-skel-row {
+.ug-ring {
+  position: relative;
+  width: 70px;
+  height: 70px;
+  border-radius: 50%;
+  background: conic-gradient(var(--ug-c1) 0deg var(--ug-a), var(--ug-c2) var(--ug-a) var(--ug-b), var(--color-surface-alt) var(--ug-b) 360deg);
+  transition: --ug-a var(--motion-slow) var(--motion-ease), --ug-b var(--motion-slow) var(--motion-ease),
+    --ug-c1 var(--motion-slow) ease, --ug-c2 var(--motion-slow) ease;
+}
+.ug-hole {
+  position: absolute;
+  inset: 8px;
   display: flex;
+  flex-direction: column;
   align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--ug-bg);
+  transition: background-color var(--motion-fast) ease;
+}
+.ug-pct {
+  font-size: var(--fs-title);
+  font-weight: 700;
+  line-height: 1.1;
+  transition: color var(--motion-slow) ease;
+}
+.ug-safe {
+  min-height: 1.1em;
+  font-size: var(--fs-micro);
+  line-height: 1.1;
+  color: var(--color-text-muted);
+  opacity: 0.7;
+}
+.ug-k {
+  font-size: var(--fs-micro);
+  color: var(--color-text-muted);
+}
+
+.ug-time {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 30px;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.ug-reset {
+  font-size: var(--fs-body);
+  font-weight: 700;
+  transition: color var(--motion-slow) ease;
+}
+.ug-time[data-urgency="near"] .ug-reset { color: var(--color-warning); }
+.ug-time[data-urgency="hot"] .ug-reset { color: var(--color-danger); }
+.ug-clock {
+  font-size: var(--fs-micro);
+  color: var(--color-text-muted);
+  opacity: 0.8;
+}
+@media (hover: hover) {
+  .ug-met:hover .ug-k { color: var(--color-text); }
+}
+
+/* Loading: one placeholder card per account, at a card's own size. */
+.ug-skel-card {
+  display: flex;
+  flex-direction: column;
   gap: 10px;
-  height: 56px;
+  border: 1px solid var(--color-border);
+}
+.ug-skel-line {
+  flex: none;
+  width: 45%;
+  height: 14px;
+  margin: 7px 0;
+  border-radius: 7px;
+}
+.ug-skel-rings {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  gap: 10px;
 }
 .ug-skel-dial {
   flex: none;
-  width: 46px;
-  height: 46px;
+  width: 70px;
+  height: 70px;
   border-radius: 50%;
 }
-.ug-skel-lines {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.ug-skel-lines > span { height: 9px; border-radius: 4px; }
-.ug-skel-lines > span:first-child { width: 40%; }
 
-/* The rows replacing the placeholders: a one-shot fade and settle, staggered, and the bars growing in. It sits on a class
-   usage-dials.ts removes after it ran, so a poll that patches a row never replays it. */
+/* The cards replacing the placeholders: a one-shot fade and settle, staggered, and the rings sweeping in. It sits on a class
+   usage-dials.ts removes after it ran, so a poll that patches a card never replays it. */
 @keyframes ug-arrive {
   from { opacity: 0; transform: translateY(4px); }
 }
 @keyframes ug-arrive-fade {
   from { opacity: 0; }
 }
-@keyframes ug-grow {
-  from { transform: scaleX(0); }
+@keyframes ug-sweep {
+  from { --ug-a: 0deg; --ug-b: 0deg; }
 }
 .ug-arrive .ug-acct {
   animation: ug-arrive var(--motion-slow) var(--motion-ease) both;
   animation-delay: calc(var(--i, 0) * 40ms);
 }
-.ug-arrive .ug-fill {
-  animation: ug-grow var(--motion-slow) var(--motion-ease) both;
+.ug-arrive .ug-ring {
+  animation: ug-sweep var(--motion-slow) var(--motion-ease) both;
   animation-delay: calc(var(--i, 0) * 40ms);
 }
 @media (prefers-reduced-motion: reduce) {
   .ug-arrive .ug-acct { animation-name: ug-arrive-fade; }
-  .ug-arrive .ug-fill { animation: none; }
-  .ug-fill, .ug-tick { transition: none; }
+  .ug-arrive .ug-ring { animation: none; }
+  .ug-ring { transition: none; }
 }
 
 .ug-none {

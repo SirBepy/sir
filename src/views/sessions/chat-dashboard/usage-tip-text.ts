@@ -46,6 +46,17 @@ export function clockLabel(iso: string, now: number): string | null {
   return `${weekday} ${d.getDate()} ${d.toLocaleDateString("en-US", { month: "short" })} ${time}`;
 }
 
+/** The clock under a ring's countdown, short enough for a ring's width: "14:30" today or tomorrow, "Tue 04:10" later. */
+export function shortClock(iso: string | null, now: number): string | null {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(t) || t <= now) return null;
+  const d = new Date(t);
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
+  const midnight = (x: Date): number => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((midnight(d) - midnight(new Date(now))) / DAY_MS);
+  return days <= 1 ? time : `${d.toLocaleDateString("en-US", { weekday: "short" })} ${time}`;
+}
+
 /** The card's own reset column: "12m", "2h 11m", "4d 4h". Null when there is no future reset to count to. */
 export function shortCountdown(iso: string | null, now: number): string | null {
   const t = iso ? Date.parse(iso) : NaN;
@@ -78,7 +89,7 @@ function paceLine(m: MetricFacts): string | null {
   return `${Math.abs(gap)} points ${gap < 0 ? "under" : "over"} the safe pace of ${m.safe}%.`;
 }
 
-export type MetricPart = "met" | "key" | "bar" | "pct" | "reset";
+export type MetricPart = "met" | "key" | "ring" | "reset";
 
 export function metricTip(part: MetricPart, m: MetricFacts, now: number): TipText {
   const name = WINDOW_NAME[m.win];
@@ -89,16 +100,16 @@ export function metricTip(part: MetricPart, m: MetricFacts, now: number): TipTex
       lines: [m.win === "5h" ? "How much of the 5-hour allowance is used." : "How much of the weekly allowance is used.", "It starts again when the window resets."],
     };
   }
-  if (part === "bar") {
+  if (part === "ring") {
     return {
       title: m.pct === null ? `${name}: no figure yet` : `${m.pct}% of the ${name} used`,
       lines: m.safe === null
-        ? ["The bar fills as the limit is used."]
-        : [`The tick is the safe pace, ${m.safe}%: where usage sits if it is spread evenly over the window.`, "The colour shows how far the fill is from the tick."],
+        ? ["The ring fills as the limit is used."]
+        : [
+          `The small figure is the safe pace, ${m.safe}%: where usage sits if it is spread evenly over the window.`,
+          "A faded arc past the fill is room left under that pace; a bright arc past a darker one is use over it.",
+        ],
     };
-  }
-  if (part === "pct") {
-    return { title: m.pct === null ? `${name}: no figure yet` : `${m.pct}% of the ${name} used`, lines: pace ? [pace] : [] };
   }
   if (part === "reset") {
     const clock = m.resetIso ? clockLabel(m.resetIso, now) : null;
@@ -112,19 +123,8 @@ export function metricTip(part: MetricPart, m: MetricFacts, now: number): TipTex
   return { title: metricSentence(m, now), lines: pace ? [pace] : [] };
 }
 
-export function dialTip(label: string, metrics: readonly MetricFacts[]): TipText {
-  const figures = metrics.map((m) => `${m.win} ${m.pct === null ? "--" : `${m.pct}%`}`).join(", ");
-  const rings = metrics.length > 1
-    ? "The outer ring is the 5-hour limit, the inner ring the 7-day limit."
-    : "The ring is the 7-day limit; this plan has no 5-hour limit.";
-  return {
-    title: `${label}: ${figures}`,
-    lines: [rings, "A faded or darker arc marks the safe pace.", "Click to read this account's usage again."],
-  };
-}
-
 export function nameTip(label: string, provider: string): TipText {
-  return { title: label, lines: [`A ${provider} account.`, "Click its dial to read its usage again."] };
+  return { title: label, lines: [`A ${provider} account.`, "Click its name to read its usage again."] };
 }
 
 export function providerTip(key: string, label: string): TipText {

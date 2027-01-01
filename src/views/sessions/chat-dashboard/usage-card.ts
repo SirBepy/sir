@@ -1,21 +1,20 @@
-// The Jarvis chat's Usage card: one row per subscription with its dial and the real figures beside it (percent used and
-// time to reset for the 5-hour and the 7-day limit), and a tooltip on every part that says what it means (usage-tips.ts).
+// The Jarvis chat's Usage card: one card per subscription with a ring per limit and the real figures (percent used, time
+// to reset and its clock for the 5-hour and the 7-day limit), and a tooltip on every part that says what it means (usage-tips.ts).
 // On the phone it is the Dashboard page's only card (docs/design/phone-tabs/). The figures come from the window's shared
 // usage source (usage-source.ts).
 // Owns its DOM inside the zone's `.ug-host` and patches it in place: a poll rewrites only the text and style that changed,
 // so nothing under the pointer is rebuilt and no animation replays.
 
 import "./usage-card.css";
-import "../../overlay/overlay.css";
 import { api } from "../../../shared/api";
 import { getSettings } from "../../../shared/state";
 import { usageSource, type UsageSnapshot } from "../usage-source";
 import { patchUsageRows, usageRowsHtml } from "../usage-dials";
 import { attachUsageTips, type UsageTips } from "./usage-tips";
 
-const SKELETON_ROWS = 3;
+const SKELETON_CARDS = 3;
 
-const SKELETON_ROW = '<div class="ug-skel-row"><span class="ug-skel-dial v-skeleton"></span><span class="ug-skel-lines"><span class="v-skeleton"></span><span class="v-skeleton"></span><span class="v-skeleton"></span></span></div>';
+const SKELETON_CARD = '<div class="ug-skel-card"><span class="ug-skel-line v-skeleton"></span><span class="ug-skel-rings"><span class="ug-skel-dial v-skeleton"></span><span class="ug-skel-dial v-skeleton"></span></span></div>';
 
 export class UsageCard {
   private host: HTMLElement | null = null;
@@ -64,9 +63,9 @@ export class UsageCard {
         host.innerHTML = `<p class="ug-none">Usage did not load. Trying again every minute.</p>`;
         return;
       }
-      // Until the first figures (cache first): one placeholder row per account, at a row's size, never an empty card.
+      // Until the first figures (cache first): one placeholder card per account, at a card's size, never an empty card.
       if (!host.querySelector(".ug-skel")) {
-        host.innerHTML = `<div class="ug-list ug-skel" aria-busy="true" aria-label="Loading usage">${SKELETON_ROW.repeat(SKELETON_ROWS)}</div>`;
+        host.innerHTML = `<div class="ug-list ug-skel" aria-busy="true" aria-label="Loading usage">${SKELETON_CARD.repeat(SKELETON_CARDS)}</div>`;
       }
       return;
     }
@@ -79,7 +78,7 @@ export class UsageCard {
       host.innerHTML = `<div class="ug-list"></div>`;
       list = host.querySelector<HTMLElement>(".ug-list")!;
     }
-    // The placeholders and the rows share one box, so patchUsageRows plays the rows' entrance over the placeholders.
+    // The placeholders and the cards share one grid, so patchUsageRows plays the cards' entrance over the placeholders.
     list.classList.remove("ug-skel");
     list.removeAttribute("aria-busy");
     list.removeAttribute("aria-label");
@@ -89,8 +88,8 @@ export class UsageCard {
 
   private onClick(e: MouseEvent): void {
     const target = e.target as HTMLElement | null;
-    // A dial: reads that account's figures again now, as a click on the tray's dial does.
-    const row = target?.closest<HTMLElement>(".ug-dial")?.closest<HTMLElement>(".ug-acct");
+    // A card's name: reads that account's figures again now, as a click on the tray's dial does.
+    const row = target?.closest<HTMLElement>(".ug-ref")?.closest<HTMLElement>(".ug-acct");
     const id = row?.dataset["accId"];
     if (!row || !id || row.classList.contains("is-refreshing")) return;
     row.classList.add("is-refreshing");

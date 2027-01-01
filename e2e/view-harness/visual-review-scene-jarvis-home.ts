@@ -107,9 +107,9 @@ export const JARVIS_HOME: Scene = {
       await page.waitForTimeout(300);
       return { crop: page.locator('#session-pane [data-zone="feed"]').first() };
     }),
-    "4-usage-hover": state("Desktop Usage card, the work account's 5-hour bar under the pointer with its tooltip open", ["desktop"], async (page, vp) => {
+    "4-usage-hover": state("Desktop Usage card, the work account's 5-hour ring under the pointer with its tooltip open", ["desktop"], async (page, vp) => {
       await open(page, vp);
-      const cell = page.locator('#session-pane [data-zone="usage"] .ug-acct[data-acc-id="acc-work"] .ug-met[data-win="5h"] .ug-bar').first();
+      const cell = page.locator('#session-pane [data-zone="usage"] .ug-acct[data-acc-id="acc-work"] .ug-met[data-win="5h"] .ug-ring').first();
       await cell.waitFor();
       await cell.hover();
       await page.waitForTimeout(500);

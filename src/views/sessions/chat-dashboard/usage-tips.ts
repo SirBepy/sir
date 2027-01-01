@@ -3,7 +3,7 @@
 // placed above its anchor, flipped below when there is no room, and clamped to the viewport on both axes.
 // The text is read from the anchor's data attributes at the moment it opens, and again after a poll patches them.
 
-import { dialTip, metricTip, nameTip, providerTip, type LimitWindow, type MetricFacts, type MetricPart, type TipText } from "./usage-tip-text";
+import { metricTip, nameTip, providerTip, type LimitWindow, type MetricFacts, type MetricPart, type TipText } from "./usage-tip-text";
 
 const MARGIN = 8;
 const GAP = 8;
@@ -23,7 +23,6 @@ export function tipFor(anchor: HTMLElement, now: number = Date.now()): TipText |
   if (!part || !acct) return null;
   const label = acct.dataset["label"] ?? "";
   const provider = acct.querySelector<HTMLElement>(".ug-prov")?.textContent ?? "";
-  if (part === "dial") return dialTip(label, [...acct.querySelectorAll<HTMLElement>(".ug-met")].map(factsOf));
   if (part === "name") return nameTip(label, provider);
   if (part === "prov") return providerTip(anchor.dataset["prov"] ?? "", provider);
   const met = anchor.closest<HTMLElement>(".ug-met");

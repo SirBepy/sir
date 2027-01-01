@@ -34,14 +34,15 @@ describe("usage card", () => {
     vi.mocked(api.getUsageMapStrict).mockReset();
   });
 
-  it("shows three dial placeholders until the first read lands", async () => {
+  it("shows three card placeholders until the first read lands", async () => {
     let release;
     vi.mocked(api.listAccountsStrict).mockImplementation(() => new Promise((r) => { release = r; }));
     vi.mocked(api.getUsageMapStrict).mockResolvedValue({});
     const card = new UsageCard();
     const host = mountHost();
     card.update(host);
-    expect(host.querySelectorAll(".ug-skel-dial.v-skeleton")).toHaveLength(3);
+    expect(host.querySelectorAll(".ug-skel-card")).toHaveLength(3);
+    expect(host.querySelectorAll(".ug-skel-dial.v-skeleton")).toHaveLength(6);
     release([{ id: "acc-1", label: "personal", icon: "user", colour: "#9d7dfc", kind: "subscription" }]);
     await flush();
     expect(host.querySelector(".ug-skel")).toBeNull();
@@ -63,28 +64,34 @@ describe("usage card", () => {
   }
   const over = (el, type = "pointerover") => el.dispatchEvent(new MouseEvent(type, { bubbles: true }));
 
-  it("writes each account's figures on the card: percent used, a bar, and the time to each reset", async () => {
+  it("writes each account's figures on its card: a ring with the percent used, the time to each reset and its clock", async () => {
     const { card, host } = await drawn();
     const five = host.querySelector('.ug-acct[data-acc-id="acc-1"] .ug-met[data-win="5h"]');
     const week = host.querySelector('.ug-acct[data-acc-id="acc-1"] .ug-met[data-win="7d"]');
     expect(five.querySelector(".ug-pct").textContent).toBe("38%");
     expect(week.querySelector(".ug-pct").textContent).toBe("15%");
+    expect(five.querySelector(".ug-safe").textContent).toMatch(/^\/\d+%$/);
     expect(five.querySelector(".ug-reset").textContent).toMatch(/^2h \d+m$/);
     expect(week.querySelector(".ug-reset").textContent).toMatch(/^4d \d+h$/);
-    expect(five.querySelector(".ug-bar .ug-fill")).not.toBeNull();
+    expect(five.querySelector(".ug-clock").textContent).toMatch(/^\d{2}:\d{2}$/);
+    expect(week.querySelector(".ug-clock").textContent).toMatch(/^[A-Z][a-z]{2} \d{2}:\d{2}$/);
+    // The ring's solid arc is as long as the percent says (38% of 360 degrees).
+    expect(five.querySelector(".ug-ring").getAttribute("style")).toContain("--ug-a:136.8deg");
     expect(host.querySelector(".ug-acct .ug-name").textContent).toBe("personal");
     card.detach();
   });
 
   it("hovering a part opens a tooltip that explains it, and leaving closes it", async () => {
     const { card, host } = await drawn();
-    over(host.querySelector('.ug-met[data-win="5h"] .ug-bar'));
+    over(host.querySelector('.ug-met[data-win="5h"] .ug-pct'));
     const tip = document.querySelector(".ug-tip");
     expect(tip.classList.contains("is-open")).toBe(true);
     expect(tip.textContent).toContain("38% of the 5-hour limit used");
     expect(tip.textContent).toContain("safe pace");
-    over(host.querySelector(".ug-dial"));
-    expect(tip.textContent).toContain("outer ring is the 5-hour limit");
+    over(host.querySelector(".ug-ref"));
+    expect(tip.textContent).toContain("A Claude account");
+    over(host.querySelector('.ug-met[data-win="7d"] .ug-clock'));
+    expect(tip.textContent).toMatch(/7-day limit resets /);
     over(host.querySelector(".ug-prov"));
     expect(tip.textContent).toContain("Claude");
     over(host, "pointerleave");
