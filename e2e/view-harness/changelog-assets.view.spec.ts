@@ -2845,6 +2845,8 @@ test("0.2.186 A project's new-chat box goes to Jarvis", async ({ page }) => {
 
 const V187 = "0.2.187";
 test("0.2.187 A project's own page, with + New main chat", async ({ page }) => {
+  // A past release's picture: a plain run would rewrite the shipped PNG, so it runs only when asked for, like the 0.2.190+ blocks.
+  test.skip(!process.env.CC_CHANGELOG_SHOTS, "capture-only, run it with CC_CHANGELOG_SHOTS=1");
   const CWD = "C:/Projects/claude_usage_in_taskbar";
   const rows = [
     sessionInstance({ session_id: "s-w", pid: 201, name: "Loop todos: cycle 3", cwd: CWD, busy: true, awaiting: "working" }),
