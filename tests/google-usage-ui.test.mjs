@@ -28,7 +28,7 @@ const { providerGroupsHtml } = await import("../src/shared/usage-dial.ts");
 const { ensureProviderUsageWatch } = await import("../src/shared/provider-usage-watch.ts");
 const { buildOverlayEntries, buildOverlayGoogleRows } = await import("../src/views/overlay/overlay-logic.ts");
 const cards = await import("../src/views/dashboard/account-selector.ts");
-const { dialGroupsHtml } = await import("../src/views/sessions/usage-dials.ts");
+const { usageRowsHtml } = await import("../src/views/sessions/usage-dials.ts");
 const rows = await import("../src/views/settings/subviews/models-providers/provider-usage-rows.ts");
 
 const NOW = Date.parse("2026-12-21T18:00:00Z");
@@ -200,23 +200,22 @@ describe("ensureProviderUsageWatch", () => {
   });
 });
 
-describe("the Usage card's dials", () => {
-  it("a Google account's dial follows Claude's behind a hairline, each provider under its name", () => {
-    const html = dialGroupsHtml(
-      { accounts: [sub, google], usageMap: {}, providerUsage: { "acct-google": FIXTURE }, live: true },
-      (r) => `<i class="oc-cell" data-acc-id="${r.id}"></i>`,
-      true,
-    );
+describe("the Usage card's account cards", () => {
+  const cardsOf = (snap) => {
     const root = document.createElement("div");
-    root.innerHTML = html;
-    expect(root.querySelectorAll(".oc-prov-rule")).toHaveLength(1);
-    expect([...root.querySelectorAll(".oc-prov-name")].map((e) => e.textContent)).toEqual(["Claude", "Gemini"]);
-    expect([...root.querySelectorAll(".oc-cell")].map((c) => c.dataset.accId)).toEqual(["acct-sub", "acct-google"]);
+    root.innerHTML = usageRowsHtml(snap, {});
+    return [...root.querySelectorAll(".ug-acct")];
+  };
+
+  it("a Google account's card follows Claude's, each naming its provider", () => {
+    const cards = cardsOf({ accounts: [sub, google], usageMap: {}, providerUsage: { "acct-google": FIXTURE }, live: true });
+    expect(cards.map((c) => c.dataset.accId)).toEqual(["acct-sub", "acct-google"]);
+    expect(cards.map((c) => c.querySelector(".ug-prov").textContent)).toEqual(["Claude", "Gemini"]);
   });
 
-  it("a Claude-only setup draws no hairline", () => {
-    const html = dialGroupsHtml({ accounts: [sub], usageMap: {}, providerUsage: {}, live: true }, (r) => `<i class="oc-cell" data-acc-id="${r.id}"></i>`, true);
-    expect(html).not.toContain("oc-prov-rule");
+  it("a Claude-only setup draws only Claude's card", () => {
+    const cards = cardsOf({ accounts: [sub], usageMap: {}, providerUsage: {}, live: true });
+    expect(cards.map((c) => c.dataset.provider)).toEqual(["claude"]);
   });
 });
 

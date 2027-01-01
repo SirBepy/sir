@@ -1,8 +1,8 @@
 // Dial-ring rendering (SVG rings + centre icon) for one account's usage,
 // extracted from the overlay window (milestone 06 - see .for_bepy/overlay-
-// circle-mockup.html for the design this ports) so the remote/phone header's
-// multi-account dial row (usage-dials.ts) can reuse the exact same visuals
-// instead of a second implementation drifting from it over time. Pair with
+// circle-mockup.html for the design this ports) so the dashboard's API-credit
+// meter (api-credit-meter.ts) can reuse the exact same visuals instead of a
+// second implementation drifting from it over time. Pair with
 // `views/overlay/overlay.css`'s `.oc-*` classes, imported by both consumers.
 
 import { escapeHtml } from "./escape-html";

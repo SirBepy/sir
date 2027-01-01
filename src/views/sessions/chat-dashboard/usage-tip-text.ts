@@ -27,10 +27,6 @@ const PROVIDER_LINES: Record<string, string[]> = {
   chatgpt: ["A ChatGPT account on Codex.", "It has a 5-hour and a weekly limit, read by the daemon's own usage poll."],
 };
 
-export function windowName(win: LimitWindow): string {
-  return WINDOW_NAME[win];
-}
-
 /** The reset as a clock a person reads: "14:30" today, "tomorrow 14:30", "Tue 14:30" within a week, else with the date. */
 export function clockLabel(iso: string, now: number): string | null {
   const t = Date.parse(iso);

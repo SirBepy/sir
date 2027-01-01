@@ -5,7 +5,7 @@
 // them to the Dashboard page (2026-12-31). The figures come from usage-source.ts.
 
 import { escapeHtml } from "../../shared/escape-html";
-import { valueColor, type ValueColorSettings } from "../../shared/formatters";
+import { RESET_HOT_MS, RESET_NEAR_MS, valueColor, type ValueColorSettings } from "../../shared/formatters";
 import { buildOverlayCodexRows, buildOverlayGoogleRows, buildOverlayRows, type OverlayMetric, type OverlayRow } from "../overlay/overlay-logic";
 import { metricSentence, shortClock, shortCountdown, type LimitWindow } from "./chat-dashboard/usage-tip-text";
 import type { UsageSnapshot } from "./usage-source";
@@ -13,8 +13,6 @@ import type { UsageSnapshot } from "./usage-source";
 /** How long the one-shot entrance runs, the last card's stagger included. */
 const ARRIVE_MS = 900;
 const ARRIVE_STAGGER_MS = 40;
-const NEAR_MS = 3_600_000;
-const HOT_MS = 300_000;
 
 interface ProviderRow {
   /** `data-provider` and the tooltip's key. */
@@ -53,7 +51,7 @@ function metricHtml(win: LimitWindow, m: OverlayMetric, settings: ValueColorSett
   const left = shortCountdown(m.resetIso, now);
   const clock = shortClock(m.resetIso, now);
   const ms = m.resetIso ? Date.parse(m.resetIso) - now : Infinity;
-  const urgency = ms <= HOT_MS ? "hot" : ms <= NEAR_MS ? "near" : "";
+  const urgency = ms <= RESET_HOT_MS ? "hot" : ms <= RESET_NEAR_MS ? "near" : "";
   const facts = { win, pct: m.pct, safe: m.safePct, resetIso: m.resetIso };
   return `<div class="ug-met" tabindex="0" role="group" data-tip="met" data-win="${win}" data-pct="${m.pct ?? ""}" data-safe="${m.safePct ?? ""}" data-reset="${escapeHtml(m.resetIso ?? "")}" aria-label="${escapeHtml(metricSentence(facts, now))}">`
     + `<span class="ug-ring" data-tip="ring" style="${escapeHtml(ringVars(m, colour))}"><span class="ug-hole">`
@@ -86,7 +84,7 @@ export function usageRowsHtml(snap: UsageSnapshot, settings: ValueColorSettings,
 }
 
 /** Copies `to` onto `from` in place, so an element the pointer or the keyboard is on is never replaced while its text or
- *  style changes (a style change on the bar's fill is what its transition animates). */
+ *  style changes (a style change on the ring's custom properties is what its transition animates). */
 function morph(from: Element, to: Element): void {
   for (const a of [...from.attributes]) if (!to.hasAttribute(a.name)) from.removeAttribute(a.name);
   for (const a of [...to.attributes]) if (from.getAttribute(a.name) !== a.value) from.setAttribute(a.name, a.value);

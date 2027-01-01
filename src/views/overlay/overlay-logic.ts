@@ -85,7 +85,7 @@ export function buildOverlayRow(
 /** Maps every plan account (in registry order) to its overlay row. An
  * API-credit account has no claude.ai usage, so it would draw an empty dial
  * here; the overlay window draws it through `buildOverlayEntries` instead, and
- * the phone header's dial row (usage-dials.ts) still skips it. */
+ * the Usage card's account cards (usage-dials.ts) still skip it. */
 export function buildOverlayRows(
   accounts: readonly OverlayAccountLite[],
   usageByAccount: Record<string, OverlayUsageLite>,
