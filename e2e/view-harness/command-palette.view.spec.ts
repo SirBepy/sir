@@ -108,12 +108,12 @@ test("a single setting opens its page and flashes the row", async ({ page }) => 
   await page.setViewportSize({ width: 1359, height: 900 });
   await mountChat(page);
   await page.keyboard.press("Control+Shift+P");
-  await page.locator(`${OVERLAY} .cp-input`).fill("gaming mode");
-  await expect(page.locator(".cp-row .cp-title").first()).toHaveText("Gaming mode");
+  await page.locator(`${OVERLAY} .cp-input`).fill("launch at login");
+  await expect(page.locator(".cp-row .cp-title").first()).toHaveText("Launch at login");
   await page.keyboard.press("Enter");
   // The harness window is not the Chats window, so Settings opens as a router
   // view here rather than the popup; the row jump is the same either way.
-  await expect(page.locator(".kit-row.palette-flash .kit-row-label")).toContainText("Gaming mode");
+  await expect(page.locator(".kit-row.palette-flash .kit-row-label")).toContainText("Launch at login");
 });
 
 test("the desktop header has no three-dots button, and the palette carries the old menu's rows", async ({ page }) => {
