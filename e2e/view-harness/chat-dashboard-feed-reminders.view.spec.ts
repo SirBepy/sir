@@ -232,3 +232,5 @@ test.describe("Feed reminder card on a phone", () => {
 // Reviewed for the phone's three tabs and no bottom bar or header dials (2026-12-31): contract holds.
 // Reviewed 2027-01-01 (the Autopilot picks card, its settings row and its phone count are removed): nothing this spec asserts involves that card.
 // Reviewed with the phone settings writes (setting-write.ts): this spec's contract still holds.
+
+// Reviewed 2027-01-01 (a sub draws its own dashboard and the chat sheet icon, pc-2054): this spec opens no sub and no Changes card, so its contract is unchanged; not re-run.

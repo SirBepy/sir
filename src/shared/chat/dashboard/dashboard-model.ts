@@ -26,6 +26,7 @@ import { isJoeMessage, isOpenQuestion, lastIndexWhere, poolRow, reportClosed, ro
 import { deriveFeed } from "./dashboard-feed";
 import type { DashboardInput, DashImage, DeriveCtx } from "./dashboard-input";
 import { deriveJarvisProjects } from "./jarvis-model";
+import { deriveChecksOf, type ChecksState, type SubBrief } from "./sub-view-model";
 
 export { TURN_STATUS_TOOL } from "./plan-record";
 export { isJoeMessage, isOpenQuestion, rowMs } from "./dashboard-rows";
@@ -476,11 +477,28 @@ export interface ChangesState {
   files: ChangedFile[];
 }
 
-/** Changes: files the chat edited since Joe last wrote. Off unless Joe turns it on. */
+/** Changes: files the chat edited since Joe last wrote. Off unless Joe turns it on. A sub's own dashboard always draws it, for
+ *  everything the sub changed (its only "Joe" is the main chat's brief), with the lines each file gained and lost. */
 export function deriveChanges({ input, lastJoe }: DeriveCtx): ChangesState | null {
-  if (!sectionOn(input.sections, "changes")) return null;
-  const files = changedFiles(input.messages, lastJoe + 1);
+  if (!input.sub && !sectionOn(input.sections, "changes")) return null;
+  const files = changedFiles(input.messages, input.sub ? 0 : lastJoe + 1);
   return files.length > 0 ? { files } : null;
+}
+
+/** A sub's Brief card: what the main chat asked of it, read from the stored brief. Draws nothing on any other chat, and
+ *  nothing until the read lands or when the brief has no words. */
+export interface BriefState {
+  brief: SubBrief;
+}
+
+export function deriveBrief({ input }: DeriveCtx): BriefState | null {
+  const brief = input.sub?.brief;
+  return brief && (brief.task || brief.goal || brief.doneWhen) ? { brief } : null;
+}
+
+/** A sub's Checks card: the test, type-check, lint and build commands it ran and how each ended. */
+export function deriveChecks({ input }: DeriveCtx): ChecksState | null {
+  return input.sub ? deriveChecksOf(input.messages) : null;
 }
 
 
@@ -607,8 +625,9 @@ export type Column = "left" | "right" | "dash";
 interface ZoneDef<T> {
   /** Left = what Joe must look at, right = what stays put. A function picks per draw (the Usage card moves to `dash` on a phone). */
   column: Column | ((ctx: DeriveCtx) => Column);
-  /** Sort order inside the column, lowest on top. Longer-lived cards sit higher. */
-  order: number;
+  /** Sort order inside the column, lowest on top. Longer-lived cards sit higher. A function picks per draw (Changes leaves the
+   *  bottom for a sub, where it sits with the Brief and Checks). */
+  order: number | ((ctx: DeriveCtx) => number);
   derive(ctx: DeriveCtx): T | null;
 }
 
@@ -633,7 +652,11 @@ export const ZONES = {
   // The Feed leads the left column: it replaced the Answers, Waiting on you, Result, Waiting-elsewhere, Notes and Drafts cards.
   feed: zone({ column: "left", order: 5, derive: deriveFeed }),
   // The Jarvis chat draws no Plan card: its Projects card shows what every project runs. A project's page draws its own.
+  // A sub's own dashboard (pc-2054, variant C): the Brief leads the right column, then the Plan card, Changes and Checks.
+  brief: zone({ column: "right", order: 8, derive: deriveBrief }),
   plan: zone({ column: "right", order: 10, derive: (ctx) => (ctx.input.projectScope ? scopedPlan(ctx) : ctx.input.jarvis ? null : derivePlan(ctx)) }),
+  changes: zone({ column: "right", order: (ctx) => (ctx.input.sub ? 10.4 : 50), derive: unscoped(deriveChanges) }),
+  checks: zone({ column: "right", order: 10.6, derive: deriveChecks }),
   due: zone({ column: "right", order: 11, derive: deriveDue }),
   tests: zone({ column: "right", order: 12, derive: unscoped(deriveTests) }),
   nextUp: zone({ column: "right", order: 13, derive: deriveNextUp }),
@@ -643,7 +666,6 @@ export const ZONES = {
   running: zone({ column: "right", order: 19, derive: deriveRunning }),
   cards: zone({ column: "right", order: 20, derive: deriveCustomCards }),
   links: zone({ column: "right", order: 40, derive: unscoped(deriveLinks) }),
-  changes: zone({ column: "right", order: 50, derive: unscoped(deriveChanges) }),
 };
 
 export type ZoneId = keyof typeof ZONES;
@@ -668,7 +690,8 @@ export function deriveDashboard(input: DashboardInput): DashboardState {
     const state = def.derive(ctx);
     if (state !== null) {
       const column = typeof def.column === "function" ? def.column(ctx) : def.column;
-      drawn.push({ id, column, state, order: def.order } as DrawnZone & { order: number });
+      const order = typeof def.order === "function" ? def.order(ctx) : def.order;
+      drawn.push({ id, column, state, order } as DrawnZone & { order: number });
     }
   }
   drawn.sort((a, b) => a.order - b.order);

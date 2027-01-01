@@ -30,7 +30,14 @@ export interface PhonePagesParts {
   home: HTMLElement;
   /** The pane was rebuilt under the pages: its owner must dispose them. */
   onDropped: () => void;
+  /** A sub's dashboard: its Feed and Progress pages only (Progress holds its Brief, Changes and Checks, and it opens there), since
+   *  a sub has no Dashboard page of its own (Joe, 2026-12-31, pc-2054). Every main chat keeps the three. */
+  sub?: boolean;
 }
+
+/** The pages of a sub's dashboard, left to right. */
+export const SUB_PAGES: readonly PhonePage[] = ["feed", "progress"];
+const MAIN_PAGES: readonly PhonePage[] = ["dashboard", "feed", "progress"];
 
 export class PhonePages {
   /** The tabs and the pages: the chat sheet's host, so its scrim and its sheet cover both and stop at the header. */
@@ -39,6 +46,7 @@ export class PhonePages {
   private readonly scroller: HTMLElement;
   /** Left to right, as the strip draws them. */
   private readonly order: readonly PhonePage[];
+  /** Where it opens: the Feed on a main chat, Progress on a sub. */
   private page: PhonePage = "feed";
   /** The width the page offsets were last set for: a scroll event during a resize reads stale offsets. */
   private width = 0;
@@ -48,7 +56,8 @@ export class PhonePages {
 
   constructor(private readonly parts: PhonePagesParts) {
     const { pane, dash, left, right, home } = parts;
-    this.order = ["dashboard", "feed", "progress"];
+    this.order = parts.sub ? SUB_PAGES : MAIN_PAGES;
+    if (parts.sub) this.page = "progress";
 
     this.body = document.createElement("div");
     this.body.className = "cdp-body";
@@ -153,7 +162,8 @@ export class PhonePages {
   /** The numbers on the Feed and Progress tabs. Zero shows nothing. */
   setCounts(needsYou: number, working: number): void {
     const say = (page: PhonePage, n: number): void => {
-      const tab = this.tabs.querySelector<HTMLElement>(`.cdp-tab[data-key="${page}"]`)!;
+      const tab = this.tabs.querySelector<HTMLElement>(`.cdp-tab[data-key="${page}"]`);
+      if (!tab) return;
       const chip = tab.querySelector<HTMLElement>(".cdp-count")!;
       const text = n > 0 ? String(n) : "";
       if (chip.textContent !== text) chip.textContent = text;

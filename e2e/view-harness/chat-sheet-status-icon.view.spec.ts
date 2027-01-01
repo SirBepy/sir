@@ -122,7 +122,7 @@ test.describe("chat sheet / status icon", () => {
     await expect(page.locator("#session-pane .session-thinking .thinking-row")).toBeVisible();
   });
 
-  test("a sub keeps today's layout", async ({ page }) => {
+  test("a sub has its own dashboard and the same icon, which opens its chat (pc-2054)", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     const cwd = "C:/Projects/cv-site";
     const main = sessionInstance({ session_id: "main", name: "CV redesign", pid: 101, cwd, busy: false, awaiting: null });
@@ -150,8 +150,9 @@ test.describe("chat sheet / status icon", () => {
     await page.locator('#session-pane .cdash-plan .pf-ti[data-chat="sub-work"]').click({ button: "right" });
     await page.locator(".sx-menu .smore-item", { hasText: /^Open$/ }).click();
     await expect(page.locator("#session-pane .session-header .sub-back-btn")).toBeVisible();
-    await expect(page.locator("#session-pane .cs-lead")).toHaveCount(0);
-    await expect(page.locator("#session-pane[data-chat-sheet]")).toHaveCount(0);
+    await expect(page.locator("#session-pane .cs-lead")).toHaveCount(1);
+    await expect(page.locator("#session-pane[data-chat-sheet]")).toHaveCount(1);
+    await expect(page.locator("#session-pane .cdash")).toBeVisible();
   });
 });
 

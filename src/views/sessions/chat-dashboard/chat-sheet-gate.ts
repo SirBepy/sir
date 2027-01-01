@@ -1,17 +1,15 @@
-// The chat sheet (status icon, sheet, sub split) is how every main-chat dashboard draws,
-// on the desktop and on the phone; this one gate says whether a chat does.
+// The chat sheet (status icon, sheet, sub split) is how every dashboard draws, a sub's own included
+// (Joe, 2026-12-31, pc-2054: "the icon in the input field that lets me see the chat"), on the desktop and on the
+// phone; this one gate says whether a chat does.
 
 import { isRemote } from "../../../shared/transport";
 import type { DashLayout } from "./chat-view-pref";
 
-/** Whether a chat draws the sheet's pieces: the dashboard draws its desktop layout (never a
- *  remote window) or the phone's pages, and the chat is not a sub (a sub keeps its strip and
- *  Plan-card status line, Joe 2026-12-11; the phone never pages a sub either). */
+/** Whether a chat draws the sheet's pieces: the dashboard draws its desktop layout (never a remote window) or the phone's
+ *  pages. A sub is no exception any more: its dashboard has no chat on it, so the icon in its message box is how the chat opens. */
 export function chatSheetOn(
   layout: DashLayout | null,
-  isSub: boolean,
   remote: boolean = isRemote(),
 ): boolean {
-  if (isSub) return false;
   return layout === "pages" || (!remote && layout === "desktop");
 }

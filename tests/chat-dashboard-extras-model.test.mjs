@@ -198,7 +198,7 @@ describe("Changes", () => {
     expect(SECTION_DEFAULTS.changes).toBe(false);
     const c = chat().joe("fix").tool("Edit", { file_path: "C:\\p\\a.ts", old_string: "a", new_string: "b" });
     expect(zone(c.dash(), "changes")).toBeNull();
-    expect(zone(c.dash({ sections: { changes: true } }), "changes").files).toEqual([{ path: "C:\\p\\a.ts", edits: 1 }]);
+    expect(zone(c.dash({ sections: { changes: true } }), "changes").files).toEqual([{ path: "C:\\p\\a.ts", edits: 1, added: 1, removed: 1 }]);
   });
 
   it("counts edits per file since Joe last wrote, most edited first", () => {
@@ -210,8 +210,23 @@ describe("Changes", () => {
       .tool("MultiEdit", { file_path: "C:\\p\\b.ts", edits: [] })
       .tool("Edit", { file_path: "C:\\p\\b.ts", old_string: "a", new_string: "b" });
     const files = zone(c.dash({ sections: { changes: true } }), "changes").files;
-    expect(files).toEqual([{ path: "C:\\p\\b.ts", edits: 2 }, { path: "C:\\p\\a.ts", edits: 1 }]);
+    expect(files).toEqual([{ path: "C:\\p\\b.ts", edits: 2, added: 1, removed: 1 }, { path: "C:\\p\\a.ts", edits: 1, added: 1, removed: 1 }]);
     expect(changedFiles(c.r.messages, 0).map((f) => f.path)).toContain("C:\\p\\old.ts");
+  });
+
+  it("counts the lines each call adds and removes, leaving out the lines an edit keeps at either end", () => {
+    const block = "one\ntwo\nthree\nfour\nfive";
+    const c = chat()
+      .joe("fix")
+      // One line of five changes: +1 -1, not +5 -5.
+      .tool("Edit", { file_path: "C:\\p\\a.ts", old_string: block, new_string: "one\ntwo\n3\nfour\nfive" })
+      // A line added in the middle, a line removed at the end.
+      .tool("MultiEdit", { file_path: "C:\\p\\a.ts", edits: [{ old_string: "x\ny", new_string: "x\nnew\ny" }, { old_string: "p\nq\n", new_string: "p\n" }] })
+      // A Write is all added (the file it replaced is not in the row); a CRLF file counts the same.
+      .tool("Write", { file_path: "C:\\p\\new.ts", content: "a\r\nb\r\nc\r\n" });
+    const by = Object.fromEntries(changedFiles(c.r.messages, 0).map((f) => [f.path, f]));
+    expect(by["C:\\p\\a.ts"]).toMatchObject({ edits: 2, added: 2, removed: 2 });
+    expect(by["C:\\p\\new.ts"]).toMatchObject({ added: 3, removed: 0 });
   });
 
   it("ignores a file a sub-agent touched", () => {

@@ -39,8 +39,8 @@ const STAMP = "2026-11-18T10:00:00Z";
 const user = (text: string) => ({ type: "user_message", content: [{ type: "text", text }], timestamp: 0 });
 const HISTORY: unknown[] = [user("check the old folder")];
 
-// The chat sheet (status icon, no Plan-card foot) is every desktop chat but a sub, so these
-// foot and line-above-the-box cases run on a sub, opened from its main chat as Joe does.
+// The chat sheet (status icon, no Plan-card foot) is every dashboard chat, a sub included (pc-2054), so these
+// cases run on a sub opened from its main chat as Joe does, and assert the foot is gone.
 const MAIN = sessionInstance({ session_id: "main", name: "Main chat", pid: 101, busy: false, awaiting: null });
 const asSub = (s: ReturnType<typeof sessionInstance>) => ({ ...s, subchat_of: "main", pid: 102 });
 const subInvoke = (sub: ReturnType<typeof sessionInstance>, extra: Record<string, unknown> = {}) => ({
@@ -80,30 +80,35 @@ const setBusy = (page: Page, busy: boolean) =>
   page.evaluate(([id, b]) => (window as unknown as { __setBusy: (i: string, b: boolean) => void }).__setBusy(id as string, b as boolean), [SESSION.session_id, busy] as const);
 
 test.describe("dashboard status line: one place at a time", () => {
-  test("idle, then a turn starts: the foot's idle line gives way to the status line", async ({ page }) => {
+  // A sub's dashboard has the chat sheet too (pc-2054), so like a main chat it draws no Plan-card foot and no line above the
+  // box: the status icon is its one indicator.
+  test("a sub: idle, then a turn starts: the icon is the one indicator, no foot and no line", async ({ page }) => {
     await openChat(page, sessionInstance({ busy: false, awaiting: null }));
-    await expect(foot(page)).toBeVisible();
+    const icon = page.locator("#session-pane .cs-ib");
+    await expect(icon).toHaveAttribute("data-state", "idle");
+    await expect(foot(page)).toBeHidden();
     await expect(bar(page)).toBeHidden();
 
     await setBusy(page, true);
-    await expect(page.locator("#session-pane .cdash-plan [data-slot='status'] .session-thinking")).toBeVisible();
-    await expect(foot(page)).toHaveCount(0);
+    await expect(icon).toHaveAttribute("data-state", "busy");
+    await expect(foot(page)).toBeHidden();
+    await expect(page.locator("#session-pane .cdash-plan [data-slot='status'] .session-thinking")).toBeHidden();
 
     await setBusy(page, false);
-    await expect(foot(page)).toBeVisible();
+    await expect(icon).toHaveAttribute("data-state", "idle");
+    await expect(foot(page)).toBeHidden();
     await expect(bar(page)).toBeHidden();
   });
 
-  test("a message sent mid-turn is held: the foot does not claim the chat is idle while the line runs", async ({ page }) => {
+  test("a sub with a message held mid-turn: the icon stays busy and nothing claims the chat is idle", async ({ page }) => {
     await openChat(page, sessionInstance({ busy: true, awaiting: null }));
     const box = page.locator("#session-pane .session-composer .composer-textarea");
     await box.fill("and the config files");
     await box.press("Enter");
     await expect(page.locator("#session-pane .held-count")).toHaveText("1");
-    // The held list opens out of the line, so the line waits above the message box.
-    await expect(page.locator("#session-pane .composer-shell > .session-thinking")).toBeVisible();
-    await expect(foot(page)).toHaveCount(0);
-    await expect(page.locator("#session-pane .cdash-plan")).not.toContainText(/idle since/i);
+    await expect(page.locator("#session-pane .cs-ib")).toHaveAttribute("data-state", "busy");
+    await expect(foot(page)).toBeHidden();
+    await expect(page.locator("#session-pane .cdash-plan .cdash-idle")).toBeHidden();
   });
 
   test("a main chat with a sub draws no foot and no idle line: the status icon is its one indicator, held or not", async ({ page }) => {
@@ -121,44 +126,6 @@ test.describe("dashboard status line: one place at a time", () => {
     await expect(page.locator("#session-pane .cdash-plan .cdash-pstatus")).toHaveCount(0);
     await expect(page.locator("#session-pane .cdash-plan [data-slot='status'] .session-thinking")).toHaveCount(0);
     await expect(page.locator("#session-pane .cdash-idle")).toBeHidden();
-  });
-
-  test("held messages on a chat that is not running keep the foot's own line (the bar only says Waiting to send)", async ({ page }) => {
-    await openChat(page, sessionInstance({ busy: true, awaiting: null }));
-    const box = page.locator("#session-pane .session-composer .composer-textarea");
-    await box.fill("queued while it ran");
-    await box.press("Enter");
-    await expect(page.locator("#session-pane .held-count")).toHaveText("1");
-    // The turn ended on a question: nothing flushes, the held message stays queued.
-    await page.evaluate(async (id) => {
-      const sm = await import("/views/sessions/state.ts");
-      const inst = sm.state.sessions.find((s) => s.session_id === id);
-      if (inst) inst.awaiting = "question";
-      (window as unknown as { __setBusy: (i: string, b: boolean) => void }).__setBusy(id, false);
-    }, SESSION.session_id);
-    await expect(page.locator("#session-pane .composer-shell > .session-thinking .thinking-text")).toHaveText("Waiting to send");
-    await expect(foot(page)).toBeVisible();
-    await expect(foot(page)).toContainText(/idle/i);
-  });
-
-  test("on an earlier plan with a message held, the foot still says how to get back", async ({ page }) => {
-    const plan = (id: string, label: string) => [
-      { type: "tool_use", tool_name: "mcp__cc_conductor__write_plan", input: { steps: [{ text: label, status: "done" }] }, id, timestamp: 0, parent_tool_use_id: null },
-      { type: "tool_result", tool_use_id: id, output: { type: "text", text: "{\"ok\":true}" }, is_error: false, timestamp: 0 },
-    ];
-    HISTORY.splice(0, HISTORY.length, user("first job"), ...plan("p1", "Read the folder"), user("second job"), ...plan("p2", "Check the config"));
-    await openChat(page, sessionInstance({ busy: true, awaiting: null }));
-    const box = page.locator("#session-pane .session-composer .composer-textarea");
-    await box.fill("hold this");
-    await box.press("Enter");
-    await expect(page.locator("#session-pane .held-count")).toHaveText("1");
-    await page.locator("#session-pane .cdash-plan [data-act='plan-prev']").click();
-    const away = page.locator("#session-pane .cdash-plan .cdash-status.is-away");
-    await expect(away).toBeVisible();
-    await expect(page.locator("#session-pane .composer-shell > .session-thinking")).toBeVisible();
-    // Not an empty, label-less button: the foot says what a click does.
-    expect(await away.evaluate((el) => getComputedStyle(el, "::before").content)).toBe('"Back to the current plan"');
-    expect((await away.boundingBox())!.height).toBeGreaterThan(20);
   });
 
   test("Messages view keeps the line above the message box", async ({ page }) => {

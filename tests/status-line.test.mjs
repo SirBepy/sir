@@ -35,16 +35,19 @@ describe("statusLine", () => {
 });
 
 describe("chatSheetOn", () => {
-  it("needs a desktop dashboard in a local window or the phone's pages, a non-sub, and no setting", () => {
-    expect(chatSheetOn("desktop", false, false)).toBe(true);
-    expect(chatSheetOn("desktop", true, false)).toBe(false);
-    expect(chatSheetOn(null, false, false)).toBe(false);
-    expect(chatSheetOn("desktop", false, true)).toBe(false);
+  it("needs a desktop dashboard in a local window or the phone's pages, and no setting", () => {
+    expect(chatSheetOn("desktop", false)).toBe(true);
+    expect(chatSheetOn(null, false)).toBe(false);
+    expect(chatSheetOn("desktop", true)).toBe(false);
   });
   it("is on for the phone's pages, which only ever draw in a remote window", () => {
-    expect(chatSheetOn("pages", false, true)).toBe(true);
-    expect(chatSheetOn("pages", true, true)).toBe(false);
-    expect(chatSheetOn(null, false, true)).toBe(false);
+    expect(chatSheetOn("pages", true)).toBe(true);
+    expect(chatSheetOn(null, true)).toBe(false);
+  });
+  it("has no sub exception: a sub's dashboard opens its chat through the same icon (pc-2054)", () => {
+    expect(chatSheetOn.length).toBeLessThanOrEqual(2);
+    expect(chatSheetOn("desktop", false)).toBe(true);
+    expect(chatSheetOn("pages", true)).toBe(true);
   });
 });
 

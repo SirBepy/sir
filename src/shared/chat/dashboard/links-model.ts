@@ -26,6 +26,9 @@ export interface FileItem {
 export interface ChangedFile {
   path: string;
   edits: number;
+  /** Lines the chat's calls wrote and replaced (`editLines`), summed over its edits: the sub dashboard's +/-. */
+  added: number;
+  removed: number;
 }
 
 export const LINKS_SHOWN = 8;
@@ -169,6 +172,33 @@ export function extractFiles(msgs: readonly RenderedMessage[]): FileItem[] {
   return order.slice(0, FILES_SHOWN).map((k) => byPath.get(k)!);
 }
 
+const linesOf = (s: unknown): string[] => (typeof s === "string" && s !== "" ? s.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n") : []);
+
+/** Lines one replacement adds and removes. The lines the old and new text share at their start and end are not
+ *  counted, so changing one line of a ten-line block reads +1 -1 (as a diff would), not +10 -10. */
+function replaceLines(oldText: unknown, newText: unknown): { added: number; removed: number } {
+  const a = linesOf(oldText);
+  const b = linesOf(newText);
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  return { added: b.length - head - tail, removed: a.length - head - tail };
+}
+
+/** What one Edit, MultiEdit, Write or NotebookEdit call wrote. A Write is all added: the file it replaced is not in the row. */
+export function editLines(m: RenderedMessage): { added: number; removed: number } {
+  type Piece = { old_string?: unknown; new_string?: unknown };
+  const o = (m.input ?? {}) as Piece & { content?: unknown; new_source?: unknown; edits?: unknown };
+  if (m.tool === "Write") return { added: linesOf(o.content).length, removed: 0 };
+  if (m.tool === "NotebookEdit") return { added: linesOf(o.new_source).length, removed: 0 };
+  const parts: Piece[] = m.tool === "MultiEdit" && Array.isArray(o.edits) ? (o.edits as Piece[]) : [o];
+  return parts.reduce((sum, e) => {
+    const r = replaceLines(e?.old_string, e?.new_string);
+    return { added: sum.added + r.added, removed: sum.removed + r.removed };
+  }, { added: 0, removed: 0 });
+}
+
 /** Files the chat edited at or after row `from`, with how many edits each took,
  *  most edited first. */
 export function changedFiles(msgs: readonly RenderedMessage[], from: number): ChangedFile[] {
@@ -177,9 +207,13 @@ export function changedFiles(msgs: readonly RenderedMessage[], from: number): Ch
     const p = editedPath(msgs[i]!);
     if (!p) continue;
     const key = pathKey(p);
+    const lines = editLines(msgs[i]!);
     const hit = counts.get(key);
-    if (hit) hit.edits += 1;
-    else counts.set(key, { path: p, edits: 1 });
+    if (hit) {
+      hit.edits += 1;
+      hit.added += lines.added;
+      hit.removed += lines.removed;
+    } else counts.set(key, { path: p, edits: 1, ...lines });
   }
   return [...counts.values()].sort((a, b) => b.edits - a.edits);
 }

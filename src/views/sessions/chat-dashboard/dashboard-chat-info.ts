@@ -14,6 +14,11 @@ export function isDashboardMainChat(sid: string | null | undefined): boolean {
   return !inst?.subchat_of && showsSubs(sid, state.sessions);
 }
 
+/** The chat is a sub: it draws its own dashboard (Brief, Changes, Checks), not a main chat's. */
+export function isDashboardSub(sid: string | null | undefined): boolean {
+  return !!sid && !!state.sessions.find((x) => x.session_id === sid)?.subchat_of;
+}
+
 /** This window's put-aside new-chat drafts as the Jarvis Feed's cards read them. */
 export function parkedDraftsOf(list: readonly ParkedDraft[]): JarvisParkedDraft[] {
   return list.map((d) => ({ id: d.placeholderId, projectName: d.projectName, text: loadDraft(d.placeholderId), at: d.parkedAt ?? 0 }));

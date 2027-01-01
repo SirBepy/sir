@@ -273,9 +273,38 @@ function attachTabs(s: ZoneState<"links">, ctx: ZoneCtx): string {
     + `<div class="cdash-llist" role="tabpanel" data-tab="${tab}">${list}</div>`;
 }
 
+/** A file's line counts, drawn only when the chat's calls carried any (a call with no text to count, such as a bare Edit
+ *  record, leaves the edit count alone). Colours come from the tone tokens, never a minus sign alone. */
+function diffCounts(f: { added: number; removed: number }): string {
+  if (f.added === 0 && f.removed === 0) return "";
+  return `<span class="cdash-diff" title="${f.added} lines added, ${f.removed} removed"><b class="is-add">+${f.added}</b><b class="is-del">−${f.removed}</b></span>`;
+}
+
 function renderChanges(s: ZoneState<"changes">): string {
-  const rows = s.files.map((f) => `<div class="cdash-change">${fileChipHtml(f.path)}<em>${f.edits} ${f.edits === 1 ? "edit" : "edits"}</em></div>`).join("");
-  return `<section class="cdash-zone cdash-card cdash-changes">${head("ph-git-diff", "Changes", `<span class="cdash-count">${s.files.length} ${s.files.length === 1 ? "file" : "files"}</span>`)}${rows}</section>`;
+  const rows = s.files.map((f) => `<div class="cdash-change">${fileChipHtml(f.path)}${diffCounts(f)}<em>${f.edits} ${f.edits === 1 ? "edit" : "edits"}</em></div>`).join("");
+  const added = s.files.reduce((n, f) => n + f.added, 0);
+  const removed = s.files.reduce((n, f) => n + f.removed, 0);
+  const total = added + removed > 0 ? `<span class="cdash-diff cdash-diff-total"><b class="is-add">+${added}</b><b class="is-del">−${removed}</b></span>` : "";
+  return `<section class="cdash-zone cdash-card cdash-changes">${head("ph-git-diff", "Changes", `${total}<span class="cdash-count">${s.files.length} ${s.files.length === 1 ? "file" : "files"}</span>`)}${rows}</section>`;
+}
+
+/** The sub's Brief card (pc-2054): what the main chat asked, as three short labelled lines. Plain text, escaped: a brief is a
+ *  message another chat wrote. */
+function renderBrief(s: ZoneState<"brief">): string {
+  const line = (label: string, text: string): string => text
+    ? `<div class="cdash-brief-row"><span class="cdash-brief-k">${label}</span><p class="cdash-brief-v">${escapeHtml(text)}</p></div>` : "";
+  const { task, goal, doneWhen } = s.brief;
+  return `<section class="cdash-zone cdash-card cdash-brief">${head("ph-clipboard-text", "Brief")}${line("Task", task)}${line("Goal", goal)}${line("Done when", doneWhen)}</section>`;
+}
+
+const CHECK_ICON = { passed: "ph-check-circle", failed: "ph-x-circle", running: "ph-circle-notch" } as const;
+const CHECK_WORD = { passed: "Passed", failed: "Failed", running: "Running" } as const;
+
+/** The sub's Checks card (pc-2054): one line per test, type-check, lint or build it ran, and how the last run ended. */
+function renderChecks(s: ZoneState<"checks">): string {
+  const rows = s.runs.map((r) => `<div class="cdash-check" data-st="${r.status}" title="${escapeHtml(r.label)}"><i class="ph ${CHECK_ICON[r.status]}" aria-hidden="true"></i><code>${escapeHtml(r.label)}</code><em>${CHECK_WORD[r.status]}</em></div>`).join("");
+  const tally = [s.passed ? `${s.passed} passed` : "", s.failed ? `${s.failed} failed` : "", s.running ? `${s.running} running` : ""].filter(Boolean).join(" · ");
+  return `<section class="cdash-zone cdash-card cdash-checks">${head("ph-list-checks", "Checks", `<span class="cdash-count">${tally}</span>`)}${rows}</section>`;
 }
 
 /** A fixed host like the Feed's: the Test progress card (test-progress-card.ts) patches its
@@ -354,6 +383,8 @@ export const ZONE_VIEWS: { [K in ZoneId]: (state: ZoneState<K>, ctx: ZoneCtx) =>
   cards: renderCustomCards,
   links: renderLinks,
   changes: renderChanges,
+  brief: renderBrief,
+  checks: renderChecks,
 };
 
 export function renderZone<K extends ZoneId>(id: K, state: ZoneState<K>, ctx: ZoneCtx): string {

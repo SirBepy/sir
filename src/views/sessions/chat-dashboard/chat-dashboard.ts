@@ -90,7 +90,8 @@ import { ProjectListCards, type ListKind } from "./project-list-cards";
 import { renderScopeHead } from "./project-scope-head";
 import { leaveProjectPage, PROJECT_PAGE_EVENT } from "../project-page";
 import type { ProjectScope } from "../../../shared/chat/dashboard/project-scope";
-import { isDashboardMainChat, isJarvisChat, outsideTree, parkedDraftsOf } from "./dashboard-chat-info";
+import { isDashboardMainChat, isDashboardSub, isJarvisChat, outsideTree, parkedDraftsOf } from "./dashboard-chat-info";
+import { SubBriefSource } from "./sub-brief-source";
 import { replyToRow } from "./feed-reply-composer";
 import { planNav, playTabIn, tabKey } from "./dashboard-nav";
 import "./chat-dashboard.css";
@@ -175,6 +176,8 @@ export class ChatDashboard {
   private readonly featureDeps: FeaturesDeps;
   private readonly doneHistory: DoneHistory;
   private readonly subKinds: SubKinds;
+  /** A sub's own stored brief, for its Brief card (sub-brief-source.ts); asked only while this chat is a sub. */
+  private subBrief: SubBriefSource | null = null;
   private lastInput: DashboardInput | null = null;
   /** The Jarvis chat's queue of asks (jarvis-source.ts); made on the first draw of a Jarvis chat, never for another. */
   private jarvis: JarvisSource | null = null;
@@ -182,7 +185,7 @@ export class ChatDashboard {
   private projectFeeds: ProjectFeeds | null = null;
   /** The desktop Projects card's panels, wired to its slot while the slot lives. */
   private projectPops: ProjectsCardPops | null = null;
-  /** The phone's two swipe pages (phone-pages.ts); null on the desktop. */
+  /** The phone's swipe pages (phone-pages.ts); null on the desktop. */
   private readonly phone: PhonePages | null = null;
   /** The rows from above the loaded history page (history-prefix-source.ts). */
   private readonly history: HistoryPrefixSource;
@@ -452,6 +455,8 @@ export class ChatDashboard {
         // Every main chat has a Dashboard page (Joe, 2026-12-31: every main chat gets a dashboard eventually); only
         // Jarvis's holds a card yet, so a project's says it is empty.
         home: this.dashEl,
+        // The renderer may not know its id yet on the first draw; the open chat's own id is what picked this layout.
+        sub: isDashboardSub(renderer.sessionId ?? current?.sessionId),
         onDropped: () => { if (current?.dash === this) detachChatDashboard(); else this.dispose(); },
       });
     }
@@ -670,6 +675,16 @@ export class ChatDashboard {
       this.projectFeeds = null;
       this.drafts.ensureForeign(undefined);
     }
+    const sid = this.renderer.sessionId;
+    // A sub's own dashboard (pc-2054); the read is asked only while this chat is one, and dropped when it stops being.
+    let sub: DashboardInput["sub"];
+    if (sid && isDashboardSub(sid)) {
+      this.subBrief ??= new SubBriefSource(() => this.schedule());
+      sub = { brief: this.subBrief.side(sid) };
+    } else {
+      this.subBrief?.dispose();
+      this.subBrief = null;
+    }
     const subsWaiting = mainChat ? this.subKinds.waiting(subItems.map((i) => i.id)) : undefined;
     this.subsWorking = subItems.filter((i) => i.kind === "working").length;
     this.refreshFinishTimes(subItems);
@@ -711,6 +726,7 @@ export class ChatDashboard {
       projectFeeds,
       projectScope: scope ?? undefined,
       projectStats: this.statsOf(scope),
+      sub,
       doneHistory: mainChat ? this.doneHistory.data() : null,
       doneHistoryMore: mainChat && this.doneHistory.more(),
       subKinds: this.subKinds.kinds,
@@ -1037,9 +1053,7 @@ export class ChatDashboard {
 
   /** The chat sheet's pieces draw on this chat (chat-sheet-gate.ts). */
   private sheetOn(): boolean {
-    const sid = this.renderer.sessionId;
-    const isSub = !!state.sessions.find((s) => s.session_id === sid)?.subchat_of;
-    return chatSheetOn(this.layout, isSub);
+    return chatSheetOn(this.layout);
   }
 
   /** What the sheet and its scrim are drawn over: the dashboard on the desktop, the phone's tabs and
@@ -1268,6 +1282,7 @@ export class ChatDashboard {
     this.projectPops?.dispose();
     this.doneHistory.dispose();
     this.subKinds.dispose();
+    this.subBrief?.dispose();
     this.liveness.dispose();
     this.previews.dispose();
     this.quickViews.dispose();
@@ -1344,12 +1359,13 @@ export function keptChatDashboard(): ChatDashboard | null {
 
 /** Which dashboard the open chat gets, null for plain Messages. */
 function layoutFor(chat: NonNullable<typeof current>): DashLayout | null {
-  return chat.transcriptOnly ? null : dashboardLayout(isDashboardMainChat(chat.renderer.sessionId ?? chat.sessionId) || isJarvisChat(chat.renderer.sessionId ?? chat.sessionId));
+  const sid = chat.renderer.sessionId ?? chat.sessionId;
+  return chat.transcriptOnly ? null : dashboardLayout(isDashboardMainChat(sid) || isJarvisChat(sid), undefined, undefined, undefined, isDashboardSub(sid));
 }
 
 /** Called whenever a renderer is pointed at a pane (active-session-mount.ts's
  *  wireRenderer): draws the dashboard there when the setting says so, or the
- *  phone's two pages on a main chat. In Messages view nothing is added to the pane. */
+ *  phone's swipe pages on a main chat or a sub. In Messages view nothing is added to the pane. */
 export function attachChatDashboard(pane: HTMLElement, renderer: ChatRenderer, opts: { sessionId?: string; transcriptOnly?: boolean } = {}): ChatDashboard | null {
   releaseCurrent();
   // The previous chat's renderer may be retained off-screen; it must not keep
@@ -1423,7 +1439,7 @@ export function showTranscript(renderer: ChatRenderer): void {
   scrollToBottom(renderer);
 }
 
-/** The phone's pages depend on the chat being a main chat and on the window being
+/** The phone's pages depend on the chat being a main chat or a sub and on the window being
  *  phone-sized, and either can change under an open chat. The desktop's depends on neither. */
 function applyPhoneLayout(): void {
   if (isRemote()) applyChatViewSetting();

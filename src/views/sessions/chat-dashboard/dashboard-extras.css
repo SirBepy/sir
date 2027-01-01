@@ -420,6 +420,70 @@
   color: var(--color-text-muted);
 }
 
+/* ---- A sub's own dashboard (pc-2054, variant C): Changes with +/-, Brief, Checks ---- */
+.cdash-diff {
+  display: inline-flex;
+  gap: 5px;
+  flex: none;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.cdash-diff b { font-weight: 500; }
+.cdash-diff .is-add { color: var(--color-success, #3fb950); }
+.cdash-diff .is-del { color: var(--color-danger, #e5484d); }
+/* A file's counts sit before its edit count, which keeps the right edge. */
+.cdash-change .cdash-diff { margin-left: auto; }
+.cdash-change .cdash-diff + em { margin-left: 0; }
+/* The header's total leads the file count, so the two read as one right-aligned group. */
+.cdash-h .cdash-diff-total { margin-left: auto; letter-spacing: 0; text-transform: none; }
+.cdash-h .cdash-diff-total + .cdash-count { margin-left: 8px; }
+
+/* Only the Brief fades in, once, when its read lands: the Checks card redraws on every command, and a redraw must not replay a fade. */
+.cdash-brief { animation: cdash-sub-in var(--motion-base, 0.2s) var(--motion-ease, ease-out); }
+@keyframes cdash-sub-in { from { opacity: 0; transform: translateY(4px); } }
+.cdash-brief-row { display: flex; flex-direction: column; gap: 1px; padding: 3px 0; }
+.cdash-brief-row + .cdash-brief-row { border-top: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent); padding-top: 6px; margin-top: 3px; }
+.cdash-brief-k { font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-muted); }
+/* Three lines of a long task, then the tooltip-less clip: the brief is context, the chat sheet holds the whole text. */
+.cdash-brief-v {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.cdash-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  min-width: 0;
+}
+.cdash-check i { flex: none; font-size: 15px; }
+.cdash-check code {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+}
+.cdash-check em { flex: none; font-style: normal; font-size: 11px; color: var(--color-text-muted); }
+.cdash-check[data-st="passed"] i { color: var(--color-success, #3fb950); }
+.cdash-check[data-st="failed"] i { color: var(--color-danger, #e5484d); }
+.cdash-check[data-st="failed"] em { color: var(--color-danger, #e5484d); }
+.cdash-check[data-st="running"] i { color: var(--color-primary, currentColor); animation: cdash-spin 1.4s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .cdash-brief { animation-name: cdash-sub-fade; }
+  .cdash-check[data-st="running"] i { animation: none; }
+}
+@keyframes cdash-sub-fade { from { opacity: 0; } }
+
 /* ---- Quick-view read view ---- */
 .cdash-qvm {
   position: fixed;

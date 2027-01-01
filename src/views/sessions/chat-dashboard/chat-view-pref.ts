@@ -35,19 +35,20 @@ export function toggleChatView(): Promise<void> {
   return saveChatView(readChatView(getSettings()) === "dashboard" ? "messages" : "dashboard");
 }
 
-/** The desktop's two columns, or the phone's two swipe pages (phone-pages.ts). */
+/** The desktop's two columns, or the phone's swipe pages (phone-pages.ts). */
 export type DashLayout = "desktop" | "pages";
 
 /** Which dashboard a chat draws, null for plain Messages. The setting is the
- *  desktop's; a phone ignores it and pages a main chat, any other chat keeps
+ *  desktop's; a phone ignores it and pages a main chat and a sub (its own dashboard, pc-2054), any other chat keeps
  *  Messages, and so does a remote window wider than a phone. */
 export function dashboardLayout(
   mainChat: boolean,
   remote: boolean = isRemote(),
   phone: boolean = isMobileViewport(),
   settings: Record<string, unknown> = getSettings(),
+  sub: boolean = false,
 ): DashLayout | null {
-  if (remote) return phone && mainChat ? "pages" : null;
+  if (remote) return phone && (mainChat || sub) ? "pages" : null;
   return readChatView(settings) === "dashboard" ? "desktop" : null;
 }
 

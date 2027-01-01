@@ -67,6 +67,9 @@ describe("chat view setting", () => {
     expect(dashboardLayout(true, false, true, {})).toBe("desktop");
     expect(dashboardLayout(true, true, true, { chatView: "messages" })).toBe("pages");
     expect(dashboardLayout(false, true, true, {})).toBeNull();
+    // A sub pages on a phone too (its own Feed and Progress, pc-2054); a remote window wider than a phone still keeps Messages.
+    expect(dashboardLayout(false, true, true, {}, true)).toBe("pages");
+    expect(dashboardLayout(false, true, false, {}, true)).toBeNull();
     // A remote window wider than a phone keeps Messages.
     expect(dashboardLayout(true, true, false, {})).toBeNull();
   });

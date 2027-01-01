@@ -17,6 +17,7 @@ import type { SubCardEntry } from "../subchat-cards";
 import type { JarvisSide } from "./jarvis-model";
 import type { ProjectFeed } from "./jarvis-feed";
 import type { ProjectScope, ProjectStatsSide } from "./project-scope";
+import type { SubBrief } from "./sub-view-model";
 
 export interface DashboardInput {
   messages: readonly RenderedMessage[];
@@ -93,6 +94,9 @@ export interface DashboardInput {
    *  feature a brief names, so a sub listed here is left out of the Plan card's lines: grouped now, it
    *  would be drawn on its own line and merged into its feature a moment later. */
   subsWaiting?: ReadonlySet<string>;
+  /** Present only on a sub's own dashboard (pc-2054): it draws the Brief, Changes and Checks cards. `brief` is null until the
+   *  stored brief is read, and stays null where it cannot be (a paired machine's sub). */
+  sub?: { brief: SubBrief | null };
   /** The finished subs the daemon still knows (done-history.ts), once read: a main chat's Done lines
    *  keep a sub whose chat was dismissed or auto-closed. */
   doneHistory?: readonly DoneSubRecord[] | null;
