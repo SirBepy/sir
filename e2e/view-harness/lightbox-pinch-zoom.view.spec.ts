@@ -132,3 +132,4 @@ test.describe("view-harness / lightbox pinch-to-zoom on a phone", () => {
     await expect(page.locator(".lightbox-overlay")).toHaveCount(0);
   });
 });
+// Reviewed 2027-01-01 (a sideways drag on the fullscreen preview scrolls a row of pictures inside the page before it pages options; image-zoom-pan.ts gained an optional drag-claim hook): nothing this spec asserts changed, and it passes.

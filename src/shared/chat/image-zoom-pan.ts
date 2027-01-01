@@ -33,6 +33,11 @@ export function setupImageZoomPan(
   /** Fires on every transform change. The AUQ fullscreen preview reads it so a
    *  sideways drag pages options only while the view is not zoomed in. */
   onScale?: (scale: number) => void,
+  /** Offered every one-finger drag step while the view is at fit zoom (`stepX` is
+   *  the sideways travel since the last move, `dx`/`dy` since the drag began).
+   *  True means the host used the drag itself (the AUQ preview scrolls a row of
+   *  pictures inside the page), so the image is not also dragged. */
+  claimDrag?: (dx: number, dy: number, stepX: number) => boolean,
 ): () => void {
   let scale = 1;
   let tx = 0;
@@ -109,6 +114,7 @@ export function setupImageZoomPan(
   let dragged = false;
   let startX = 0;
   let startY = 0;
+  let lastX = 0;
   let startTx = 0;
   let startTy = 0;
   let pinchStartDist = 0;
@@ -119,6 +125,7 @@ export function setupImageZoomPan(
   function beginPan(x: number, y: number): void {
     startX = x;
     startY = y;
+    lastX = x;
     startTx = tx;
     startTy = ty;
   }
@@ -196,6 +203,9 @@ export function setupImageZoomPan(
       suppressClick = true;
       img.style.cursor = "grabbing";
     }
+    const stepX = e.clientX - lastX;
+    lastX = e.clientX;
+    if (dragged && scale <= MIN_SCALE && claimDrag?.(dx, dy, stepX)) return;
     if (dragged) {
       tx = startTx + dx;
       ty = startTy + dy;

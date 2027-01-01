@@ -119,6 +119,21 @@ function fitFrameToView(frame: HTMLIFrameElement, view: HTMLElement): void {
   frame.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
 }
 
+/** The widest element of the page that scrolls sideways and has more to show. */
+function pageRow(frame: HTMLIFrameElement): HTMLElement | null {
+  const doc = frame.contentDocument;
+  const win = doc?.defaultView;
+  if (!doc || !win) return null;
+  let best: HTMLElement | null = null;
+  for (const el of Array.from(doc.body.querySelectorAll<HTMLElement>("*"))) {
+    if (el.scrollWidth <= el.clientWidth + 1) continue;
+    const ox = win.getComputedStyle(el).overflowX;
+    if (ox !== "auto" && ox !== "scroll") continue;
+    if (!best || el.scrollWidth > best.scrollWidth) best = el;
+  }
+  return best;
+}
+
 export interface PreviewFullscreenDeps {
   questions: Question[];
   selections: Map<number, Selection>;
@@ -232,6 +247,32 @@ export function createPreviewFullscreen(deps: PreviewFullscreenDeps): PreviewFul
     return el;
   }
 
+  // A page that lays its pictures in a sideways scroller (a row of phone screens)
+  // scrolls in the card, but the frame takes no pointer here, so the scroller never
+  // saw a touch. A sideways drag at fit zoom scrolls it instead, and only once it
+  // sits at its end does the same drag page options. A gesture that began as a row
+  // scroll stays one, so it never ends as a page turn.
+  let rowGesture = false;
+  function scrollPageRow(frame: HTMLIFrameElement, dx: number, dy: number, rawStepX: number): boolean {
+    // The frame is shrunk to fit a tall page: a finger's travel is in screen px, the row's in page px.
+    const fit = frame.offsetWidth > 0 ? frame.getBoundingClientRect().width / frame.offsetWidth : 1;
+    const stepX = rawStepX / (fit || 1);
+    if (rowGesture) {
+      const row = pageRow(frame);
+      if (row) row.scrollLeft -= stepX;
+      return true;
+    }
+    if (Math.abs(dx) <= Math.abs(dy) * 1.5) return false;
+    const row = pageRow(frame);
+    if (!row) return false;
+    const max = row.scrollWidth - row.clientWidth;
+    const canMove = dx < 0 ? row.scrollLeft < max - 1 : row.scrollLeft > 1;
+    if (!canMove) return false;
+    rowGesture = true;
+    row.scrollLeft -= stepX;
+    return true;
+  }
+
   // Sideways drag pages options, but only at fit zoom: zoomed in, the same
   // drag is a pan (image-zoom-pan.ts owns it). A gesture that ever had two
   // pointers down is a pinch, never a page turn. Not swipe-detector.ts's
@@ -245,6 +286,7 @@ export function createPreviewFullscreen(deps: PreviewFullscreenDeps): PreviewFul
     view.addEventListener("pointerdown", (e) => {
       if (start) { multi = true; return; }
       multi = false;
+      rowGesture = false;
       start = scale <= 1 ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null;
     });
     const end = (e: PointerEvent) => {
@@ -252,7 +294,7 @@ export function createPreviewFullscreen(deps: PreviewFullscreenDeps): PreviewFul
       const dx = e.clientX - start.x;
       const dy = e.clientY - start.y;
       start = null;
-      if (multi || e.type !== "pointerup" || scale > 1) return;
+      if (multi || rowGesture || e.type !== "pointerup" || scale > 1) return;
       if (Math.abs(dx) >= SWIPE_PX && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
     };
     view.addEventListener("pointerup", end);
@@ -367,7 +409,8 @@ export function createPreviewFullscreen(deps: PreviewFullscreenDeps): PreviewFul
     const resizeWatch = new ResizeObserver(fit);
     resizeWatch.observe(view);
     scale = 1;
-    const disposePan = setupImageZoomPan(canvas, view, (s) => { scale = s; });
+    const disposePan = setupImageZoomPan(canvas, view, (s) => { scale = s; },
+      (dx, dy, stepX) => scrollPageRow(frame, dx, dy, stepX));
     disposeZoom = () => { disposePan(); resizeWatch.disconnect(); };
   }
 

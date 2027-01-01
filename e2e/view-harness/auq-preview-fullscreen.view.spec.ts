@@ -386,6 +386,58 @@ test.describe("view-harness / AUQ fullscreen preview", () => {
     await page.screenshot({ path: ".for_bepy/screenshots/_specs/wide-fullscreen-phone.png" });
   });
 
+  // A row of phone screenshots in its own sideways scroller, the way a "revised look" card posts them.
+  const phoneShot = (n: number) =>
+    `<svg xmlns='http://www.w3.org/2000/svg' width='240' height='520'><rect width='240' height='520' fill='hsl(${n * 60} 45% 35%)'/><text x='120' y='260' fill='white' font-size='40' text-anchor='middle'>${n}</text></svg>`;
+  const row = `<div class="row" style="display:flex;gap:12px;width:100%;overflow-x:auto">${[1, 2, 3, 4, 5].map((n) =>
+    `<img class="shot" style="flex:0 0 auto;width:240px;height:520px" src="data:image/svg+xml,${encodeURIComponent(phoneShot(n))}">`).join("")}</div>`;
+
+  test.describe("phone row of pictures", () => {
+    test.use({ hasTouch: true });
+
+    const rowLeft = (page: Page) =>
+      page.frameLocator(`${fs} .auq-fs__frame`).locator(".row").evaluate((el) => el.scrollLeft);
+    const dragSideways = async (page: Page, from: number, to: number) => {
+      const view = (await page.locator(`${fs} .auq-fs__view`).boundingBox())!;
+      const y = view.y + view.height / 2;
+      await page.mouse.move(view.x + from, y);
+      await page.mouse.down();
+      await page.mouse.move(view.x + (from + to) / 2, y, { steps: 4 });
+      await page.mouse.move(view.x + to, y, { steps: 4 });
+      await page.mouse.up();
+    };
+
+    test("a question picture whose pictures run past the screen scrolls sideways by touch", async ({ page }) => {
+      await page.setViewportSize(PHONE);
+      await openCard(page, [{ question: "Look?", header: "Revised look", domain: "ux", preview: row, options: [{ label: "A" }, { label: "B" }] }]);
+      await page.locator(".prompt-qpic").click();
+      await expect(page.locator(fs)).toBeVisible();
+      await expect(page.frameLocator(`${fs} .auq-fs__frame`).locator(".shot").nth(4)).toBeAttached();
+      await page.screenshot({ path: ".for_bepy/screenshots/_specs/row-fullscreen-phone-before.png" });
+
+      await dragSideways(page, 300, 60);
+      await expect.poll(() => rowLeft(page)).toBeGreaterThan(150);
+      await expect(page.locator(fs)).toHaveClass(/auq-fs--plain/);
+      await page.screenshot({ path: ".for_bepy/screenshots/_specs/row-fullscreen-phone-after.png" });
+
+      await dragSideways(page, 60, 340);
+      await expect.poll(() => rowLeft(page)).toBeLessThan(60);
+      // Still at fit zoom: a scrolled row is not a zoom or a tap.
+      expect(await page.locator(`${fs} .auq-fs__canvas`).evaluate((el) => el.style.transform)).toMatch(/scale\(1\)/);
+    });
+
+    test("an option's picture row scrolls before a sideways drag pages to the next option", async ({ page }) => {
+      await page.setViewportSize(PHONE);
+      await openCard(page, [{ question: "Look?", header: "Look", domain: "ux", options: [{ label: "A", preview: row }, { label: "B", preview: row }] }]);
+      await page.locator(".prompt-panel.is-active .prompt-stage__hit").click();
+      await expect.poll(() => fsLabel(page)).toBe("A");
+
+      await dragSideways(page, 300, 60);
+      await expect.poll(() => rowLeft(page)).toBeGreaterThan(150);
+      expect(await fsLabel(page)).toBe("A");
+    });
+  });
+
   test("on a phone the \"+\" opens a bottom sheet", async ({ page }) => {
     await page.setViewportSize(PHONE);
     await openCard(page, [plain], { supportsExtras: true });

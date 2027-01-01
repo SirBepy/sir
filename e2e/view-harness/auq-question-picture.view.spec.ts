@@ -158,3 +158,4 @@ test("an option's own preview still opens the option fullscreen, not the plain o
 // Reviewed 2026-12-22 (option badges show on the picture stage's name line and filmstrip thumbnails, and badge-chips.ts now builds the chips): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-24 (a question can carry a copy block and an option a sound play chip, pc-2027 and pc-2010): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-28 (the question card's head is the asking chat's project icon with its chat type on the corner, then the card's title or the chat's name; it stays beside the askers picker): run after the change and it passes.
+// Reviewed 2027-01-01 (a sideways drag on the fullscreen preview scrolls a row of pictures inside the page before it pages options; image-zoom-pan.ts gained an optional drag-claim hook): nothing this spec asserts changed, and it passes.
