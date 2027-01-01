@@ -20,6 +20,19 @@
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
+    <!-- "Take a photo": wry's file chooser only launches the camera when
+         resolveActivity(ACTION_IMAGE_CAPTURE) finds one, and from Android 11 (targetSdk 30+)
+         package visibility hides every camera app unless the intent is declared here. Without
+         this it silently falls back to the plain file picker and no camera opens. -->
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.VIDEO_CAPTURE" />
+        </intent>
+    </queries>
+
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
 
