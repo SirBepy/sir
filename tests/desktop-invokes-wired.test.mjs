@@ -28,6 +28,8 @@ const PHONE_ONLY = {
   create_project_folder: "add-project.ts: the isRemote() branch; the desktop uses its native folder picker",
   set_push_show_chat_name: "notifications.ts: the phone's own switch, behind isRemote(); the desktop saves it with settings",
   set_feed_kind: "feed-kind-write.ts: the isRemote() branch; the desktop writes the setting with updateSettings",
+  set_setting: "setting-write.ts writeSetting: the isRemote() branch; the desktop writes through updateSettings",
+  set_route_rule: "setting-write.ts writeRouteRule: called only from models-providers.ts onPhoneCellChange (opts.remote); the desktop writes the whole rule",
 };
 
 function walk(dir, out = []) {

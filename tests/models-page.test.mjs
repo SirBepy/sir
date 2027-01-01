@@ -290,13 +290,15 @@ describe("Models & effort page", () => {
     expect(saved.writes[0].models).toEqual(["opus"]);
   });
 
-  it("on the phone shows the rules with every control disabled and says where to change them", async () => {
+  it("on the phone leaves only model and effort live and says where the rest is changed", async () => {
     remote.on = true;
     const { root, dispose } = await mount();
     await loaded(root);
     expect(root.querySelector(".mp-ro-hint")).not.toBeNull();
-    expect(root.querySelectorAll(".mp-cell-sel:not([disabled])")).toHaveLength(0);
     expect(root.querySelectorAll(".mp-cell-sel")).toHaveLength(39);
+    const live = [...root.querySelectorAll(".mp-cell-sel:not([disabled])")];
+    expect(live).toHaveLength(26);
+    expect(live.every((el) => el.dataset.cell === "model" || el.dataset.cell === "effort")).toBe(true);
     expect(root.querySelector(".mp-row-go")).toBeNull();
     expect(root.querySelector(".mp-bulk-go").disabled).toBe(true);
     expect(root.querySelector("#mp-offer-input").disabled).toBe(true);

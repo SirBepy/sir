@@ -57,8 +57,10 @@ describe("settings rows", () => {
   it("has a page row and a row per single setting, each saying which page it is on", () => {
     const rows = settingsCommands();
     expect(rows.find((r) => r.id === "settings:settings-power")?.title).toBe("Settings: Power & startup");
-    const gaming = rows.find((r) => r.title === "Gaming mode");
-    expect(gaming.detail).toBe("Settings › Power & startup");
+    const login = rows.find((r) => r.title === "Launch at login");
+    expect(login.detail).toBe("Settings › Power & startup");
+    // Gaming mode is switched from the Modes page, the mode popup and the tray, never a Power row.
+    expect(rows.find((r) => r.title === "Gaming mode" && r.detail === "Settings › Power & startup")).toBeUndefined();
   });
 });
 
