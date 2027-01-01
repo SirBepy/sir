@@ -28,7 +28,8 @@ export class SubBriefSource {
           if (!r?.brief) {
             // The brief may not be stored yet when the first read runs, so a null reply is asked once more; after that
             // the card stays absent (a paired machine's refusal is also null) and the chat sheet still holds the first message.
-            if (!this.nullRetried.has(sessionId)) { this.nullRetried.add(sessionId); this.id = null; }
+            // onRead redraws, and that draw asks again: an idle chat has no other redraw to do it.
+            if (!this.nullRetried.has(sessionId)) { this.nullRetried.add(sessionId); this.id = null; this.onRead(); }
             return;
           }
           this.brief = { task: (r.brief.task ?? "").trim(), goal: (r.brief.goal ?? "").trim(), doneWhen: (r.brief.done_when ?? "").trim() };

@@ -124,6 +124,14 @@ describe("Checks", () => {
     ]);
   });
 
+  it("finds a check after a non-check part of a chained command and ignores a runner word glued to another name", () => {
+    const c = chat().joe("go")
+      .tool("Bash", { command: "cd C:/p && cargo fmt && cargo test --lib" })
+      .tool("Bash", { command: "pnpm tsc-watch" });
+    expect(deriveChecksOf(c.r.messages).runs.map((r) => r.label)).toEqual(["cargo fmt && cargo test --lib"]);
+    expect(checkLabel('pnpm vitest run -t "a > b" > out.log')).toBe('pnpm vitest run -t "a > b"');
+  });
+
   it("skips a call a nested agent made and shows only the newest six lines", () => {
     let c = chat().joe("go");
     for (let i = 0; i < 8; i++) c = c.tool("Bash", { command: `pnpm vitest run f${i}` });

@@ -27,7 +27,7 @@ export interface ChecksState {
 
 /** A shell command that says whether the work holds: a test runner, the type checker, a linter, a build, a
  *  `check:` script. Anything else the chat runs (git, ls, a dev server) is not a check. */
-const CHECK_RE = /^(?:\$env:\w+\s*=\s*\S+\s*;\s*|\w+=\S+\s+)*(?:(?:npx|pnpm(?:\s+exec|\s+dlx)?|python\d*\s+-m|uv\s+run)\s+|(?:\.\/|\S*[\\/])?node_modules[\\/]\.bin[\\/])?(?:vitest|jest|pytest|tsc|eslint|clippy|playwright|wdio|cargo\s+(?:test|check|build|clippy)|(?:pnpm|npm|yarn)(?:\s+run)?\s+(?:test[\w:.-]*|typecheck[\w:.-]*|lint[\w:.-]*|build[\w:.-]*|check[\w:.-]*|visual-review)|pnpm\s+exec\s+vite\s+build|go\s+test|dotnet\s+test)\b/;
+const CHECK_RE = /^(?:\$env:\w+\s*=\s*\S+\s*;\s*|\w+=\S+\s+)*(?:(?:npx|pnpm(?:\s+exec|\s+dlx)?|python\d*\s+-m|uv\s+run)\s+|(?:\.\/|\S*[\\/])?node_modules[\\/]\.bin[\\/])?(?:vitest|jest|pytest|tsc|eslint|clippy|playwright|wdio|cargo\s+(?:test|check|build|clippy)|(?:pnpm|npm|yarn)(?:\s+run)?\s+(?:test[\w:.-]*|typecheck[\w:.-]*|lint[\w:.-]*|build[\w:.-]*|check[\w:.-]*|visual-review)|pnpm\s+exec\s+vite\s+build|go\s+test|dotnet\s+test)(?![\w-])/;
 
 export const CHECKS_SHOWN = 6;
 
@@ -38,15 +38,17 @@ export function checkLabel(command: string): string {
   const first = command.replace(/\r?\n[\s\S]*$/, "").trim();
   const bare = first.replace(/^(?:(?:cd|Set-Location)\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;)\s*)+/i, "");
   // A `>` inside a quoted argument is not a redirect: only an even count of quotes before it makes it one.
-  const redirect = /\s+(?:\d?>|&>)\s*\S+.*$/.exec(bare);
-  const cut = redirect && (bare.slice(0, redirect.index).match(/"/g)?.length ?? 0) % 2 === 0 ? bare.slice(0, redirect.index) : bare;
+  let cut = bare;
+  for (const m of bare.matchAll(/\s+(?:\d?>|&>)(?=\s*\S)/g)) {
+    if ((bare.slice(0, m.index).match(/"/g)?.length ?? 0) % 2 === 0) { cut = bare.slice(0, m.index); break; }
+  }
   return cut.replace(/\s+2>&1\s*$/, "").trim();
 }
 
-/** Whether a command is a check: the runner sits where the command starts (after env assignments or a launcher), so
- *  `git commit -m "fix tsc errors"` or `rg vitest src` is not one. */
+/** Whether a command is a check: a runner starts one of its chained parts (after env assignments or a launcher), so
+ *  `cd x && cargo fmt && cargo test` is one, while `git commit -m "fix tsc errors"` or `rg vitest src` is not. */
 function isCheck(label: string): boolean {
-  return CHECK_RE.test(label);
+  return label.split(/\s*(?:&&|\|\||[;|])\s*/).some((part) => CHECK_RE.test(part.replace(/^\(\s*/, "")));
 }
 
 /** Every check the chat ran, newest first; one line per command, so a rerun replaces its earlier result. A check with no
