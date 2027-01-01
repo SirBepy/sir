@@ -102,10 +102,13 @@
     }
 
     #[test]
-    fn dashboard_picks_quick_views_and_queued_subs_are_phone_only() {
-        for m in ["picks_state", "picks_review", "chat_quick_view", "start_queued_sub", "drop_queued_sub"] {
+    fn dashboard_quick_views_and_queued_subs_are_phone_only() {
+        for m in ["chat_quick_view", "start_queued_sub", "drop_queued_sub"] {
             assert!(allowed(m, &Transport::Phone), "{m}");
             assert!(!allowed(m, &Transport::PeerMachine("m".into())), "{m}");
+        }
+        for m in ["picks_state", "picks_review"] {
+            assert!(!TRANSPORT_TABLE.iter().any(|(n, _)| *n == m), "{m} was removed with the Autopilot picks card");
         }
     }
 

@@ -2,7 +2,7 @@
 // with the cards a main chat has today. Never shipped.
 // Real: the dashboard model (deriveDashboard with mainChat over a real ChatRenderer fed events), the
 // zone frames (renderZone), the Feed, the merged Plan card's feature lines and chat card, the
-// Autopilot picks card, the Test progress card and, in `?solo=` mode, the question card. Only the
+// Test progress card and, in `?solo=` mode, the question card. Only the
 // `.pd-*` pieces are proposal markup: the header, the tab strip, the latest-message card, the head
 // stack and the composer.
 import "./mockup-phone-dashboard-shim";
@@ -24,7 +24,6 @@ import "../../../src/views/sessions/chat-dashboard/dashboard-extras.css";
 import "../../../src/views/sessions/chat-dashboard/feed-card.css";
 import "../../../src/views/sessions/chat-dashboard/feed-rail.css";
 import "../../../src/views/sessions/chat-dashboard/features-card.css";
-import "../../../src/views/sessions/chat-dashboard/picks-card.css";
 import "../../../src/views/sessions/chat-dashboard/test-progress-card.css";
 import baseRaw from "../../../src/styles/base.css?raw";
 import sessionsRaw from "../../../src/views/sessions/sessions.css?raw";
@@ -38,18 +37,15 @@ import featuresLinesRaw from "../../../src/views/sessions/chat-dashboard/feature
 import featuresChatRaw from "../../../src/views/sessions/chat-dashboard/features-card-chat.css?raw";
 import featuresSlidesRaw from "../../../src/views/sessions/chat-dashboard/features-card-slides.css?raw";
 import featuresPopupRaw from "../../../src/views/sessions/chat-dashboard/features-card-popup.css?raw";
-import picksRaw from "../../../src/views/sessions/chat-dashboard/picks-card.css?raw";
 import testsRaw from "../../../src/views/sessions/chat-dashboard/test-progress-card.css?raw";
 import { ChatRenderer } from "../../../src/shared/chat/chat-renderer";
 import { deriveDashboard, rowMs, type DashboardState, type DrawnZone } from "../../../src/shared/chat/dashboard/dashboard-model";
-import { derivePicks, normalisePicks } from "../../../src/shared/chat/dashboard/picks-model";
 import { normaliseRuns } from "../../../src/shared/chat/dashboard/test-progress-model";
 import { renderZone, initialUi, cardHtml, plainUserText, type ZoneCtx } from "../../../src/views/sessions/chat-dashboard/dashboard-zones";
 import { fillShortAgo } from "../../../src/views/sessions/chat-dashboard/features-html";
 import { FeaturesCard } from "../../../src/views/sessions/chat-dashboard/features-card";
 import { FeedCard } from "../../../src/views/sessions/chat-dashboard/feed-card";
 import { setFeedApi } from "../../../src/views/sessions/chat-dashboard/feed-api";
-import { PicksCard } from "../../../src/views/sessions/chat-dashboard/picks-card";
 import { TestProgressCard } from "../../../src/views/sessions/chat-dashboard/test-progress-card";
 import { renderQuestionUI } from "../../../src/views/sessions/permission-modal/question-ui";
 import type { SubCardItem } from "../../../src/shared/chat/dashboard/subs-model";
@@ -84,7 +80,7 @@ function widthMediaBlocks(css: string): string {
 }
 const phoneStyle = document.createElement("style");
 phoneStyle.id = "pd-phone-css";
-phoneStyle.textContent = [baseRaw, sessionsRaw, headerRaw, mobileRaw, dashRaw, extrasRaw, feedRaw, railRaw, featuresLinesRaw, featuresChatRaw, featuresSlidesRaw, featuresPopupRaw, picksRaw, testsRaw].map(widthMediaBlocks).join("\n");
+phoneStyle.textContent = [baseRaw, sessionsRaw, headerRaw, mobileRaw, dashRaw, extrasRaw, feedRaw, railRaw, featuresLinesRaw, featuresChatRaw, featuresSlidesRaw, featuresPopupRaw, testsRaw].map(widthMediaBlocks).join("\n");
 document.head.appendChild(phoneStyle);
 
 // ---- Fixture: a busy main chat ----------------------------------------------------------------
@@ -109,7 +105,7 @@ feed([
   user("does the phone get the same cards as desktop?", ago(150)),
   ...tool(SEND, { kind: "answer", verdict: "Yes, same cards", tone: "good", question: "does the phone get the same cards as desktop?", text: "The phone draws the same cards.\nOnly the columns become swipe pages." }, ago(149)),
   user("start on the three pages and the header. Keep the chat view reachable.", ago(80)),
-  ...tool(SEND, { kind: "report", verdict: "Phone daemon reads are in", tone: "good", text: "The Feed, picks and test progress now reach the phone." }, ago(55)),
+  ...tool(SEND, { kind: "report", verdict: "Phone daemon reads are in", tone: "good", text: "The Feed and test progress now reach the phone." }, ago(55)),
   ...tool(SEND, { kind: "blocker", verdict: "Needs the Trello token", tone: "warn", text: "The board id check cannot run without it.\nAdd the Trello key and token in the key window." }, ago(40)),
   ...tool(SEND, { kind: "do_this", verdict: "Plug in the test phone", tone: "warn", text: "The swipe has to be checked with a real finger." }, ago(30)),
   { type: "tool_use", tool_name: ASK, id: "q1", timestamp: ago(12), input: { questions: [{ question: QUESTION, options: [{ label: "Stay where I am" }, { label: "Swipe back" }] }] } },
@@ -146,34 +142,21 @@ const subRows = [
   finishEntry("s5", "pc-1816-phone-daemon-reads", ago(100), "pc-1816: phone rows in", "Tests pass."),
 ].filter(Boolean);
 
-const picksRaw0 = {
-  owner: "main",
-  picks: [
-    { id: "p1", date: new Date(ago(70)).toISOString(), who: "pc-1817", question: "Which page does the phone open on?", options: ["Needs you", "Chat"], pick: "Needs you", reason: "It is what you check from the phone.", landed: "", status: "unreviewed" },
-    { id: "p2", date: new Date(ago(35)).toISOString(), who: "pc-1818", question: "Show the model name in the header?", options: ["Hide it", "Show it"], pick: "Hide it", reason: "It is in the menu already.", landed: "", status: "unreviewed" },
-  ],
-};
 const testRuns = normaliseRuns([
   { runner: "vitest", passed: 412, failed: 2, total: 640, failing: ["phone header keeps 44px targets", "tab strip follows the scroll"], failing_more: 0, state: "running", at_ms: NOW },
   { runner: "cargo", passed: 1893, failed: 0, total: 1893, failing: [], failing_more: 0, state: "passed", at_ms: NOW },
 ], NOW);
 
-let picksData: unknown = picksRaw0;
 (window as unknown as { __pdInvoke: (c: string, a: Record<string, unknown>) => Promise<unknown> }).__pdInvoke = async (cmd, args) => {
   if (cmd === "load_dashboard_digest") return { events: [], continues_from: null };
   if (cmd.startsWith("list_")) return [];
-  if (cmd === "picks_review") {
-    const d = picksData as typeof picksRaw0;
-    picksData = { ...d, picks: d.picks.map((p) => (p.id === args["id"] ? { ...p, status: args["action"] === "agree" ? "agreed" : "overruled", instead: args["instead"] } : p)) };
-    return picksData;
-  }
   return {};
 };
 
 const messages = [...renderer.messages, ...subRows] as never[];
 const dash: DashboardState = deriveDashboard({
   messages, plans: renderer.dashPlans, subs, now: NOW, sessionId: null, mainChat: true,
-  picks: normalisePicks(picksRaw0), testProgress: { runs: testRuns },
+  testProgress: { runs: testRuns },
   subFeatures: new Map([["s1", "Three swipe pages"], ["s2", "Phone header"], ["s3", "Phone header"], ["s4", "Chat head stack"], ["s5", "Phone daemon reads"], ["s6", "Phone daemon reads"]]),
 } as never);
 // The board has no daemon: no row is dismissed and the Context fold has nothing earlier to read.
@@ -186,9 +169,8 @@ setFeedApi({
 const zone = (id: string): DrawnZone | undefined => [...dash.left, ...dash.right].find((z) => z.id === id);
 const feedRows = (zone("feed")?.state as { live: { kind: string }[] } | undefined)?.live ?? [];
 const openQuestions = (zone("plan")?.state as { questions: unknown[] } | undefined)?.questions.length ?? 0;
-const toReview = picksRaw0.picks.length;
 /** The Needs you tab's number: only what waits on Joe. Answers and reports are not counted. */
-const waitsOnJoe = feedRows.filter((r) => r.kind === "blocker" || r.kind === "do_this").length + openQuestions + toReview;
+const waitsOnJoe = feedRows.filter((r) => r.kind === "blocker" || r.kind === "do_this").length + openQuestions;
 const working = subs.filter((s) => s.kind === "working").length;
 
 // ---- The latest-message card ----------------------------------------------------------------------
@@ -269,7 +251,6 @@ class Phone {
   private readonly ui = initialUi();
   private readonly feed: FeedCard;
   private readonly features: FeaturesCard;
-  private readonly picks: PicksCard;
   private readonly tests: TestProgressCard;
   private strip: StripVariant = "corner";
 
@@ -282,7 +263,6 @@ class Phone {
     this.features = new FeaturesCard({
       cwd: () => null, instance: () => undefined, previews: () => [], openChat: () => {}, answer: () => {}, correct: () => {}, openHistory: () => {},
     });
-    this.picks = new PicksCard({ sessionId: () => "main", schedule: () => this.drawPicks(), send: async () => true });
     this.tests = new TestProgressCard({ sessionId: () => "main", schedule: () => {} });
     this.frame();
   }
@@ -338,19 +318,12 @@ class Phone {
     const plan = host(".cdash-plan");
     const planZone = zone("plan");
     if (plan && planZone) this.features.update(plan, (planZone.state as { features: never }).features);
-    this.drawPicks();
     const tp = host(".tp-host");
     const testsZone = zone("tests");
     if (tp && testsZone) this.tests.update(tp, testsZone.state as never);
     fillShortAgo(this.dashEl);
     this.pages.scrollLeft = this.page * this.pages.clientWidth;
     this.syncTabs();
-  }
-
-  private drawPicks(): void {
-    const host = this.dashEl.querySelector<HTMLElement>(".pk-host");
-    const state = derivePicks(this.picks.sideData() ?? normalisePicks(picksData));
-    if (host && state) this.picks.update(host, state);
   }
 
   private syncTabs(): void {

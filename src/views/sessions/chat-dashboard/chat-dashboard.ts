@@ -46,7 +46,6 @@ import { ReminderSource } from "./reminder-source";
 import { buildRevisionPrompt, sendRevision } from "../drafts-revise";
 import { askInstruction, askRoute, buildCheckPrompt } from "../../../shared/chat/dashboard/draft-ask-model";
 import { handleOf } from "../../../shared/message-draft-utils";
-import { PicksCard } from "./picks-card";
 import { fillRunAges, TestProgressCard } from "./test-progress-card";
 import { UsageCard } from "./usage-card";
 import { FeaturesCard } from "./features-card";
@@ -160,8 +159,6 @@ export class ChatDashboard {
   private readonly tiny: TinySource;
   /** The reminder cards the daemon's clock wrote (reminder-source.ts). */
   private readonly reminders: ReminderSource;
-  /** The Autopilot picks card (picks-card.ts). */
-  private readonly picks: PicksCard;
   /** The Test progress card (test-progress-card.ts). */
   private readonly tests: TestProgressCard;
   /** The Jarvis chat's desktop Usage card (usage-card.ts): fills the zone's host while it is drawn. */
@@ -321,12 +318,6 @@ export class ChatDashboard {
       rodgeDrafts: () => this.drafts.rodge,
       refreshRodge: () => void this.drafts.loadRodge(true),
     });
-    this.picks = new PicksCard({
-      sessionId: () => renderer.sessionId ?? null,
-      schedule: () => this.schedule(),
-      // The owner twice: a gone owner must not fall back to a sub, which cannot act on a pick.
-      send: (text, ownerId) => sendRevision(ownerId, ownerId, text),
-    });
     this.tests = new TestProgressCard({ sessionId: () => renderer.sessionId ?? null, schedule: () => this.schedule() });
     this.previews = new PreviewTiles({ sessionId: () => renderer.sessionId ?? null, schedule: () => this.schedule() });
     this.subKinds = new SubKinds(() => this.schedule());
@@ -471,7 +462,6 @@ export class ChatDashboard {
     // The phone hides the transcript too until the sheet takes it over (phone-pages.css).
     builtHidden.add(renderer);
     void this.previews.subscribe();
-    void this.picks.subscribe();
     void this.tests.subscribe();
     this.drafts.start();
     this.render();
@@ -701,7 +691,6 @@ export class ChatDashboard {
       previews: this.previews.list,
       // Reading the gallery's collection walks every message, so a chat that switched the tab off skips it.
       images: sectionOn(readSections(getSettings()), "images") ? this.images.collect() : [],
-      picks: this.picks.sideData(),
       testProgress: this.tests.sideData(),
       sessionId: this.renderer.sessionId,
       ended: !!state.sessions.find((s) => s.session_id === this.renderer.sessionId)?.ended_at,
@@ -736,7 +725,6 @@ export class ChatDashboard {
     this.renderStripPart(derived, sheet);
     this.renderZones(derived, busy);
     this.renderFeed(derived);
-    this.renderPicks(derived);
     this.renderTests(derived);
     this.renderUsage(derived);
     this.renderTodos(derived, scope);
@@ -754,7 +742,6 @@ export class ChatDashboard {
     const planEl = this.zoneEls.get("plan")?.el;
     if (planEl) syncPlanListFade(planEl);
     this.previews.ensureLoaded();
-    this.picks.ensureLoaded();
     this.previews.mount(this.el);
     this.images.mount(this.el);
     this.quickViews.ensure(derived);
@@ -852,13 +839,6 @@ export class ChatDashboard {
       this.finishedAt = times;
       this.schedule();
     });
-  }
-
-  private renderPicks(state: DashboardState): void {
-    const zone = state.left.find((z) => z.id === "picks");
-    const host = this.zoneEls.get("picks")?.el.querySelector<HTMLElement>(".pk-host") ?? null;
-    if (zone && zone.id === "picks" && host) this.picks.update(host, zone.state);
-    else this.picks.detach();
   }
 
   private renderTests(state: DashboardState): void {
@@ -1276,7 +1256,6 @@ export class ChatDashboard {
     this.tiny.dispose();
     this.reminders.dispose();
     this.feed.dispose();
-    this.picks.dispose();
     this.tests.dispose();
     this.usage.detach();
     this.todos.detach();

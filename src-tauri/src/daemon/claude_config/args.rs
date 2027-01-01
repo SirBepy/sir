@@ -221,7 +221,6 @@ pub(crate) const PRETRUSTED_TOOLS: &str = "mcp__cc_conductor__ask_user_question 
      mcp__cc_conductor__subchat \
      mcp__cc_conductor__shared_mockup \
      mcp__cc_conductor__run_plan \
-     mcp__cc_conductor__autopilot_pick \
      mcp__cc_conductor__api_read \
      mcp__cc_conductor__api_write \
      mcp__cc_conductor__api_card \
@@ -366,7 +365,6 @@ mod tests {
             "mcp__cc_conductor__subchat",
             "mcp__cc_conductor__shared_mockup",
             "mcp__cc_conductor__run_plan",
-            "mcp__cc_conductor__autopilot_pick",
             "mcp__cc_conductor__api_read",
             "mcp__cc_conductor__api_write",
             "mcp__cc_conductor__api_card",
@@ -378,7 +376,7 @@ mod tests {
         ] {
             assert!(tools.contains(&name), "PRETRUSTED_TOOLS missing {name}: {tools:?}");
         }
-        assert_eq!(tools.len(), 30, "unexpected extra/missing entry: {tools:?}");
+        assert_eq!(tools.len(), 29, "unexpected extra/missing entry: {tools:?}");
     }
 
     /// The old wording had every chat announce its edits to its peers, in own

@@ -55,7 +55,6 @@ pub fn tool_list_response(
     // refuses itself when the chat has no subs.
     tools.extend(super::tool_schemas_subchat::chat_schemas());
     tools.extend(super::tool_schemas_retro::retro_schemas());
-    tools.extend(super::tool_schemas_picks::pick_schemas());
     // For every chat, like the two above: the daemon route holds the scope check.
     tools.extend(super::tool_schemas_broker::broker_schemas());
     // For every chat: the daemon route resolves the repo, so a chat outside a git repo is refused there.

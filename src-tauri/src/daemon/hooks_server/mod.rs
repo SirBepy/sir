@@ -71,7 +71,6 @@ mod relay;
 mod reminders;
 mod schedule;
 mod secret;
-mod autopilot_pick;
 mod voice_guard;
 mod jarvis_notes_guard;
 mod voice_report;
@@ -302,7 +301,6 @@ pub async fn spawn(state: Arc<DaemonState>) -> Result<u16, HookBindError> {
         .route("/hooks/publish-gate", post(publish_gate::on_publish_gate))
         .route("/hooks/shared-mockup", post(shared_mockup::on_shared_mockup).layer(axum::extract::DefaultBodyLimit::max(crate::daemon::preview::PREVIEW_BODY_BYTES)))
         .route("/hooks/main-chat-retro", post(main_chat_retro::on_main_chat_retro))
-        .route("/hooks/autopilot-pick", post(autopilot_pick::on_autopilot_pick))
         .route("/hooks/voice-report", post(voice_report::on_voice_report))
         .route("/hooks/todo-tools", post(todo_tools::on_todo_tools))
         .route("/hooks/api-broker", post(api_broker::on_api_broker))

@@ -66,7 +66,6 @@ pub mod merge_followup;
 pub mod overlap;
 pub mod pause;
 pub(crate) mod pending_main;
-pub mod picks;
 pub mod pending_merges;
 pub mod plan_line;
 pub mod plumbing;

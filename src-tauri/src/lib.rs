@@ -464,8 +464,6 @@ pub fn run() {
             ipc::window::file::file_window_ready,
             ipc::window::code::focus_app_window,
             ipc::ask_list_threads,
-            ipc::picks_state,
-            ipc::picks_review,
             ipc::reopen_main_chat,
             ipc::put_away_paused,
             ipc::resume_paused,

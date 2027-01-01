@@ -105,7 +105,7 @@ const CHAT_STREAM_WATCHDOG_MS = 5_000;
 const WS_CONNECTING = 0;
 const WS_OPEN = 1;
 
-const READ_ONLY_METHOD = /^(list_|get_|load_|read_|resolve_|count_|tail_)|^(open_media|context_status|transcript_stats|chat_drains|project_last_activity_at|answers_state|feed_context|reminders_list|picks_state|chat_quick_view|attention_queue)$/;
+const READ_ONLY_METHOD = /^(list_|get_|load_|read_|resolve_|count_|tail_)|^(open_media|context_status|transcript_stats|chat_drains|project_last_activity_at|answers_state|feed_context|reminders_list|chat_quick_view|attention_queue)$/;
 
 /** Safe to retry: the daemon methods that only read. */
 export function isReadOnlyMethod(method: string): boolean {
@@ -641,7 +641,6 @@ export class HttpTransport implements Transport {
         return this.rpc<T>("list_chat_questions", { session_id: args.sessionId ?? args.session_id }, opts);
       // The main chat dashboard's reads and card actions: rows in remote_transport_table.rs.
       case "answers_state":
-      case "picks_state":
       case "start_queued_sub":
       case "drop_queued_sub":
         return this.rpc<T>(command, { session_id: args.sessionId ?? args.session_id }, opts);
@@ -681,13 +680,6 @@ export class HttpTransport implements Transport {
           cwd: args.cwd ?? null,
           before_seq: args.beforeSeq ?? args.before_seq ?? null,
         }, opts);
-      case "picks_review":
-        return this.rpc<T>("picks_review", {
-          session_id: args.sessionId ?? args.session_id,
-          id: args.id,
-          action: args.action,
-          instead: args.instead ?? "",
-        });
       case "chat_quick_view":
         return this.rpc<T>("chat_quick_view", { session_id: args.sessionId ?? args.session_id, view: args.view });
       case "correct_card_answer":

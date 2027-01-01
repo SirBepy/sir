@@ -57,8 +57,6 @@ const CLASSES = {
   reminder_snooze: [PM],
   reminder_undo: [PM],
   // Per-machine on purpose. Each reason is the one written beside the row (or the missing row) in the table.
-  picks_state: ["P", "the autopilot picks are this machine's own list; the card shows none for a mirrored chat"],
-  picks_review: ["P", "Joe's agree or overrule writes this machine's decisions log, which a peer must not speak into"],
   chat_quick_view: ["P", "reads this PC's PLAN.md, decisions log and memory folder, which a mirrored chat's host holds on its own disk"],
   dashboard_gallery_image: ["P", "an id naming a file is read only through the phone's own path; a peer reads a sub's image via sub_gallery_image"],
   set_feed_kind: ["P", "a Feed placement is this daemon's own setting (all projects or one project); a peer has no phone UI here, and the phone's write is one entry, never a path or a command"],

@@ -94,7 +94,7 @@ header's name starts at 68px, right of the head's gutter. Treatment A (stack ope
   from the repo root, and re-check it whenever a `src/` file it imports moves (a deleted
   stylesheet fails the bundle). It runs the real `deriveDashboard` with `mainChat: true` over a
   fixture `ChatRenderer` transcript and draws the real zone frames, FeedCard, FeaturesCard,
-  PicksCard and TestProgressCard with the real CSS. Read it for the real class names, the
+  TestProgressCard with the real CSS. Read it for the real class names, the
   three-page scroll-snap markup, the tab indicator, the header, the card variants and the head
   stack.
 - The built page takes `?solo=card|bar|chat`: one phone filling a 390px window with the app's own

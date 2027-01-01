@@ -17,7 +17,7 @@
 // asserts: src/views/sessions/chat-dashboard/phone-pages.ts, src/views/sessions/chat-dashboard/phone-pages.css, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/views/sessions/more-sheet/more-sheet.ts, src/views/sessions/fab-dial.ts, src/views/sessions/session-header.ts
 // Reviewed 2026-12-04 (the phone draws a main chat as three swipe pages under a name-and-menu header): what this spec asserts is unchanged, and it passes.
 // Reviewed 2026-12-04 (the phone pages tidy up after a pane rebuild and keep focus and pinned cards in place): what this spec asserts is unchanged.
-// asserts: src/views/sessions/chat-dashboard/picks-card.ts, src/views/sessions/chat-dashboard/test-progress-card.ts
+// asserts: src/views/sessions/chat-dashboard/test-progress-card.ts
 import { test, expect, type Page } from "@playwright/test";
 import { capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
@@ -304,16 +304,10 @@ test.describe("view-harness / the phone's main chat dashboard", () => {
     await expect(dock).not.toHaveAttribute("data-open", "");
   });
 
-  test("Autopilot picks join Needs you and its count, and a test run draws on Progress", async ({ page }) => {
-    const picks = [{
-      id: "P1", date: "2026-12-04T01:00:00+01:00", who: "Footer", sub: "sub-1",
-      question: "Which header colour?", options: ["Teal", "Navy"], pick: "Teal",
-      reason: "It matches the logo.", landed: "src/header.css", status: "unreviewed", instead: null, corrected_note: null,
-    }];
-    await open(page, "main", { picks_state: { owner: "main", picks } });
-    await expect(pane(page).locator(".cdash-left .cdash-picks .pk-item")).toHaveCount(1);
-    // The blocker and the unreviewed pick.
-    await expect(tab(page, 0).locator(".cdp-count")).toHaveText("2");
+  test("a test run draws on Progress", async ({ page }) => {
+    await open(page, "main");
+    // The blocker alone.
+    await expect(tab(page, 0).locator(".cdp-count")).toHaveText("1");
     // The phone hears a run off its global stream. The harness closes that socket,
     // so this takes over from the next redial and pushes the daemon's own frame.
     const frame = JSON.stringify({ method: "test_progress", params: {
@@ -327,10 +321,6 @@ test.describe("view-harness / the phone's main chat dashboard", () => {
     await expect(row.locator(".tp-pass")).toHaveText("40 passed", { timeout: 15_000 });
     await expect(row).toBeInViewport();
     await capture(page, "phone-dashboard-progress-tests");
-    await tab(page, 0).tap();
-    await pane(page).locator(".cdash-picks").scrollIntoViewIfNeeded();
-    await expect(pane(page).locator(".cdash-picks .pk-item")).toBeInViewport();
-    await capture(page, "phone-dashboard-picks");
   });
 
   test("a chat that is not a main chat keeps Messages and its header", async ({ page }) => {

@@ -19,7 +19,6 @@ import { plainUserText } from "./answers-model";
 import { type SubCardItem } from "./subs-model";
 import { buildDoneFeatures, buildFeatures, type DoneSubRecord, type FeatureSource, type FeaturesState } from "./features-model";
 import { normalizeKind, type ChatKind } from "../chat-kinds";
-import { derivePicks, type PicksState } from "./picks-model";
 import { deriveTestProgress, type TestProgressState } from "./test-progress-model";
 import { changedFiles, extractFiles, extractLinks, type ChangedFile, type FileItem, type LinkItem } from "./links-model";
 import { cardQuestionTexts, findOpenCardForPrompt } from "../question-texts";
@@ -41,7 +40,7 @@ export {
 /** Zones Joe can switch off or on in Settings. The value is the default when he
  *  has not chosen: Changes is off for him ("i know i wont be caring about
  *  them", 2026-11-10), the others are on. Any other zone always draws. */
-export const SECTION_DEFAULTS: Readonly<Record<string, boolean>> = { links: true, preview: true, images: true, picks: true, tests: true, todos: true, previews: true, ship: true, cards: true, due: true, nextUp: true, running: true, changes: false };
+export const SECTION_DEFAULTS: Readonly<Record<string, boolean>> = { links: true, preview: true, images: true, tests: true, todos: true, previews: true, ship: true, cards: true, due: true, nextUp: true, running: true, changes: false };
 
 export function sectionOn(sections: Readonly<Record<string, boolean>> | undefined, id: string): boolean {
   return sections?.[id] ?? SECTION_DEFAULTS[id] ?? true;
@@ -466,13 +465,6 @@ export function derivePreviewWindow({ input }: DeriveCtx): PreviewWindowState | 
   return { own, others, otherCount };
 }
 
-/** Autopilot picks: the choices Claude made by itself on an unattended run, for
- *  Joe to agree with or overrule. On the left, since each one is his to settle.
- *  Draws nothing until a chat recorded a pick, so an attended chat gains no card. */
-export function derivePicksZone({ input }: DeriveCtx): PicksState | null {
-  return derivePicks(input.picks, sectionOn(input.sections, "picks"));
-}
-
 /** Test progress: the counts of a test run the chat started through scripts/test-progress.mjs,
  *  live while it runs and as it ended. Right column under Plan. Draws nothing until a run
  *  reported, and raises nothing (no Waiting-on-you item) even when a test failed. */
@@ -640,7 +632,6 @@ export const ZONES = {
   jarvisProjects: zone({ column: "right", order: 6, derive: unscoped(({ input }) => deriveJarvisProjects(input.jarvis)) }),
   // The Feed leads the left column: it replaced the Answers, Waiting on you, Result, Waiting-elsewhere, Notes and Drafts cards.
   feed: zone({ column: "left", order: 5, derive: deriveFeed }),
-  picks: zone({ column: "left", order: 22, derive: unscoped(derivePicksZone) }),
   // The Jarvis chat draws no Plan card: its Projects card shows what every project runs. A project's page draws its own.
   plan: zone({ column: "right", order: 10, derive: (ctx) => (ctx.input.projectScope ? scopedPlan(ctx) : ctx.input.jarvis ? null : derivePlan(ctx)) }),
   due: zone({ column: "right", order: 11, derive: deriveDue }),

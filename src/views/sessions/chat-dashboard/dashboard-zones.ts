@@ -278,12 +278,6 @@ function renderChanges(s: ZoneState<"changes">): string {
   return `<section class="cdash-zone cdash-card cdash-changes">${head("ph-git-diff", "Changes", `<span class="cdash-count">${s.files.length} ${s.files.length === 1 ? "file" : "files"}</span>`)}${rows}</section>`;
 }
 
-/** A fixed host like the Feed's: the Autopilot picks card (picks-card.ts) draws
- *  inside it, so a re-derive never wipes the overrule box Joe is typing into. */
-function renderPicks(): string {
-  return `<section class="cdash-zone cdash-card cdash-picks">${head("ph-seal-question", "Autopilot picks")}<div class="pk-host"></div></section>`;
-}
-
 /** A fixed host like the Feed's: the Test progress card (test-progress-card.ts) patches its
  *  bars and counts in place inside it, so a tick of the numbers replays no motion. */
 function renderTests(): string {
@@ -352,7 +346,6 @@ export const ZONE_VIEWS: { [K in ZoneId]: (state: ZoneState<K>, ctx: ZoneCtx) =>
   running: renderListCard,
   jarvisProjects: (s, ctx) => renderJarvisProjects(s, ctx.ui.jvOpen),
   feed: renderFeed,
-  picks: renderPicks,
   plan: renderPlanZone,
   tests: renderTests,
   todos: renderTodos,

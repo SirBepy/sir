@@ -12,7 +12,6 @@ mod tool_schemas_broker;
 mod tool_schemas_core;
 mod tool_schemas_coordination;
 mod tool_schemas_jarvis;
-mod tool_schemas_picks;
 mod tool_schemas_retro;
 mod tool_schemas_subchat;
 mod tool_schemas_todos;

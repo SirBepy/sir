@@ -9,7 +9,6 @@ import type { FeedKindSettings } from "./feed-contract";
 import type { SubCardItem } from "./subs-model";
 import type { DoneSubRecord } from "./features-model";
 import type { ChatKind } from "../chat-kinds";
-import type { PicksSide } from "./picks-model";
 import type { TestProgressSide } from "./test-progress-model";
 import type { TinySide } from "./tiny-model";
 import type { ReminderSide } from "./reminder-model";
@@ -30,8 +29,6 @@ export interface DashboardInput {
   busy?: boolean;
   /** What the daemon remembers for the Feed's answers, once loaded. */
   answers?: AnswerSide;
-  /** The choices Claude made on an unattended run, once read (picks-card.ts). */
-  picks?: PicksSide;
   /** What running tests reported to the daemon, as the Test progress card last heard (test-progress-card.ts). */
   testProgress?: TestProgressSide;
   /** This chat's subs, read from the instance list (subs-source.ts); absent

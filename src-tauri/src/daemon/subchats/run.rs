@@ -422,7 +422,15 @@ pub fn order(old: &[Step], new: &[Step]) -> Result<Vec<usize>, String> {
     Ok(out)
 }
 
-pub(crate) use super::picks::clip;
+/// One line of `text`, cut at `cap` characters with `...` after the cut.
+pub(crate) fn clip(text: &str, cap: usize) -> String {
+    let one = decisions::one_line(text);
+    if one.chars().count() <= cap {
+        return one;
+    }
+    let cut: String = one.chars().take(cap).collect();
+    format!("{cut}...")
+}
 
 pub(crate) fn clip_title(text: &str) -> String {
     clip(text, TITLE_CAP)

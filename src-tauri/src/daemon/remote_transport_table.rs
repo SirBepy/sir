@@ -943,15 +943,6 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     // these asks, and every item is a chat the phone already lists. P, never M: a peer machine must not
     // read another machine's whole list.
     ("attention_queue", P),
-    // Read-only: the autopilot picks of a chat's main chat (question, options, pick,
-    // reason), text that chat itself wrote. P, never M: the card shows no picks for a
-    // mirrored chat, and the list is this machine's own.
-    ("picks_state", P),
-    // Write: Joe agrees with or overrules one pick, his tap on the card. An overrule appends
-    // his capped words to the main chat's decisions log (still written by the daemon only),
-    // weaker than the `send_message` a phone already has. P, never M: a peer must not speak
-    // as Joe in this machine's decisions log.
-    ("picks_review", P),
     // Read-only: one of three fixed things of a registered chat (the project's PLAN.md, the
     // chat's decisions log, the project's memory folder). The caller names a view word and a
     // session id, never a path, and each file is size capped. P, never M: these are files of

@@ -398,12 +398,6 @@ async fn handle_daemon_notification(app: &tauri::AppHandle, method: &str, params
         "provider_usage_changed" => {
             let _ = app.emit("provider-usage-changed", params);
         }
-        // An autopilot pick was recorded or reviewed (`subchats::picks`). Pure
-        // forward; payload is `{ session_id, unreviewed }`, the owning main chat
-        // and a count, never a pick's text. The dashboard re-reads `picks_state`.
-        "autopilot_picks_changed" => {
-            let _ = app.emit("autopilot-picks-changed", params);
-        }
         // A main chat's run plan changed or moved (`daemon::subchats::run::announce`,
         // pc-1804). Pure forward; payload is `{ session_id, run_id, status }`, ids and a
         // status word, never a step. No front end listens for `run-plan-changed` now.
