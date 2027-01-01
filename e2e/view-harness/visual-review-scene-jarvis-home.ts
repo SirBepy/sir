@@ -107,9 +107,9 @@ export const JARVIS_HOME: Scene = {
       await page.waitForTimeout(300);
       return { crop: page.locator('#session-pane [data-zone="feed"]').first() };
     }),
-    "4-usage-hover": state("Desktop Usage card, the work account's dial under the pointer", ["desktop"], async (page, vp) => {
+    "4-usage-hover": state("Desktop Usage card, the work account's 5-hour bar under the pointer with its tooltip open", ["desktop"], async (page, vp) => {
       await open(page, vp);
-      const cell = page.locator('#session-pane [data-zone="usage"] .oc-cell[data-acc-id="acc-work"]').first();
+      const cell = page.locator('#session-pane [data-zone="usage"] .ug-acct[data-acc-id="acc-work"] .ug-met[data-win="5h"] .ug-bar').first();
       await cell.waitFor();
       await cell.hover();
       await page.waitForTimeout(500);
@@ -129,7 +129,15 @@ export const JARVIS_HOME: Scene = {
     "8-phone-dashboard": state("Phone Jarvis on its Dashboard page: the Usage card, the dials moved out of the header", ["phone"], async (page, vp) => {
       await open(page, vp);
       await phonePage(page, "dashboard");
-      await page.locator('#session-pane .cdp-page[data-key="dashboard"] .oc-cell[data-acc-id="acc-personal"]').first().waitFor();
+      await page.locator('#session-pane .cdp-page[data-key="dashboard"] .ug-acct[data-acc-id="acc-personal"]').first().waitFor();
+    }),
+    "8b-phone-usage-tip": state("Phone Jarvis on its Dashboard page with the work account's 5-hour tooltip open after a tap", ["phone"], async (page, vp) => {
+      await open(page, vp);
+      await phonePage(page, "dashboard");
+      const met = page.locator('#session-pane .cdp-page[data-key="dashboard"] .ug-acct[data-acc-id="acc-work"] .ug-met[data-win="5h"]').first();
+      await met.waitFor();
+      await met.tap();
+      await page.waitForTimeout(400);
     }),
     "9-phone-one-project": state("Phone: Conductor's main chat on its Feed page, between an empty Dashboard and Progress, the back arrow to Jarvis", ["phone"], async (page, vp) => {
       await open(page, vp);

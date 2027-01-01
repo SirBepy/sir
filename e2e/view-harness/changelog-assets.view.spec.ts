@@ -2750,7 +2750,7 @@ test("0.2.185 Jarvis is home: Usage and Projects cards in its right column", asy
     },
   });
   const right = page.locator("#session-pane .cdash-right");
-  await right.locator('[data-zone="usage"] .oc-cell').first().waitFor();
+  await right.locator('[data-zone="usage"] .ug-acct').first().waitFor();
   await expect(right.locator(".jv-projects")).toBeVisible();
   await page.waitForTimeout(800);
   await page.addStyleTag({ content: "#test-build-banner { display: none !important; }" });

@@ -53,7 +53,7 @@ test.describe("desktop", () => {
     await openJarvis(page, "desktop", { inChats: true, invoke: USAGE });
     const right = page.locator("#session-pane .cdash-right");
     const card = right.locator('[data-zone="usage"] .cdash-usage');
-    await card.locator(".oc-cell").first().waitFor();
+    await card.locator(".ug-acct").first().waitFor();
     // The first card of the column, right above Projects.
     expect(await right.locator(":scope > .cdash-slot").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.zone))).toEqual(
       expect.arrayContaining(["usage", "jarvisProjects"]),
@@ -62,10 +62,9 @@ test.describe("desktop", () => {
     expect(zones.slice(0, 2)).toEqual(["usage", "jarvisProjects"]);
     expect((await box(card)).y + (await box(card)).height).toBeLessThan((await box(right.locator(".jv-projects"))).y);
     await expect(card.locator(".cdash-h-t")).toHaveText("Usage");
-    // One dial per subscription, each provider's under its name, a hairline between.
-    expect(await card.locator(".oc-cell").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.accId))).toEqual(["acc-personal", "acc-work", "acc-google"]);
-    expect(await card.locator(".oc-prov-name").allTextContents()).toEqual(["Claude", "Gemini"]);
-    await expect(card.locator(".oc-prov-rule")).toHaveCount(1);
+    // One row per subscription, each marked with its provider's small grey name.
+    expect(await card.locator(".ug-acct").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.accId))).toEqual(["acc-personal", "acc-work", "acc-google"]);
+    expect(await card.locator(".ug-prov").allTextContents()).toEqual(["Claude", "Claude", "Gemini"]);
     // A project's own chat shows its own screen: no Usage card.
     await openChat(page, "cc");
     await expect.poll(() => selectedId(page)).toBe("cc");
@@ -73,43 +72,86 @@ test.describe("desktop", () => {
     await expect(page.locator('#session-pane [data-zone="usage"]')).toHaveCount(0);
   });
 
-  test("hovering a dial shows its reset popup on screen, and moves nothing in the card", async ({ page }) => {
+  test("each account's row shows the real figures: percent used and time to each reset, beside its bars", async ({ page }) => {
+    await openJarvis(page, "desktop", { inChats: true, invoke: USAGE });
+    const work = page.locator('#session-pane [data-zone="usage"] .ug-acct[data-acc-id="acc-work"]');
+    await work.waitFor();
+    await expect(work.locator(".ug-name")).toHaveText("work");
+    await expect(work.locator('.ug-met[data-win="5h"] .ug-pct')).toHaveText("71%");
+    await expect(work.locator('.ug-met[data-win="7d"] .ug-pct')).toHaveText("48%");
+    await expect(work.locator('.ug-met[data-win="5h"] .ug-reset')).toHaveText(/^\d+m$|^0h \d+m$/);
+    await expect(work.locator('.ug-met[data-win="7d"] .ug-reset')).toHaveText(/^2d \d+h$/);
+    // The bar's fill is as long as the percent says.
+    const scale = await work.locator('.ug-met[data-win="5h"] .ug-fill').evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
+    expect(scale).toBeCloseTo(0.71, 2);
+    // A Gemini account has its windows too.
+    await expect(page.locator('#session-pane [data-zone="usage"] .ug-acct[data-acc-id="acc-google"] .ug-met[data-win="5h"] .ug-pct')).toHaveText(/^[45](\.5)?%$/);
+  });
+
+  test("hovering any part opens a tooltip that explains it, on screen, and moves nothing in the card", async ({ page }) => {
     await openJarvis(page, "desktop", { inChats: true, invoke: USAGE });
     const card = page.locator('#session-pane [data-zone="usage"] .cdash-usage');
-    const work = card.locator('.oc-cell[data-acc-id="acc-work"]');
+    const work = card.locator('.ug-acct[data-acc-id="acc-work"]');
     await work.waitFor();
     await page.mouse.move(2, 2);
-    const rest = await Promise.all([card, ...await card.locator(".oc-cell").all()].map(box));
-    await work.hover();
-    const pop = work.locator(".oc-reset-pop");
-    await expect(pop).toBeVisible();
-    await expect.poll(() => pop.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
-    await expect(pop).toContainText("5h");
-    await expect(pop).toContainText("7d");
-    // Inside the window and not cut by the column it hangs from.
-    const p = await box(pop);
-    const vp = page.viewportSize()!;
-    expect(p.x).toBeGreaterThanOrEqual(0);
-    expect(p.y).toBeGreaterThanOrEqual(0);
-    expect(p.x + p.width).toBeLessThanOrEqual(vp.width);
-    // The popup takes no pointer events, so no hit test: every clipping ancestor's box must hold it whole.
-    const clippedBy = await pop.evaluate((el) => {
-      const r = el.getBoundingClientRect();
-      for (let a = el.parentElement; a; a = a.parentElement) {
-        const s = getComputedStyle(a);
-        if (s.overflowX === "visible" && s.overflowY === "visible") continue;
-        const b = a.getBoundingClientRect();
-        if (r.top < b.top - 0.5 || r.left < b.left - 0.5 || r.right > b.right + 0.5 || r.bottom > b.bottom + 0.5) return a.className;
-      }
-      return null;
-    });
-    expect(clippedBy, "no parent cuts the popup").toBeNull();    expect(await Promise.all([card, ...await card.locator(".oc-cell").all()].map(box))).toEqual(rest);
+    const rest = await Promise.all([card, ...await card.locator(".ug-acct").all()].map(box));
+    const tip = page.locator(".ug-tip");
+    const open = async (part: Locator, text: RegExp): Promise<void> => {
+      await part.hover();
+      await expect(tip).toHaveClass(/is-open/);
+      await expect(tip).toContainText(text);
+      await expect.poll(() => tip.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
+      // Inside the window on every edge.
+      const t = await box(tip);
+      const vp = page.viewportSize()!;
+      expect(t.x).toBeGreaterThanOrEqual(0);
+      expect(t.y).toBeGreaterThanOrEqual(0);
+      expect(t.x + t.width).toBeLessThanOrEqual(vp.width);
+      expect(t.y + t.height).toBeLessThanOrEqual(vp.height);
+    };
+    await open(work.locator('.ug-met[data-win="5h"] .ug-bar'), /71% of the 5-hour limit used/);
+    await open(work.locator('.ug-met[data-win="5h"] .ug-pct'), /71% of the 5-hour limit used/);
+    await open(work.locator('.ug-met[data-win="5h"] .ug-reset'), /5-hour limit resets \d{2}:\d{2}/);
+    await open(work.locator('.ug-met[data-win="7d"] .ug-k'), /7-day limit/);
+    await open(work.locator(".ug-dial"), /work: 5h 71%, 7d 48%/);
+    await open(work.locator(".ug-prov"), /Claude subscription/);
+    await open(work.locator(".ug-name"), /A Claude account/);
+    // Leaving the card closes it.
+    await page.mouse.move(2, 2);
+    await expect(tip).not.toHaveClass(/is-open/);
+    expect(await Promise.all([card, ...await card.locator(".ug-acct").all()].map(box))).toEqual(rest);
+  });
+
+  test("keyboard focus opens the same tooltip, Escape closes it", async ({ page }) => {
+    await openJarvis(page, "desktop", { inChats: true, invoke: USAGE });
+    const met = page.locator('#session-pane [data-zone="usage"] .ug-acct[data-acc-id="acc-personal"] .ug-met[data-win="7d"]');
+    await met.waitFor();
+    await met.focus();
+    const tip = page.locator(".ug-tip");
+    await expect(tip).toHaveClass(/is-open/);
+    await expect(tip).toContainText(/7-day limit: 15% used, resets /);
+    await expect(met).toHaveAttribute("aria-describedby", "ug-tip");
+    await page.keyboard.press("Escape");
+    await expect(tip).not.toHaveClass(/is-open/);
+  });
+
+  test("a tooltip opened from the card's right edge stays inside the window", async ({ page }) => {
+    await openJarvis(page, "desktop", { inChats: true, invoke: USAGE });
+    await page.setViewportSize({ width: 900, height: 700 });
+    const reset = page.locator('#session-pane [data-zone="usage"] .ug-acct[data-acc-id="acc-work"] .ug-met[data-win="5h"] .ug-reset');
+    await reset.hover();
+    await expect(page.locator(".ug-tip")).toHaveClass(/is-open/);
+    const t = await box(page.locator(".ug-tip"));
+    const width = await page.evaluate(() => window.innerWidth);
+    expect(width).toBe(900);
+    expect(t.x).toBeGreaterThanOrEqual(0);
+    expect(t.x + t.width).toBeLessThanOrEqual(width);
   });
 
   test("the card has no chart button: the old Dashboard screen is gone", async ({ page }) => {
     await openJarvis(page, "desktop", { inChats: true, invoke: USAGE });
     const card = page.locator('#session-pane [data-zone="usage"] .cdash-usage');
-    await card.locator(".oc-cell").first().waitFor();
+    await card.locator(".ug-acct").first().waitFor();
     await expect(card.locator(".ug-open, .cdash-head button")).toHaveCount(0);
   });
 
@@ -120,7 +162,7 @@ test.describe("desktop", () => {
     await expect(skel).toBeVisible();
     await expect(skel.locator(".ug-skel-dial.v-skeleton")).toHaveCount(3);
     const loading = await box(card);
-    await card.locator(".oc-cell").first().waitFor({ timeout: 15_000 });
+    await card.locator(".ug-acct").first().waitFor({ timeout: 15_000 });
     await expect(skel).toHaveCount(0);
     await card.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished)));
     expect(Math.abs((await box(card)).height - loading.height)).toBeLessThanOrEqual(1);
@@ -140,9 +182,19 @@ test.describe("phone", () => {
     expect(await header(page).locator(".session-header-trail > *").evaluateAll((els) => els.map((e) => e.id))).toEqual(["viewMoreBtn"]);
     await dashboardTab(page).tap();
     const card = page.locator('#session-pane .cdp-page[data-key="dashboard"] [data-zone="usage"] .cdash-usage');
-    await card.locator('.oc-cell[data-acc-id="acc-personal"]').waitFor();
+    await card.locator('.ug-acct[data-acc-id="acc-personal"]').waitFor();
     await expect(card).toBeVisible();
-    expect(await card.locator(".oc-cell").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.accId))).toEqual(["acc-personal", "acc-work", "acc-google"]);
+    expect(await card.locator(".ug-acct").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.accId))).toEqual(["acc-personal", "acc-work", "acc-google"]);
+    // The same figures as the desktop card, and a tap on a part opens its tooltip.
+    await expect(card.locator('.ug-acct[data-acc-id="acc-work"] .ug-met[data-win="5h"] .ug-pct')).toHaveText("71%");
+    await expect(card.locator('.ug-acct[data-acc-id="acc-work"] .ug-met[data-win="7d"] .ug-reset')).toHaveText(/^2d \d+h$/);
+    await card.locator('.ug-acct[data-acc-id="acc-work"] .ug-met[data-win="5h"]').tap();
+    await expect(page.locator(".ug-tip")).toHaveClass(/is-open/);
+    await expect(page.locator(".ug-tip")).toContainText(/5-hour limit: 71% used, resets /);
+    const t = await box(page.locator(".ug-tip"));
+    const vp = page.viewportSize()!;
+    expect(t.x).toBeGreaterThanOrEqual(0);
+    expect(t.x + t.width).toBeLessThanOrEqual(vp.width);
     // The Feed and Progress pages carry no Usage card.
     await expect(page.locator('#session-pane .cdp-page:not([data-key="dashboard"]) [data-zone="usage"]')).toHaveCount(0);
     await page.evaluate(async () => (await import("/views/sessions/session-controls.ts")).openChatById("cc"));
@@ -175,7 +227,7 @@ test.describe("phone", () => {
     await expect(skel).toBeVisible();
     await expect(skel.locator(".ug-skel-dial.v-skeleton")).toHaveCount(3);
     const loading = await box(card);
-    await card.locator(".oc-cell").first().waitFor({ timeout: 15_000 });
+    await card.locator(".ug-acct").first().waitFor({ timeout: 15_000 });
     await expect(skel).toHaveCount(0);
     await card.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished)));
     expect(Math.abs((await box(card)).height - loading.height)).toBeLessThanOrEqual(1);
@@ -184,11 +236,11 @@ test.describe("phone", () => {
   test("a reopened phone paints the last dials on the Dashboard page before list_accounts / get_usage_map answer", async ({ page }) => {
     await openJarvis(page, "phone", { invoke: USAGE });
     await dashboardTab(page).tap();
-    await page.locator('#session-pane [data-zone="usage"] .oc-cell').first().waitFor();
+    await page.locator('#session-pane [data-zone="usage"] .ug-acct').first().waitFor();
     await delayInvokes(page, ["list_accounts", "get_usage_map"], 600_000);
     await page.reload();
     await dashboardTab(page).tap();
-    await expect(page.locator('#session-pane [data-zone="usage"] .oc-cell[data-acc-id="acc-personal"]')).toBeVisible({ timeout: 4000 });
+    await expect(page.locator('#session-pane [data-zone="usage"] .ug-acct[data-acc-id="acc-personal"]')).toBeVisible({ timeout: 4000 });
   });
 });
 // Reviewed 2026-12-28 (going into a project from Jarvis, its Open, menu, phone line or Feed face, shows its dashboard page instead of one of its chats): nothing this spec asserts changed.

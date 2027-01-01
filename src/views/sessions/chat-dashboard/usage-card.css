@@ -1,38 +1,224 @@
-/* The Jarvis chat's desktop Usage card (usage-card.ts), agreed picture docs/design/jarvis-home/4-usage-spot.png: the
-   tray's dials (overlay.css .oc-*) centred in a dashboard card, each provider's under its small grey name, a hairline
-   between providers. The reset popup hangs above a hovered dial over the card's own title row, so nothing here
-   clips it. */
+/* The Jarvis chat's Usage card (usage-card.ts, rows from usage-dials.ts): one row per account, the dial (overlay.css .oc-*)
+   beside its name and a line per limit: window, bar with the safe-pace tick, percent used, time to reset. Every part carries
+   a tooltip (usage-tips.ts, the .ug-tip box at the end of this file). Rows are a fixed 56px, so the placeholders and the
+   loaded rows share one height. */
 
 .cdash-usage {
   overflow: visible;
-  /* The headroom the reset popup takes above a dial, as in the tray's row. */
-  --oc-pop-headroom: 40px;
 }
 
-
-.ug-dials {
+.ug-list {
   position: relative;
   display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  gap: 6px;
-  padding: 2px 0 0;
-  /* One box for the placeholders and the dials: the card keeps its height when they land. */
-  min-height: 73px;
+  flex-direction: column;
 }
-.ug-dials .oc-prov { gap: 2px; }
-.ug-dials .oc-prov-cells { gap: 6px; }
-.ug-dials .oc-prov-rule { align-self: stretch; height: auto; margin: 6px 10px 18px; }
-/* Pinned to the top of the headroom like the tray's row, so a taller popup grows down over the info circle. */
-.ug-dials .oc-reset-pop { top: calc(2px - var(--oc-pop-headroom)); bottom: auto; }
 
-/* Loading: one round placeholder per dial, at the dial's own 55px. */
-.ug-skel { gap: 14px; }
+.ug-acct {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 56px;
+  /* The hover wash reaches past the text by the same 6px the row's padding gives it, so the card's text stays flush. */
+  margin: 0 -6px;
+  padding: 0 6px;
+  border-radius: 8px;
+  transition: background-color var(--motion-fast) ease;
+}
+.ug-acct + .ug-acct::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 6px;
+  right: 6px;
+  height: 1px;
+  background: var(--color-border);
+}
+@media (hover: hover) {
+  .ug-acct:hover { background: color-mix(in srgb, var(--color-text) 4%, transparent); }
+}
+
+/* The dial is the refresh button: a press shrinks it a little, a hover grows it. */
+.ug-dial {
+  flex: none;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  transition: transform var(--motion-fast) var(--motion-ease);
+}
+.ug-dial .oc-dial { display: block; }
+@media (hover: hover) {
+  .ug-dial:hover { transform: scale(1.06); }
+}
+.ug-dial:active { transform: scale(0.97); }
+.ug-dial:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+/* The spinner the tray shows while a dial's account is read again (overlay.css has it for .oc-cell). */
+.ug-acct.is-refreshing .oc-ic-glyph { display: none; }
+.ug-acct.is-refreshing .oc-ic-spin {
+  display: block;
+  animation: oc-ic-spin 0.8s linear infinite;
+}
+
+.ug-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+.ug-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  height: 16px;
+}
+.ug-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+.ug-prov {
+  flex: none;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+/* One limit: window | bar | percent | reset. Focusable, so a keyboard user reaches the whole sentence of a tip. */
+.ug-met {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) 34px 52px;
+  align-items: center;
+  gap: 8px;
+  height: 18px;
+  margin: 0 -4px;
+  padding: 0 4px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  transition: background-color var(--motion-fast) ease;
+}
+.ug-met:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 0;
+}
+.ug-k {
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+.ug-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 100%;
+}
+.ug-track {
+  position: relative;
+  flex: 1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--color-surface-alt);
+}
+/* A data update retargets the transition from the bar's current length, so a poll slides it and never restarts it. */
+.ug-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--ug-col);
+  transform: scaleX(var(--ug-pct, 0));
+  transform-origin: left;
+  transition: transform var(--motion-slow) var(--motion-ease), background-color var(--motion-slow) ease;
+}
+.ug-tick {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--ug-safe, 0) * 100%);
+  width: 2px;
+  height: 12px;
+  border-radius: 1px;
+  background: var(--color-text);
+  opacity: 0.55;
+  transform: translate(-50%, -50%);
+  transition: left var(--motion-slow) var(--motion-ease);
+}
+.ug-pct {
+  text-align: right;
+  font-weight: 700;
+  color: var(--ug-col);
+  transition: color var(--motion-slow) ease;
+}
+.ug-reset {
+  text-align: right;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .ug-name:hover, .ug-prov:hover { color: var(--color-text); }
+  .ug-met:hover { background: color-mix(in srgb, var(--color-text) 5%, transparent); }
+}
+
+/* Loading: one placeholder row per account, at a row's own height. */
+.ug-skel-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 56px;
+}
 .ug-skel-dial {
   flex: none;
-  width: 55px;
-  height: 55px;
+  width: 46px;
+  height: 46px;
   border-radius: 50%;
+}
+.ug-skel-lines {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ug-skel-lines > span { height: 9px; border-radius: 4px; }
+.ug-skel-lines > span:first-child { width: 40%; }
+
+/* The rows replacing the placeholders: a one-shot fade and settle, staggered, and the bars growing in. It sits on a class
+   usage-dials.ts removes after it ran, so a poll that patches a row never replays it. */
+@keyframes ug-arrive {
+  from { opacity: 0; transform: translateY(4px); }
+}
+@keyframes ug-arrive-fade {
+  from { opacity: 0; }
+}
+@keyframes ug-grow {
+  from { transform: scaleX(0); }
+}
+.ug-arrive .ug-acct {
+  animation: ug-arrive var(--motion-slow) var(--motion-ease) both;
+  animation-delay: calc(var(--i, 0) * 40ms);
+}
+.ug-arrive .ug-fill {
+  animation: ug-grow var(--motion-slow) var(--motion-ease) both;
+  animation-delay: calc(var(--i, 0) * 40ms);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ug-arrive .ug-acct { animation-name: ug-arrive-fade; }
+  .ug-arrive .ug-fill { animation: none; }
+  .ug-fill, .ug-tick { transition: none; }
 }
 
 .ug-none {
@@ -41,4 +227,41 @@
   text-align: center;
   font-size: 12px;
   color: var(--color-text-muted);
+}
+
+/* The tooltip: body-parented, so it is styled outside the card. It fades and settles toward its anchor (origin and
+   direction set by usage-tips.ts), and stays in layout so its size can be measured before it opens. */
+.ug-tip {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 2800;
+  width: max-content;
+  max-width: min(260px, calc(100vw - 16px));
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface-alt);
+  color: var(--color-text);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  font-size: var(--fs-micro);
+  line-height: 1.45;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(var(--ug-tip-dy, 4px)) scale(0.96);
+  transform-origin: var(--ug-tip-ox, 50%) var(--ug-tip-oy, 100%);
+  /* Visibility waits out the fade, or the box would vanish before it finished fading. */
+  transition: opacity var(--motion-fast) ease, transform var(--motion-fast) var(--motion-ease), visibility 0s linear var(--motion-fast);
+}
+.ug-tip.is-open {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: opacity var(--motion-fast) ease, transform var(--motion-fast) var(--motion-ease), visibility 0s;
+}
+.ug-tip-t { font-weight: 600; }
+.ug-tip-l { margin-top: 2px; color: var(--color-text-muted); }
+@media (prefers-reduced-motion: reduce) {
+  .ug-tip, .ug-tip.is-open { transform: none; }
 }

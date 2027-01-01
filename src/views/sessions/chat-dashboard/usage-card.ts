@@ -1,28 +1,26 @@
-// The Jarvis chat's Usage card (agreed pictures docs/design/jarvis-home/4-usage-spot.png,
-// 1-desktop-all-projects.png, 5-desktop-loading.png): the tray's dials, one per subscription, grouped by provider with
-// its name, and the reset popup on hover. On the
-// phone it is the Dashboard page's only card (docs/design/phone-tabs/). The figures come from the window's shared
+// The Jarvis chat's Usage card: one row per subscription with its dial and the real figures beside it (percent used and
+// time to reset for the 5-hour and the 7-day limit), and a tooltip on every part that says what it means (usage-tips.ts).
+// On the phone it is the Dashboard page's only card (docs/design/phone-tabs/). The figures come from the window's shared
 // usage source (usage-source.ts).
-// Owns its DOM inside the zone's `.ug-host` and patches it in place: a poll swaps only the dials whose figures
-// changed, so nothing under the pointer is rebuilt and no hover fade replays.
+// Owns its DOM inside the zone's `.ug-host` and patches it in place: a poll rewrites only the text and style that changed,
+// so nothing under the pointer is rebuilt and no animation replays.
 
 import "./usage-card.css";
 import "../../overlay/overlay.css";
 import { api } from "../../../shared/api";
 import { getSettings } from "../../../shared/state";
-import { cellHtml, tickOverlayResetPopups } from "../../../shared/usage-dial";
 import { usageSource, type UsageSnapshot } from "../usage-source";
-import { dialGroupsHtml, patchDials } from "../usage-dials";
+import { patchUsageRows, usageRowsHtml } from "../usage-dials";
+import { attachUsageTips, type UsageTips } from "./usage-tips";
 
-/** The card's dials: the tray's own size, so the card reads as the tray's twin. */
-const DIAL_SCALE = 1.15;
-const SKELETON_DIALS = 3;
-const RESET_TICK_MS = 1_000;
+const SKELETON_ROWS = 3;
+
+const SKELETON_ROW = '<div class="ug-skel-row"><span class="ug-skel-dial v-skeleton"></span><span class="ug-skel-lines"><span class="v-skeleton"></span><span class="v-skeleton"></span><span class="v-skeleton"></span></span></div>';
 
 export class UsageCard {
   private host: HTMLElement | null = null;
   private stopSource: (() => void) | null = null;
-  private tick: ReturnType<typeof setInterval> | null = null;
+  private tips: UsageTips | null = null;
   private readonly wired = new WeakSet<HTMLElement>();
 
   /** The zone is drawn: fill its host (once per host) and keep it current. */
@@ -31,24 +29,29 @@ export class UsageCard {
     this.detach();
     this.host = host;
     const card = host.closest<HTMLElement>(".cdash-usage");
-    if (card && !this.wired.has(card)) {
-      this.wired.add(card);
-      card.addEventListener("click", (e) => this.onClick(e));
-      // The reset countdowns tick only while a dial can show them.
-      card.addEventListener("pointerenter", () => this.startTick());
-      card.addEventListener("pointerleave", () => this.stopTick());
+    if (card) {
+      this.tips = attachUsageTips(card);
+      if (!this.wired.has(card)) {
+        this.wired.add(card);
+        card.addEventListener("click", (e) => this.onClick(e));
+      }
     }
     this.stopSource = usageSource().subscribe((snap) => this.paint(snap));
-    // A card drawn under a resting pointer gets no pointerenter.
-    if (card?.matches(":hover")) this.startTick();
   }
 
   /** The zone is gone (another chat, the phone layout). */
   detach(): void {
     this.stopSource?.();
     this.stopSource = null;
-    this.stopTick();
+    this.tips?.destroy();
+    this.tips = null;
     this.host = null;
+  }
+
+  /** Called when the dashboard is parked (chat-dashboard.ts): a card taken off screen under the pointer gets no
+   *  pointerleave, so an open tooltip would stay up over the next chat. The name is from when the card ticked its countdowns. */
+  stopTick(): void {
+    this.tips?.hide();
   }
 
   private paint(snap: UsageSnapshot | null): void {
@@ -56,14 +59,14 @@ export class UsageCard {
     if (!host) return;
     if (!snap) {
       // A first read that failed with nothing cached: say so, never a placeholder that promises figures forever. The
-      // poll tries again and paints the dials when it can.
+      // poll tries again and paints the rows when it can.
       if (usageSource().settled()) {
         host.innerHTML = `<p class="ug-none">Usage did not load. Trying again every minute.</p>`;
         return;
       }
-      // Until the first figures (cache first): one placeholder per dial, at a dial's size, never an empty card.
+      // Until the first figures (cache first): one placeholder row per account, at a row's size, never an empty card.
       if (!host.querySelector(".ug-skel")) {
-        host.innerHTML = `<div class="ug-dials ug-skel" aria-busy="true" aria-label="Loading usage">${Array.from({ length: SKELETON_DIALS }, () => '<span class="ug-skel-dial v-skeleton"></span>').join("")}</div>`;
+        host.innerHTML = `<div class="ug-list ug-skel" aria-busy="true" aria-label="Loading usage">${SKELETON_ROW.repeat(SKELETON_ROWS)}</div>`;
       }
       return;
     }
@@ -71,47 +74,30 @@ export class UsageCard {
       host.innerHTML = `<p class="ug-none">No accounts yet. Add one in Settings.</p>`;
       return;
     }
-    const settings = getSettings();
-    // A Google or ChatGPT dial's click re-reads the daemon's own poll (data-kind "provider"), as in the tray.
-    const html = dialGroupsHtml(snap, (r, provider) => cellHtml(r, settings, false, DIAL_SCALE, false, provider ? "provider" : ""), true);
-    let dials = host.querySelector<HTMLElement>(".ug-dials");
-    if (!dials) {
-      host.innerHTML = `<div class="ug-dials"></div>`;
-      dials = host.querySelector<HTMLElement>(".ug-dials")!;
+    let list = host.querySelector<HTMLElement>(".ug-list");
+    if (!list) {
+      host.innerHTML = `<div class="ug-list"></div>`;
+      list = host.querySelector<HTMLElement>(".ug-list")!;
     }
-    // The placeholders and the dials share one box, so patchDials plays the dials' entrance over the placeholders.
-    dials.classList.remove("ug-skel");
-    dials.removeAttribute("aria-busy");
-    dials.removeAttribute("aria-label");
-    patchDials(dials, html);
-    if (this.tick !== null) tickOverlayResetPopups(dials);
+    // The placeholders and the rows share one box, so patchUsageRows plays the rows' entrance over the placeholders.
+    list.classList.remove("ug-skel");
+    list.removeAttribute("aria-busy");
+    list.removeAttribute("aria-label");
+    patchUsageRows(list, usageRowsHtml(snap, getSettings()));
+    this.tips?.refresh();
   }
 
   private onClick(e: MouseEvent): void {
     const target = e.target as HTMLElement | null;
     // A dial: reads that account's figures again now, as a click on the tray's dial does.
-    const cell = target?.closest<HTMLElement>(".oc-cell[data-acc-id]");
-    const id = cell?.dataset["accId"];
-    if (!cell || !id || cell.classList.contains("oc-refreshing")) return;
-    cell.classList.add("oc-refreshing");
-    const reread = cell.dataset["kind"] === "provider" ? Promise.resolve() : api.refreshUsageLive(id).then(() => undefined);
+    const row = target?.closest<HTMLElement>(".ug-dial")?.closest<HTMLElement>(".ug-acct");
+    const id = row?.dataset["accId"];
+    if (!row || !id || row.classList.contains("is-refreshing")) return;
+    row.classList.add("is-refreshing");
+    const reread = row.dataset["kind"] === "provider" ? Promise.resolve() : api.refreshUsageLive(id).then(() => undefined);
     void reread
       .catch((err) => console.error("usage-card: refresh failed", err))
       .then(() => usageSource().refresh())
-      .finally(() => this.host?.querySelector(`.oc-cell[data-acc-id="${CSS.escape(id)}"]`)?.classList.remove("oc-refreshing"));
-  }
-
-  private startTick(): void {
-    if (this.tick !== null || !this.host) return;
-    tickOverlayResetPopups(this.host);
-    this.tick = setInterval(() => {
-      if (this.host) tickOverlayResetPopups(this.host);
-    }, RESET_TICK_MS);
-  }
-
-  /** Also called when the dashboard is parked: a card taken off screen under the pointer gets no pointerleave. */
-  stopTick(): void {
-    if (this.tick !== null) clearInterval(this.tick);
-    this.tick = null;
+      .finally(() => this.host?.querySelector(`.ug-acct[data-acc-id="${CSS.escape(id)}"]`)?.classList.remove("is-refreshing"));
   }
 }

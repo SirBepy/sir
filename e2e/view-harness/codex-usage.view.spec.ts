@@ -87,18 +87,17 @@ test.describe("view-harness / ChatGPT limits: tray", () => {
 test.describe("view-harness / ChatGPT limits: phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
 
-  test("the Dashboard page draws Claude's and ChatGPT's dials apart by a hairline, each under its small grey name, with OpenAI's mark", async ({ page }) => {
+  test("the Dashboard page draws a row for Claude's and one for ChatGPT's account, each marked with its small grey provider name, with OpenAI's mark", async ({ page }) => {
     await openJarvis(page, "phone", {
       invoke: { list_accounts: [PERSONAL, CODEX], get_usage_map: { "acc-personal": usage(0, 15) }, get_provider_usage: PROVIDER_USAGE },
     });
     await page.locator('#session-pane .cdp-tab[data-key="dashboard"]').tap();
     const card = page.locator('#session-pane .cdp-page[data-key="dashboard"] [data-zone="usage"] .cdash-usage');
-    await expect(card.locator(".oc-cell")).toHaveCount(2);
-    await expect(card.locator(".oc-prov-rule")).toHaveCount(1);
-    await expect(card.locator(".oc-prov-name")).toHaveText(["Claude", "ChatGPT"]);
-    await expect(card.locator(".oc-cell[data-acc-id='acc-codex'] .ph-open-ai-logo")).toHaveCount(1);
+    await expect(card.locator(".ug-acct")).toHaveCount(2);
+    await expect(card.locator(".ug-prov")).toHaveText(["Claude", "ChatGPT"]);
+    await expect(card.locator(".ug-acct[data-acc-id='acc-codex'] .ph-open-ai-logo")).toHaveCount(1);
     // A ChatGPT dial's figures read from the daemon's own poll, as the tray's do.
-    await expect(card.locator(".oc-cell[data-acc-id='acc-codex']")).toHaveAttribute("data-kind", "provider");
+    await expect(card.locator(".ug-acct[data-acc-id='acc-codex']")).toHaveAttribute("data-kind", "provider");
   });
 });
 

@@ -76,15 +76,14 @@ test.describe("view-harness / Gemini limits: tray", () => {
 test.describe("view-harness / Gemini limits: phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
 
-  test("the Dashboard page draws Claude's and Google's dials apart by a hairline, each under its small grey name", async ({ page }) => {
+  test("the Dashboard page draws a row for Claude's and one for Google's account, each marked with its small grey provider name", async ({ page }) => {
     await openJarvis(page, "phone", {
       invoke: { list_accounts: [PERSONAL, GOOGLE], get_usage_map: { "acc-personal": usage(0, 15) }, get_provider_usage: PROVIDER_USAGE },
     });
     await page.locator('#session-pane .cdp-tab[data-key="dashboard"]').tap();
     const card = page.locator('#session-pane .cdp-page[data-key="dashboard"] [data-zone="usage"] .cdash-usage');
-    await expect(card.locator(".oc-cell")).toHaveCount(2);
-    await expect(card.locator(".oc-prov-rule")).toHaveCount(1);
-    await expect(card.locator(".oc-prov-name")).toHaveText(["Claude", "Gemini"]);
+    await expect(card.locator(".ug-acct")).toHaveCount(2);
+    await expect(card.locator(".ug-prov")).toHaveText(["Claude", "Gemini"]);
   });
 });
 
