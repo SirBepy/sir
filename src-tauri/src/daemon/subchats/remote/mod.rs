@@ -45,12 +45,32 @@ pub fn machine_label(state: &crate::daemon::state::DaemonState, machine_id: &str
 /// registered repo, so that pass removes only what is older than `STALE_AFTER`; the repos
 /// this daemon's own records name are swept whole.
 pub fn sweep_at_start(registered: &[std::path::PathBuf]) {
+    sweep_recorded();
+    sweep_registered(registered);
+}
+
+/// The record-named half of [`sweep_at_start`]: a handful of repos, swept whole.
+fn sweep_recorded() {
     records::sweep_at_start();
     host::sweep_at_start();
+}
+
+fn sweep_registered(registered: &[std::path::PathBuf]) {
     for repo in registered.iter().filter(|r| r.is_dir()) {
         // Touches only `refs/cc-bundle/*` and `*.bundle` under `.git/cc-bundles`, never another ref.
         git_sync::sweep_stale_leftovers(repo, git_sync::STALE_AFTER);
     }
+}
+
+/// [`sweep_at_start`] for the daemon's boot path: the record-named repos are swept before
+/// it returns, the all-registered-repos pass runs on its own thread. That pass spawns two
+/// git processes per project (about 100 on a real install, 6 s idle and far more under a
+/// build), and the daemon binds its pipe only after boot returns, so running it inline made
+/// a fresh daemon unreachable for longer than a client waits for it. The pass only removes
+/// leftovers older than `STALE_AFTER`, so it needs no ordering against the rest of boot.
+pub fn sweep_at_start_off_the_boot_path(registered: Vec<std::path::PathBuf>) -> std::thread::JoinHandle<()> {
+    sweep_recorded();
+    std::thread::spawn(move || sweep_registered(&registered))
 }
 
 pub use home::recover_finish_steps;
@@ -114,6 +134,20 @@ mod tests {
         assert!(!index.exists(), "the stale index is swept");
         assert!(git_sync::resolve_commit(&repo, "refs/heads/keep-me").is_some(), "another ref stays");
         assert!(other.exists(), "a file that is not a bundle scratch file stays");
+    }
+
+    /// The boot-path variant sweeps the same registered repos, on a thread the daemon does not wait for.
+    #[test]
+    fn the_boot_path_sweep_clears_a_registered_repo_on_its_own_thread() {
+        let _data = TempDataDir::new();
+        let pair = pair();
+        let repo = pair.home.clone();
+        git(&repo, &["update-ref", "refs/cc-bundle/stale", "HEAD"]);
+        age(&repo.join(".git").join("refs").join("cc-bundle").join("stale"));
+
+        sweep_at_start_off_the_boot_path(vec![repo.clone()]).join().unwrap();
+
+        assert!(git_sync::resolve_commit(&repo, "refs/cc-bundle/stale").is_none());
     }
 
     /// Finding 6: another daemon sharing the projects may be mid-offload in a registered repo,
