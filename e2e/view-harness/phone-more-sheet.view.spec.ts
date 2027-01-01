@@ -221,7 +221,7 @@ test.describe("view-harness / the phone's chat sheet", () => {
     const want = {
       // A main chat bound to its project says Put away; the harness binds none, so either word.
       main: { rows: ["Hide chat", "Project dashboard", "More", /^(Put away|Close session)$/, "Settings"], tiles: ["preview", "history", "backlog"] },
-      "sub-1": { rows: ["Hide chat", "Project dashboard", "More", "Close session", "Settings"], tiles: ["preview", "backlog"] },
+      "sub-1": { rows: ["Hide chat", "Project dashboard", "More", "Close session", "Settings"], tiles: ["preview", "history", "backlog"] },
       jarvis: { rows: ["More", "Settings"], tiles: ["preview", "history"] },
     } as const;
     for (const [id, { rows, tiles }] of Object.entries(want)) {
@@ -257,4 +257,5 @@ test.describe("view-harness / the phone's chat sheet", () => {
 
 // pc-2007 P6: re-checked against the bar-screen slide transition (router.ts, phone-nav.css); contract unchanged.
 // Reviewed 2026-12-27 for round R3b (one back arrow a level up, Jarvis's header reads Jarvis alone, header and chips on the grid's edge): passes unchanged.
+// Reviewed 2027-01-01 (e842d53c8: a sub has the same chat sheet as every dashboard chat, so its tiles now include History): the sub-1 tiles in the kinds test say so.
 // Reviewed 2026-12-30 (openChatById switches in place on Chats, a new-chat draft's header leads with the arrow to Jarvis, the phone's back leaves a project page and a draft): nothing this spec asserts changed; run after the change and it passes (changelog-assets was not run: it rewrites its pictures).
