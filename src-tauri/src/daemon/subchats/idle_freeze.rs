@@ -22,7 +22,7 @@ use crate::sessions::kinds::InstanceKind;
 use crate::types::Instance;
 
 /// How long a chat must stay quiet before it is frozen. Waking costs about 5.5 s and
-/// reads the prompt from cache (docs/chat-heads-design.md, "Evidence"), so a short wait
+/// reads the prompt from cache (docs/chat-ram-plan.md, "Idle freeze evidence"), so a short wait
 /// is cheap.
 pub const IDLE_FREEZE_AFTER: Duration = Duration::from_secs(15 * 60);
 

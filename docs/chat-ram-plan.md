@@ -92,10 +92,10 @@ kept the 4 finished chats alive (the stamp is in memory only), so step 5 checks.
 - Make the duration overridable for a live run: an env var read once at daemon start
   (`CC_IDLE_FREEZE_SECS`), used by `sweep()` where it passes `IDLE_FREEZE_AFTER` to `due()`
   (`idle_freeze.rs:310`). Step 3c needs it.
-- Docs: every "30 minutes" about the freeze in `docs/chat-heads-design.md` (lines 14, 77, 145
-  and "Freeze becomes invisible") and `docs/architecture/chat-dashboard.md` (lines 34, 61).
-- Why 15 is cheap: `docs/chat-heads-design.md` lines 104-106 measured a wake at about 5.5 s,
-  and a wake after 11 idle minutes read 43,407 of 43,497 prompt tokens from cache.
+- Docs: every "30 minutes" about the freeze in `docs/architecture/chat-dashboard.md`
+  (lines 34, 61).
+- Why 15 is cheap: see "Idle freeze evidence" below (wake about 5.5 s, a wake after 11 idle
+  minutes read 43,407 of 43,497 prompt tokens from cache).
 
 ### Step 3: stop a chat that waits on a question card
 
@@ -180,7 +180,7 @@ Rust tests, in the test module of the file they exercise, each red without the c
   segment of an idle-frozen chat with a card, at desktop and phone width. Run
   `pnpm run check:view-spec-coverage`.
 - Update the freeze conditions in `docs/architecture/chat-dashboard.md` (line 61, "no open
-  card") and "Freeze becomes invisible" in `docs/chat-heads-design.md`.
+  card").
 
 #### 3c: live run
 
@@ -228,9 +228,29 @@ what is left.
 - A queue for test runs across subs: `vitest.config.mjs` already caps forks at 5 (a run still
   measured 650-950 MB), and a silently queued test reads as a hung sub.
 
+## Idle freeze evidence
+
+Measured 2026-11-15 by an independent subagent (Claude Code 2.1.325, Sonnet, subscription). A
+frozen chat wakes with a fresh `claude --resume` process.
+
+- A wake costs the same as a live turn. Three turns, live process against a fresh `--resume`
+  process each turn: billed-equivalent cost about 88.1k tokens live and 87.2k wake (under 1%
+  apart, wake cheaper). A wake read the cache at 31,495 tokens against 31,499 for the live turn.
+- After 11 idle minutes (past the 5-minute TTL) a wake read 43,407 of 43,497 tokens from the
+  cache; every cache write was `ephemeral_1h`.
+- The Claude Code docs (prompt caching): a subscription within plan usage gets a 1 hour cache
+  TTL, which drops to 5 minutes on usage credits. After an hour idle the cache is cold whether
+  the chat is frozen or not.
+- A wake takes about 5.5 s of startup, about 3 s more than a live turn.
+- Spawn and respawn argv are identical apart from `--resume`. The risk is drift: `--mcp-config`
+  is rebuilt every spawn and dead connectors are dropped, so a changed tool set busts the cache.
+- A frozen chat skips Claude Code's idle compaction of chats over 200k tokens (about 54 minutes
+  idle, only in a live process).
+
 ## Not verified by anyone
 
 - Whether in-CLI scheduled tasks, a `/loop`, "allow for this session" grants or a project's
-  stdio MCP server state survive a stop and resume. `docs/chat-heads-design.md` line 114 lists
-  the same open question for the existing idle freeze.
+  stdio MCP server state survive a stop and resume. The same is open for the existing idle
+  freeze (its grants and CronCreate tasks after a wake were never checked; CronCreate is
+  restored on resume per the Claude Code docs).
 - Whether the phone is allowed to call `unfreeze_session`.

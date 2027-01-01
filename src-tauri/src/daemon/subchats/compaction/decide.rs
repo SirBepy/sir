@@ -146,7 +146,7 @@ pub fn decide_idle(f: &Facts) -> Result<(), Skip> {
     if f.subs_unfinished {
         return Err(Skip::SubsUnfinished);
     }
-    // On usage credits the prompt cache lives 5 minutes (docs/chat-heads-design.md),
+    // On usage credits the prompt cache lives 5 minutes (docs/chat-ram-plan.md, "Idle freeze evidence"),
     // so at 30 minutes idle a compaction is a cold, full-price read of the chat.
     if f.api_credit {
         return Err(Skip::ApiCreditAccount);
