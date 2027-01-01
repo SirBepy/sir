@@ -9,10 +9,13 @@ interface BriefReply {
   brief: { task?: string; goal?: string; done_when?: string } | null;
 }
 
+const MAX_FAILED_READS = 3;
+
 export class SubBriefSource {
   private id: string | null = null;
   private brief: SubBrief | null = null;
   private readonly nullRetried = new Set<string>();
+  private readonly failures = new Map<string, number>();
   private disposed = false;
 
   constructor(private readonly onRead: () => void) {}
@@ -35,8 +38,11 @@ export class SubBriefSource {
           this.brief = { task: (r.brief.task ?? "").trim(), goal: (r.brief.goal ?? "").trim(), doneWhen: (r.brief.done_when ?? "").trim() };
           this.onRead();
         }, () => {
-          // A failed read (the daemon still booting) clears the id so the next draw asks again.
-          if (this.id === sessionId) this.id = null;
+          // A failed read (the daemon still booting) clears the id so the next draw asks again, a few times only:
+          // a streaming chat redraws often, and a read that keeps failing must not become one call per redraw.
+          const fails = (this.failures.get(sessionId) ?? 0) + 1;
+          this.failures.set(sessionId, fails);
+          if (this.id === sessionId && fails < MAX_FAILED_READS) this.id = null;
         });
     }
     return this.brief;
