@@ -26,6 +26,14 @@ import { capture, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, waitForPaneSe
 // the next release's entry never turns this spec red.
 const VERSIONS = [...readFileSync(path.join(process.cwd(), "src", "changelog", "entries.ts"), "utf8").matchAll(/^ {4}version: "([^"]+)"/gm)].map((m) => m[1]!);
 const [LATEST, PREVIOUS] = VERSIONS as [string, string];
+/** Each release's text, keyed by version: a card starts with an 8-space `icon:` line, a change's own picture is a 12-space `image:` line. */
+const CHUNKS = readFileSync(path.join(process.cwd(), "src", "changelog", "entries.ts"), "utf8")
+  .split(/^ {4}version: "/m).slice(1)
+  .map((chunk) => ({ version: chunk.split('"')[0]!, cards: (chunk.match(/^ {8}icon: /gm) ?? []).length, changeShots: /^ {12}image: /m.test(chunk) }));
+/** The newest release with more than one card. */
+const MULTI_CARD = CHUNKS.find((c) => c.cards > 1)!.version;
+/** The newest release with a fourth card and a change that carries its own picture. */
+const GRID_WITH_SHOT = CHUNKS.find((c) => c.cards > 3 && c.changeShots)!.version;
 const stepBack = (v: string): string => { const [a, b, c] = v.split(".").map(Number); return `${a}.${b}.${Math.max(0, c! - 1)}`; };
 
 async function mountEmpty(page: Page, opts: { lastSeen: string | null; running: string }): Promise<void> {
@@ -196,12 +204,11 @@ test.describe("What's new on the empty session screen", () => {
     expect(await pickerButton(page).evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
     expect(await pickerButton(page).evaluate((el) => getComputedStyle(el).borderTopColor)).toBe("rgba(0, 0, 0, 0)");
 
-    // The layout cases below need a release with a fourth card (the newest may be a three-card patch),
-    // so the picker moves to the newest release that has one, as a person would.
-    for (const version of VERSIONS.slice(1)) {
-      if ((await panel(page).locator(".wn-card").count()) > 3) break;
-      await choose(page, version);
-      await expect.poll(() => pickerValue(page)).toBe(version);
+    // The layout cases below need a release with a fourth card and a change with its own picture (the newest
+    // may be a small patch), so the picker moves to the newest release that has both, as a person would.
+    if (GRID_WITH_SHOT !== LATEST) {
+      await choose(page, GRID_WITH_SHOT);
+      await expect.poll(() => pickerValue(page)).toBe(GRID_WITH_SHOT);
       await waitForPaneSettled(page);
     }
 
@@ -374,6 +381,14 @@ test.describe("What's new on the empty session screen", () => {
     await mountEmpty(page, { lastSeen: stepBack(LATEST), running: LATEST });
     await expect(panel(page)).toBeVisible();
     await waitForPaneSettled(page);
+    // Stacking needs two cards and the newest may be a one-card patch, so the picker (the bottom sheet at
+    // this width) moves to the newest release with two.
+    if (MULTI_CARD !== LATEST) {
+      await pickerButton(page).click();
+      await page.locator(`.ccs-row[data-i="${VERSIONS.indexOf(MULTI_CARD)}"]`).click();
+      await expect.poll(() => pickerValue(page)).toBe(MULTI_CARD);
+      await waitForPaneSettled(page);
+    }
     const boxes = await panel(page).locator(".wn-card").evaluateAll((els) => els.map((el) => el.getBoundingClientRect()));
     expect(boxes.length).toBeGreaterThan(1);
     expect(boxes[1]!.top).toBeGreaterThan(boxes[0]!.bottom - 1);
