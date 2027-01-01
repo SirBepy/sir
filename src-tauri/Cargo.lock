@@ -1062,7 +1062,7 @@ dependencies = [
 
 [[package]]
 name = "claude-conductor"
-version = "0.2.191"
+version = "0.2.192"
 dependencies = [
  "anyhow",
  "axum",
