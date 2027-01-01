@@ -37,7 +37,6 @@ function template() {
           ${navRow("Notifications", "ph-bell", () => nav("settings-notifications"))}
           ${navRow("Voice & dictation", "ph-microphone", () => nav("settings-voice"))}
           ${desktop ? navRow("Spoken asks", "ph-speaker-high", () => nav("settings-speech")) : ""}
-          ${navRow("Characters", "ph-smiley", () => nav("settings-characters"))}
         </div>
 
         <div class="kit-section">

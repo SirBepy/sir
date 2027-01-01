@@ -658,7 +658,7 @@ pub(crate) fn register_held_row(
         false,
     );
     crate::daemon::session_registration::register_new_session(
-        state, &sid, &spec.cwd, &spec.model, &spec.effort, &account, &now, auto_accept, None, false,
+        state, &sid, &spec.cwd, &spec.model, &spec.effort, &account, &now, auto_accept, false,
     );
     if let Some(n) = name {
         state.registry.set_name(&sid, n.to_string());

@@ -1,5 +1,5 @@
 // A project's own configuration, opened from the dashboard's menus as popups
-// in the shared modal host: rename, character whitelist, project settings
+// in the shared modal host: rename, project settings
 // (model, effort, account, tickets, connectors) and folder mapping.
 import { html, render, type TemplateResult } from "lit-html";
 import { closeHostCard, modalCardSlot, presentHostCard, setBackdropCancel } from "../../../shared/modal";
@@ -14,7 +14,6 @@ import { state } from "../state";
 import type { DashMode } from "./dash-parts";
 import { openDashboardPage } from "./dashboard-page";
 import { forgetTargets, mountDraftDashboard, unmountDraftDashboard } from "./draft-dashboard";
-import { renderCharacterPick } from "./project-config/character-pick";
 import { renderProjectSettings } from "./project-config/project-settings";
 import { renderFolderMapping } from "./project-config/folder-mapping";
 
@@ -35,10 +34,6 @@ function openPopup(title: string, cwd: string, fill: (body: HTMLElement, close: 
     const body = slot.querySelector<HTMLElement>(".pd-config-body");
     if (body) void fill(body, close);
   });
-}
-
-export function openCharacterModal(cwd: string): void {
-  openPopup("Character", cwd, (body) => renderCharacterPick(body, cwd));
 }
 
 export function openProjectSettingsModal(cwd: string): void {

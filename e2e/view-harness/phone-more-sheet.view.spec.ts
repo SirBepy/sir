@@ -21,7 +21,6 @@ const invoke = (model?: string) => {
   return {
     ...SESSIONS_BASE_INVOKE,
     list_instances: sessions, get_active_sessions: sessions,
-    list_session_characters: {},
     get_project_icon: null,
     get_project_tech: null,
     list_accounts: [

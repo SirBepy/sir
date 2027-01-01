@@ -10,7 +10,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-vi.mock("../src/shared/projects.ts", () => ({ hydrateCharacterAvatars: vi.fn(async () => {}), hydrateProjectTechIcons: vi.fn(async () => {}) }));
+vi.mock("../src/shared/projects.ts", () => ({ hydrateProjectTechIcons: vi.fn(async () => {}) }));
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn(async () => undefined) }));
 vi.mock("../src/shared/ipc.ts", () => ({ invoke: invokeMock }));
 

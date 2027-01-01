@@ -25,7 +25,6 @@ const PHONE_ONLY = {
   get_history_meta: "usage-history.ts persistence: only the phone keeps a usage history cache; the desktop reads the database over its pipe",
   new_session_bundle: "new-session-cache.ts remoteRead: behind isRemote(); the desktop reads each entry directly",
   request_live_usage_refresh: "api.ts refreshUsageLive: the isTauri() branch above it calls poll_now instead",
-  resolve_voiceline: "remote-voiceline.ts: mirrors voicelines onto a remote client; the desktop plays them natively",
   create_project_folder: "add-project.ts: the isRemote() branch; the desktop uses its native folder picker",
   set_push_show_chat_name: "notifications.ts: the phone's own switch, behind isRemote(); the desktop saves it with settings",
   set_feed_kind: "feed-kind-write.ts: the isRemote() branch; the desktop writes the setting with updateSettings",

@@ -11,7 +11,7 @@ import "./favorites-strip.css";
 import { escapeHtml } from "../../shared/escape-html";
 import { isAnyModalOpen } from "../../shared/modal-input-lock";
 import { basename } from "../../shared/path-utils";
-import { renderAvatar, renderGroupFace, hydrateCharacterAvatars, hydrateProjectTechIcons } from "../../shared/projects";
+import { renderAvatar, renderGroupFace, hydrateProjectTechIcons } from "../../shared/projects";
 import { isRemote } from "../../shared/transport";
 import { projectGroupsData } from "./new-session-cache";
 import { readFavorites, resolveFavoriteSlot } from "./project-favorites";
@@ -103,7 +103,6 @@ export function showFavoritesStrip(onPick: (slot: number) => void): void {
   place(strip);
   document.body.appendChild(strip);
   void hydrateProjectTechIcons(strip).catch(() => {});
-  void hydrateCharacterAvatars(strip).catch(() => {});
 }
 
 export function hideFavoritesStrip(): void {

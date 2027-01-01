@@ -22,7 +22,7 @@ async function openDraft(page: Page, phone: boolean): Promise<void> {
     await flow.launchNewSession(
       pane,
       { path: "C:/Projects/alpha", name: "Alpha" },
-      { model: "claude-opus-5", effort: "high", accountId: null, characterId: null, autoAccept: true },
+      { model: "claude-opus-5", effort: "high", accountId: null, autoAccept: true },
     );
   });
   await page.locator("#session-pane .session-composer .composer-textarea").waitFor();

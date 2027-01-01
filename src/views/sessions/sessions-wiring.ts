@@ -2,12 +2,9 @@ import { selectSession, updateHeaderAvatarStatus } from "./active-session";
 import { carrySessionSettings, changeAccountForSession, refreshFrozenLimitStrip } from "./active-session-account";
 import { state, setActiveSession, loadLastSelectedSession } from "./state";
 import { updateThinkingBar } from "./session-thinking-bar";
-import { paneEmptyStateHtml, isSubchat } from "./sessions-helpers";
+import { paneEmptyStateHtml } from "./sessions-helpers";
 import { syncHeaderName } from "./session-header";
 import { syncChats, refreshSessions } from "./sidebar";
-import { loadSessionCharacters } from "./session-characters";
-import { resetCharacterCaches } from "../../shared/characters";
-import { api } from "../../shared/api";
 import { rateLimitBanner, isBlocked } from "../../shared/chat/rate-limit-banner";
 import { mountUsageDials } from "./usage-dials";
 import { sessionEvents } from "../../shared/chat/event-store";
@@ -104,10 +101,9 @@ export function wireRateLimitBanner(
   return teardownUsageDials;
 }
 
-/** Subscribes to settings-changed (re-resolve session hero assignments) and
+/** Subscribes to settings-changed (re-read the main-chat pointers) and
  * daemon-status-changed (stall-timer arm/disarm + resync + restore-on-
- * reconnect), plus the two transport-seam character events that carry the same
- * refresh over the wire (desktop and remote alike, since todo 947); returns a
+ * reconnect); returns a
  * dispose function. Stall-timer arm/disarm
  * are threaded in from sessions.ts rather than duplicated here. */
 export async function wireDaemonStatusListeners(
@@ -120,12 +116,10 @@ export async function wireDaemonStatusListeners(
   let unlistenDaemonStatus: (() => void) | null = null;
   let unlistenSettingsChanged: (() => void) | null = null;
   if (ev?.listen) {
-    // Re-resolve session hero assignments whenever a character changes
-    // (ensure on appearance, manual pick, or re-roll), then repaint the sidebar.
     unlistenSettingsChanged = await ev.listen("settings-changed", async () => {
       if (state.mountId !== myMount) return;
       // A project's main-chat pointer is part of the settings the daemon just saved.
-      await Promise.all([loadSessionCharacters(), loadProjectMainChats()]);
+      await loadProjectMainChats();
       if (state.mountId !== myMount) return;
       syncChats();
     });
@@ -166,35 +160,6 @@ export async function wireDaemonStatusListeners(
     });
   }
 
-  // The `ev` listeners above are Tauri-only: `sessions.ts` reads
-  // `window.__TAURI__?.event`, which is undefined in a remote browser, so the
-  // phone gets NO character refresh from them and keeps the character map it
-  // loaded at mount. These two go through the transport seam instead. The daemon
-  // publishes them from `set_settings` (a desktop-side (re)assignment) and from
-  // `invalidate_characters_cache` (new/re-arted artwork on disk).
-  //
-  // Now live on desktop too (todo 947): `daemon_link/mod.rs` forwards both names,
-  // so a Tauri window gets this refresh as well as `settings-changed` above - the
-  // one case that matters is the detached Chats window, which is a second Tauri
-  // realm with no other path to hear about a catalogue invalidation. The
-  // assignment half is a same-tick double refresh on the main sidebar
-  // (`settings-changed` fires it too); accepted as cheap rather than suppressed.
-  const refreshCharacters = async (artworkChanged: boolean): Promise<void> => {
-    if (state.mountId !== myMount) return;
-    if (artworkChanged) resetCharacterCaches();
-    await loadSessionCharacters();
-    if (state.mountId !== myMount) return;
-    syncChats();
-  };
-  const unlistenSessionChars = await getTransport().listen(
-    "session-characters-changed",
-    () => { void refreshCharacters(false); },
-  );
-  const unlistenCharacters = await getTransport().listen(
-    "characters-changed",
-    () => { void refreshCharacters(true); },
-  );
-
   // The pointer is also re-read on the daemon's mode nudge (a flip, a new main chat,
   // a close), the one signal a phone gets, since it has no `settings-changed`. Whatever
   // re-read it repaints the sidebar's Main chats group and the open draft's slot.
@@ -211,8 +176,6 @@ export async function wireDaemonStatusListeners(
   return () => {
     if (unlistenDaemonStatus) { try { unlistenDaemonStatus(); } catch { /* ignore */ } }
     if (unlistenSettingsChanged) { try { unlistenSettingsChanged(); } catch { /* ignore */ } }
-    try { unlistenSessionChars(); } catch { /* ignore */ }
-    try { unlistenCharacters(); } catch { /* ignore */ }
     try { unlistenMainChats(); } catch { /* ignore */ }
     stopMainChatsRepaint();
   };
@@ -221,12 +184,11 @@ export async function wireDaemonStatusListeners(
 /** Defines syncInstances and subscribes it to instances-changed and
  * scheduled-items-changed, plus a low-frequency poll fallback for the lossy
  * daemon->app notifier. Returns the poll timer handle for teardownState to
- * clear. `ensuredSessionIds` is sessions.ts's set, threaded in not imported. */
+ * clear. */
 export async function wireInstancesChangedListener(
   ev: TauriEventApi,
   pane: HTMLElement,
   myMount: number,
-  ensuredSessionIds: Set<string>,
 ): Promise<(() => void) | null> {
   const syncInstances = async (): Promise<void> => {
     if (state.mountId !== myMount) return;
@@ -256,21 +218,6 @@ export async function wireInstancesChangedListener(
       } finally {
         thaw();
       }
-      if (state.mountId !== myMount) return;
-    }
-
-    // Ensure every newly-appeared live session gets a character assigned.
-    // Track ensured ids so we don't re-call on every subsequent event.
-    // A sub has no sounds of its own, so it takes no character from the pool.
-    const liveSessions = state.sessions.filter((s) => !s.ended_at && !s.end_reason && !isSubchat(s));
-    const newOnes = liveSessions.filter((s) => !ensuredSessionIds.has(s.session_id));
-    if (newOnes.length > 0) {
-      for (const s of newOnes) {
-        ensuredSessionIds.add(s.session_id);
-      }
-      await Promise.all(newOnes.map((s) => api.ensureSessionCharacter(s.session_id).catch(() => null)));
-      if (state.mountId !== myMount) return;
-      await loadSessionCharacters();
       if (state.mountId !== myMount) return;
     }
 

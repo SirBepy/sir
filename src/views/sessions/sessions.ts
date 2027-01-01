@@ -87,12 +87,6 @@ export {
   closeFocusedChat,
 } from "./session-controls";
 
-/** Session ids for which we have already called ensureSessionCharacter this
- * runtime. Prevents redundant IPC chatter on every instances-changed event.
- * Cleared on unmount so a fresh mount re-ensures any sessions that appeared
- * while the view was hidden. */
-const _ensuredSessionIds = new Set<string>();
-
 // The wire* listener-setup functions live in sessions-wiring.ts, the
 // cold-start sequence (setup indicator, stall timer, initial fetch, restore)
 // lives in sessions-initial-load.ts, and the shared teardown between this
@@ -105,7 +99,6 @@ export async function renderSessionsView(root: HTMLElement): Promise<() => void>
   // Reset state on each mount; bump mountId so any pending async work from
   // a prior mount sees a stale id and bails.
   const myMount = resetState();
-  _ensuredSessionIds.clear();
   loadAndRestorePendingSession();
   loadAndRestoreParkedDrafts();
 
@@ -251,7 +244,7 @@ export async function renderSessionsView(root: HTMLElement): Promise<() => void>
   const teardownDaemonStatusListeners = await wireDaemonStatusListeners(
     ev, pane, myMount, armSetupStallTimer, disarmSetupStallTimer,
   );
-  setInstancesPollTimer(await wireInstancesChangedListener(ev, pane, myMount, _ensuredSessionIds));
+  setInstancesPollTimer(await wireInstancesChangedListener(ev, pane, myMount));
   setChatHeartbeatDispose(wireChatRecoveryHeartbeat(myMount));
 
   let unlistenDragEnter: (() => void) | null = null;

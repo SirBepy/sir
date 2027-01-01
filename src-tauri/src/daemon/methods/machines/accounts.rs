@@ -303,7 +303,6 @@ mod tests {
             avatar: crate::types::Avatar::None,
             created_at: "2026-09-05T00:00:00Z".into(),
             last_active_at: None,
-            whitelist: Default::default(),
             preferred_account_id: None,
             last_worktree_path: None,
             last_start_folder_rel: None,

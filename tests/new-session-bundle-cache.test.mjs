@@ -14,7 +14,6 @@ vi.mock("../src/shared/api.ts", () => ({
     listProjects: () => invoke("list_projects"),
     listAccounts: () => invoke("list_accounts"),
     resolveProjectAccount: (cwd) => invoke("resolve_project_account", { cwd }),
-    resolveWhitelistCharacters: () => Promise.resolve([]),
   },
 }));
 

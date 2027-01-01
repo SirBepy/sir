@@ -50,7 +50,7 @@ test.describe("shipped release card, phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
 
   test("a tap opens the What's new lines and nothing overflows 390px", async ({ page }) => {
-    await mountViewPhone(page, { view: "sessions", invoke: { ...invoke(), list_session_characters: {}, get_project_icon: null, get_project_tech: null } });
+    await mountViewPhone(page, { view: "sessions", invoke: { ...invoke(), get_project_icon: null, get_project_tech: null } });
     await openChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
     const row = page.locator("#session-pane .cdash-left .fd-row");

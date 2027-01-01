@@ -12,7 +12,7 @@ import { showView } from "../shared/navigation";
 /** Shape of the `open_chats_new_chat`/`take_pending_new_chat` IPC payload
  * (Rust's `ipc::window::PendingNewChat`, serde camelCase). Carries the full
  * new-chat `SessionConfig` - not just model/effort - so account,
- * auto-accept, and character picks survive the Chats-window "+" round trip
+ * and auto-accept survive the Chats-window "+" round trip
  * (ai_todo 163). */
 interface PendingNewChatPayload {
   projectPath?: string;
@@ -21,7 +21,6 @@ interface PendingNewChatPayload {
   effort?: string;
   accountId?: string | null;
   autoAccept?: boolean;
-  characterId?: string | null;
 }
 
 /**
@@ -57,7 +56,6 @@ async function applyChatNewRequest(payload: PendingNewChatPayload | undefined): 
       effort: payload.effort ?? "",
       accountId: payload.accountId ?? null,
       autoAccept: payload.autoAccept,
-      characterId: payload.characterId ?? null,
     },
   );
   showView("sessions");

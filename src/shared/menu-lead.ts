@@ -1,7 +1,7 @@
 // The leading button of a view header. The desktop keeps its burger; the phone has none
 // (Joe 2026-12-11: the bottom bar, shared/phone-nav.ts, is the navigation there), so a
 // screen that is a top-level stop draws nothing, and one that hangs off another
-// (Skills and Characters off Settings) draws a way back to its parent instead.
+// (Skills off Settings) draws a way back to its parent instead.
 
 import { html, nothing, type TemplateResult } from "lit-html";
 import { showView } from "./navigation";

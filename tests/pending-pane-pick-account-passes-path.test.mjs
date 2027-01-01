@@ -30,9 +30,8 @@ vi.mock("../src/views/sessions/session-header.ts", () => ({ SessionHeader: vi.fn
 vi.mock("../src/views/sessions/permission-modal.ts", () => ({
   isAutoAccept: vi.fn(),
 }));
-vi.mock("../src/views/sessions/session-characters.ts", () => ({ characterForSession: vi.fn() }));
 vi.mock("../src/shared/projects.ts", () => ({
-  hydrateCharacterAvatars: vi.fn(), hydrateProjectTechIcons: vi.fn(),
+  hydrateProjectTechIcons: vi.fn(),
 }));
 
 const { renderPendingPane } = await import("../src/views/sessions/pending-pane.ts");

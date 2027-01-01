@@ -10,7 +10,6 @@ vi.mock("../src/shared/ipc.ts", () => ({ invoke: vi.fn(async () => true) }));
 vi.mock("../src/shared/transport.ts", () => ({ isRemote: () => false }));
 vi.mock("../src/views/sessions/sidebar.ts", () => ({ syncChats: vi.fn(), refreshSessions: vi.fn(async () => {}) }));
 vi.mock("../src/views/sessions/sessions-wiring.ts", () => ({ refreshPaneEmptyState: vi.fn() }));
-vi.mock("../src/views/sessions/session-characters.ts", () => ({ loadSessionCharacters: vi.fn(async () => {}) }));
 vi.mock("../src/views/sessions/session-thinking-bar.ts", () => ({ updateThinkingBar: vi.fn() }));
 vi.mock("../src/shared/chat/rate-limit-banner.ts", () => ({ rateLimitBanner: { update: vi.fn() } }));
 vi.mock("../src/views/sessions/active-session.ts", () => ({ selectSession: vi.fn(async () => {}) }));

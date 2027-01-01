@@ -1,7 +1,5 @@
 import { invoke } from "../../shared/ipc";
-import { api } from "../../shared/api";
 import { state } from "./state";
-import { characterForSession } from "./session-characters";
 import { askConfirm } from "../../shared/confirm";
 import { showToast } from "../../shared/toast";
 import { ensureProjectMainChats, isPointedMainChat, mainChatTitle } from "./project-main-chats";
@@ -32,8 +30,8 @@ export function closeNeedsConfirm(sessionId: string): boolean {
 
 /** True when this is a main chat with a sub still running. The daemon holds such
  *  a close and asks on a card (wait for them, close them too, keep it open), so a
- *  caller must not start an irreversible close UI (the row's exit animation, the
- *  character's death cue) before that answer. Finished subs do not count. A put-away
+ *  caller must not start an irreversible close UI (the row's exit animation)
+ *  before that answer. Finished subs do not count. A put-away
  *  is held the same way: the chat does not die. */
 export function closeNeedsApproval(sessionId: string): boolean {
   if (closeIsPutAway(sessionId)) return true;
@@ -95,14 +93,6 @@ export type CloseVia =
 async function performClose(sessionId: string, via: CloseVia): Promise<boolean> {
   const sess = state.sessions.find((s) => s.session_id === sessionId);
   const putAway = closeIsPutAway(sessionId);
-  // Closing cue: play the session character's "death" slot (best-effort;
-  // per-slot toggle + mute enforced in the Rust command). Not while the close
-  // may be held: the chat is not dying yet.
-  if (sess && !closeNeedsApproval(sessionId)) {
-    // A sub has no sounds of its own, so closing one is silent.
-    const charId = sess.subchat_of ? null : characterForSession(sess);
-    if (charId) void api.playCharacterSlot(charId, "death").catch(() => { /* best-effort */ });
-  }
   try {
     // True when the daemon held the close for Joe's answer on the card, or put the chat away.
     // The chat is then still open, so nothing below may treat it as closed.

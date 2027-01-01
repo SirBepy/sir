@@ -15,7 +15,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -35,7 +34,6 @@ pub(crate) const MAX_CHANGES: usize = 64;
 const MAX_VALUE_BYTES: usize = 256 * 1024;
 
 pub fn register(router: &mut Router, state: Arc<DaemonState>) {
-    super::asset_sync::register(router, state.clone());
     // Machine-only (M in the transport table).
     router.register("settings_sync", move |params, ctx| {
         let state = state.clone();
@@ -69,11 +67,6 @@ pub struct SyncState {
     /// when no stamp moved. Per peer, so one that keeps refusing does not make every
     /// unrelated save resend full state to the others.
     resend: Mutex<HashSet<String>>,
-    /// Peers a character-file pull (`asset_sync`) is running for: one at a time each.
-    pulling: Mutex<HashSet<String>>,
-    /// When each peer's last successful pull ended: another one inside
-    /// [`PULL_COOLDOWN`] is skipped (every settings push from a peer asks for one).
-    pulled_at: Mutex<HashMap<String, Instant>>,
     /// The newest change per (sender, key) received, for redelivery to the app.
     received: Mutex<BTreeMap<(String, String), Change>>,
     /// Peers whose changes are being refused over a clock difference, in either
@@ -93,17 +86,12 @@ struct SkewFlags {
     ours_refused_there: bool,
 }
 
-/// Least time between two character-file pulls from one peer, unless the last failed.
-const PULL_COOLDOWN: Duration = Duration::from_secs(30);
-
 impl Default for SyncState {
     fn default() -> Self {
         Self {
             first_push: AtomicBool::new(true),
             last_sent: Mutex::new(Vec::new()),
             resend: Mutex::new(HashSet::new()),
-            pulling: Mutex::new(HashSet::new()),
-            pulled_at: Mutex::new(HashMap::new()),
             received: Mutex::new(BTreeMap::new()),
             skew: Mutex::new(HashMap::new()),
         }
@@ -111,16 +99,6 @@ impl Default for SyncState {
 }
 
 impl SyncState {
-    /// True when the caller may run a pull for `machine_id` now: none is running and
-    /// the last good one is not recent. The caller ends it with [`PullGuard`].
-    pub(super) fn begin_pull(self: &Arc<Self>, machine_id: &str) -> Option<PullGuard> {
-        let recent = self.pulled_at.lock().unwrap_or_else(|e| e.into_inner()).get(machine_id).is_some_and(|t| t.elapsed() < PULL_COOLDOWN);
-        if recent || !self.pulling.lock().unwrap_or_else(|e| e.into_inner()).insert(machine_id.to_string()) {
-            return None;
-        }
-        Some(PullGuard { sync: self.clone(), machine_id: machine_id.to_string(), ok: false })
-    }
-
     /// Notes whether `peer`'s changes (`incoming`) or this machine's (`!incoming`) are
     /// being refused over a clock difference. True only when that is newly the case,
     /// so the caller logs it once and not on every exchange.
@@ -170,29 +148,6 @@ impl SyncState {
             by_sender.entry(from.clone()).or_default().push(change.clone());
         }
         by_sender.into_iter().collect()
-    }
-}
-
-/// Holds a peer's pull slot; dropping it (a panic included) frees the slot, and
-/// [`PullGuard::succeeded`] starts the cooldown.
-pub(super) struct PullGuard {
-    sync: Arc<SyncState>,
-    machine_id: String,
-    ok: bool,
-}
-
-impl PullGuard {
-    pub(super) fn succeeded(&mut self) {
-        self.ok = true;
-    }
-}
-
-impl Drop for PullGuard {
-    fn drop(&mut self) {
-        self.sync.pulling.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.machine_id);
-        if self.ok {
-            self.sync.pulled_at.lock().unwrap_or_else(|e| e.into_inner()).insert(self.machine_id.clone(), Instant::now());
-        }
     }
 }
 
@@ -295,11 +250,6 @@ pub(crate) fn handle_exchange(state: &Arc<DaemonState>, ctx: &ConnectionContext,
     let changes = sanitize(req.changes, from)?;
     let skewed = note_incoming_skew(state, from, &changes);
     deliver_to_app(state, from, &changes);
-    // A peer that just sent settings has us switched on at its end, so its character
-    // files are ours to fetch now, even if our own link to it has been up for hours.
-    if let Some(peer) = registry.peer(from) {
-        super::asset_sync::spawn_pull(state, &peer);
-    }
     // `clock_skew` tells the sender its stamps were refused here, so it can show why its
     // edits do not arrive (it cannot tell from a plain `ok`).
     let mut out = json!({ "ok": true, "clock_skew": skewed });
@@ -358,9 +308,6 @@ fn push_targets(peers: Vec<PeerMachine>, stamps_moved: bool, resend: &HashSet<St
 pub(super) async fn on_connect(state: &Arc<DaemonState>, peer: &PeerMachine) {
     let Some(registry) = state.machines.get() else { return };
     if registry.sync_settings(&peer.machine_id) {
-        // Character files first into the background: a pull outlasts the link's
-        // frame loop, which is waiting on this call.
-        super::asset_sync::spawn_pull(state, peer);
         exchange(state, peer, outgoing_for(&local_state(state), &peer.machine_id), true).await;
     }
 }
@@ -705,19 +652,6 @@ mod tests {
         assert_eq!(ids(push_targets(vec![peer("mac"), peer("lap")], false, &owed)), ["mac"], "an unrelated save resends to the failed peer only");
         assert_eq!(ids(push_targets(vec![peer("mac"), peer("lap")], true, &owed)), ["mac", "lap"], "a moved stamp goes to everyone");
         assert!(push_targets(vec![peer("lap")], false, &HashSet::new()).is_empty());
-    }
-
-    #[test]
-    fn a_peers_pull_slot_is_single_and_a_good_pull_starts_a_cooldown_but_a_failed_one_does_not() {
-        let sync = Arc::new(SyncState::default());
-        let first = sync.begin_pull("mac").expect("free");
-        assert!(sync.begin_pull("mac").is_none(), "one pull at a time per peer");
-        assert!(sync.begin_pull("other").is_some(), "another peer is independent");
-        drop(first); // failed or panicked: no success recorded
-        let mut again = sync.begin_pull("mac").expect("a failed pull is retried at once");
-        again.succeeded();
-        drop(again);
-        assert!(sync.begin_pull("mac").is_none(), "right after a good pull, wait out the cooldown");
     }
 
     #[test]

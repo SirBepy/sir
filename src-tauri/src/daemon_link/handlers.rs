@@ -291,29 +291,9 @@ pub(super) fn handle_job_defaults_set(app: &tauri::AppHandle, params: serde_json
     });
 }
 
-/// The daemon assigned a character to a session created on the remote
-/// (phone/browser) transport, where there is no app-process Tauri command to
-/// do this in-process (ipc/characters.rs's `ensure_session_character`).
-/// Mirrors `handle_project_created` above.
-pub(super) fn handle_session_character_assigned(app: &tauri::AppHandle, params: serde_json::Value) {
-    use tauri::Manager;
-    if let (Some(session_id), Some(character_id)) = (
-        params.get("session_id").and_then(|v| v.as_str()),
-        params.get("character_id").and_then(|v| v.as_str()),
-    ) {
-        let state = app.state::<crate::state::AppState>();
-        let mut settings_guard = state.settings.lock().unwrap();
-        settings_guard.session_characters.insert(session_id.to_string(), character_id.to_string());
-        settings_guard.bump_generation();
-        let snapshot = settings_guard.clone();
-        drop(settings_guard);
-        crate::settings::persist(app, &snapshot);
-    }
-}
-
 /// The daemon spawned the singleton Jarvis session (ensure_jarvis_session,
 /// todo 272) and updated its own in-memory settings cache for an instant read.
-/// Mirrors `handle_session_character_assigned` above.
+/// Mirrors `handle_project_created` above.
 pub(super) fn handle_jarvis_session_created(app: &tauri::AppHandle, params: serde_json::Value) {
     use tauri::Manager;
     if let Some(session_id) = params.get("session_id").and_then(|v| v.as_str()) {

@@ -17,7 +17,7 @@ function scheduledNewChat(over: Record<string, unknown> = {}): Record<string, un
     id: "sched-1",
     kind: {
       type: "new_chat", cwd: "C:/Projects/alpha", model: "sonnet", effort: "high",
-      account_id: null, placeholder_id: "unset", character_id: null, auto_accept: true,
+      account_id: null, placeholder_id: "unset", auto_accept: true,
     },
     prompt: "hello",
     fire_at: "2026-08-06T10:00:00Z",

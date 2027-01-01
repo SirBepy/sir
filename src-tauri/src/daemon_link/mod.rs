@@ -225,26 +225,13 @@ fn spawn_pending_prompt_poll(app_handle: tauri::AppHandle) {
 /// see a stale snapshot for the lifetime of an already-connected session,
 /// despite `settings_cache`'s doc comment claiming "on every change". Call
 /// this from every app-side chokepoint that persists a settings mutation the
-/// daemon cares about (`save_settings`, `set_default_account`, character
-/// assignment, and every project mutation in `ipc::projects`).
+/// daemon cares about (`save_settings`, `set_default_account`, and every project mutation in `ipc::projects`).
 /// No-op (logged) if the daemon isn't connected yet - the next successful
 /// handshake will push the latest snapshot anyway.
 pub async fn push_settings_to_daemon(state: &crate::state::AppState, settings: &crate::types::Settings) {
     if let Some(client) = state.client().await {
         if let Err(e) = client.push_settings(settings).await {
             log::warn!("push_settings (post-save) failed: {e}");
-        }
-    }
-}
-
-/// Drop the daemon process's own `characters::cache`, which serves every remote
-/// client's `list_characters` / `character_asset_url`. Paired with the app-side
-/// `characters::cache::invalidate()` in `ipc::invalidate_characters_cache`.
-/// No-op (logged) if the daemon isn't connected - its cache is empty anyway then.
-pub async fn invalidate_daemon_characters_cache(state: &crate::state::AppState) {
-    if let Some(client) = state.client().await {
-        if let Err(e) = client.invalidate_characters_cache().await {
-            log::warn!("invalidate_characters_cache (daemon) failed: {e}");
         }
     }
 }
@@ -440,14 +427,13 @@ async fn handle_daemon_notification(app: &tauri::AppHandle, method: &str, params
         "ram_warning" => {
             let _ = app.emit("ram-warning", params);
         }
-        // Character turn sound: the daemon fires this, always through its notify
+        // Turn sound: the daemon fires this, always through its notify
         // gate (`daemon::notify_gate`), when a chat finishes a turn (done /
         // plain-text question), surfaces a question card, or a Claude Code hook
         // from an outside session reports one. We
-        // map it to the existing notification path so it resolves the session
-        // character + slot and respects mute/meeting/per-slot gating.
+        // map it to the existing notification path so it plays the configured
+        // rule and respects mute/meeting gating.
         "turn_sound" => {
-            let session_id = params.get("session_id").and_then(|v| v.as_str()).map(|s| s.to_string());
             let cwd = params.get("cwd").and_then(|v| v.as_str()).map(|s| s.to_string());
             let kind = match params.get("awaiting").and_then(|v| v.as_str()) {
                 Some("done") => Some(crate::notifications::NotifKind::WorkFinished),
@@ -460,8 +446,6 @@ async fn handle_daemon_notification(app: &tauri::AppHandle, method: &str, params
                     app,
                     kind,
                     crate::notifications::NotifContext { name, percent: None, ..Default::default() },
-                    session_id.as_deref(),
-                    cwd.as_deref(),
                 );
             }
         }
@@ -504,24 +488,6 @@ async fn handle_daemon_notification(app: &tauri::AppHandle, method: &str, params
         "project_mcp_servers_set" => handlers::handle_project_mcp_servers_set(app, params),
         "repo_groups_set" => handlers::handle_repo_groups_set(app, params),
         "job_defaults_set" => handlers::handle_job_defaults_set(app, params),
-        "session_character_assigned" => handlers::handle_session_character_assigned(app, params),
-        // Desktop-side character (re)assignment (`set_settings` diffing
-        // `session_characters`) and catalogue invalidation
-        // (`invalidate_characters_cache`). Pure forward: `sessions-wiring.ts`'s two
-        // transport-seam listeners already carry these to the phone; this arm makes
-        // the same refresh reach every Tauri window too, including the detached
-        // Chats window, which previously kept serving stale icon data URLs until
-        // reload (todo 947). The assignment half also still fires `settings-changed`
-        // from `persist`, so a Tauri window's main sidebar now runs
-        // loadSessionCharacters()+renderSidebar() twice per change - cheap, and
-        // accepted rather than suppressed.
-        "session_characters_changed" => { let _ = app.emit("session-characters-changed", params); }
-        // Also from a character-file pull from a paired machine (`machines::asset_sync`):
-        // this process keeps its own copy of the list, which the daemon cannot drop.
-        "characters_changed" => {
-            crate::characters::cache::invalidate();
-            let _ = app.emit("characters-changed", params);
-        }
         "jarvis_session_created" => handlers::handle_jarvis_session_created(app, params),
         "push_show_chat_name_set" => handlers::handle_push_show_chat_name_set(app, params),
         "feed_kind_set" => handlers::handle_feed_kind_set(app, params),

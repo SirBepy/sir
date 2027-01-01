@@ -16,12 +16,6 @@ export interface SectionMatch {
 
 const GROUP_ORDER: readonly SettingsGroup[] = ["Look & sound", "Chats", "Accounts", "System"];
 
-/** Pages that are not sections of their own but light one up in the sidebar. */
-const PARENT_SECTION: Record<string, string> = {
-  characters: "settings-characters",
-  "character-detail": "settings-characters",
-};
-
 function words(query: string): string[] {
   return query.trim().toLowerCase().split(/\s+/).filter(Boolean);
 }
@@ -47,10 +41,9 @@ export function matchSections(query: string, pages: readonly SettingsPage[] = SE
   return out;
 }
 
-/** The section a view lights up in the sidebar: its own, its parent's, or none. */
+/** The section a view lights up in the sidebar: its own, or none. */
 export function sectionFor(view: string): string | null {
-  if (SETTINGS_PAGES.some((p) => p.route === view)) return view;
-  return PARENT_SECTION[view] ?? null;
+  return SETTINGS_PAGES.some((p) => p.route === view) ? view : null;
 }
 
 export interface SettingsNav {

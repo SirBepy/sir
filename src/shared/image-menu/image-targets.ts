@@ -14,7 +14,7 @@ export interface ImageRef {
 }
 
 const NOT_A_PICTURE = [
-  ".char-avatar", ".cc-char-icon", ".cc-modal-pick-icon", ".wle-char-icon", ".proj-face img",
+  ".proj-face img",
   "[data-no-image-menu]",
 ].join(", ");
 

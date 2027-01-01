@@ -11,8 +11,8 @@
 import { test, expect, type Page } from "@playwright/test";
 import { capture, fireEvent, mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
 
-// Joe 2026-11-17: a project's main chat is drawn as the project, with no character, so
-// its header drops the character and the chat name ("main chat of <project>") and shows the
+// Joe 2026-11-17: a project's main chat is drawn as the project, so
+// its header drops the chat name ("main chat of <project>") and shows the
 // project's face and name. Every other chat keeps today's header.
 
 const MAIN = sessionInstance({ session_id: "main", name: "Main of the project", pid: 201, cwd: "C:/Projects/rodge", project_id: "p-rodge" });
@@ -23,8 +23,6 @@ const SESSIONS = [MAIN, PLAIN, SUB];
 const INVOKE = {
   ...SESSIONS_BASE_INVOKE,
   list_instances: SESSIONS, get_active_sessions: SESSIONS,
-  list_session_characters: { main: "ada", plain: "ada" },
-  character_asset_url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAoMBgDTD2qgAAAAASUVORK5CYII=",
   list_subchats_on: ["main"],
   get_project_icon: null,
   get_project_tech: null,
@@ -42,12 +40,11 @@ async function open(page: Page, id: string): Promise<void> {
 const header = (page: Page) => page.locator("#session-pane .session-header");
 
 test.describe("view-harness / header of a project's main chat", () => {
-  test("shows only the project: its face and name, no character, no chat-name line", async ({ page }) => {
+  test("shows only the project: its face and name, no chat-name line", async ({ page }) => {
     await open(page, "main");
     await expect(header(page)).toHaveClass(/is-project-main/);
     await expect(header(page).locator(".meta-proj")).toHaveText("rodge");
     await expect(header(page).locator(".session-header-project-face .proj-face")).toBeVisible();
-    await expect(header(page).locator("img.char-avatar")).toHaveCount(0);
     await expect(header(page).locator(".session-header-avatar")).toHaveCount(0);
     // The chat's name is gone from the screen (the node stays for the title updates).
     await expect(header(page).locator(".title")).toBeHidden();
@@ -91,7 +88,6 @@ test.describe("view-harness / header of a project's main chat", () => {
     await open(page, "plain");
     await expect(header(page)).not.toHaveClass(/is-project-main/);
     await expect(header(page).locator(".session-header-avatar .chat-kind-glyph")).toBeVisible();
-    await expect(header(page).locator("img.char-avatar")).toHaveCount(0);
     await expect(header(page).locator(".title")).toHaveText("Fix the footer");
     await capture(header(page), "session-header-plain-chat");
   });

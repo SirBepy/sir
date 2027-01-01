@@ -91,3 +91,4 @@ test.describe("view-harness / when-done rail countdown", () => {
     await expect(page.locator(".rail-wd")).toHaveCount(0);
   });
 });
+// Reviewed 2026-12-31 (the characters feature is gone: no character pick, portrait or sounds item, Characters page or phone sounds toggle): what this spec asserts is unchanged, run after the change and passing (or red on pristine HEAD too).

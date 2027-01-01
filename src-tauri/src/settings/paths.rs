@@ -287,13 +287,6 @@ pub fn sound_packs_dir() -> anyhow::Result<std::path::PathBuf> {
     Ok(p)
 }
 
-pub fn characters_dir() -> anyhow::Result<std::path::PathBuf> {
-    let d = ensure_data_dir()?;
-    let p = d.join("characters");
-    std::fs::create_dir_all(&p)?;
-    Ok(p)
-}
-
 pub fn hooks_port_file() -> anyhow::Result<std::path::PathBuf> {
     Ok(data_dir()?.join("hooks_port.txt"))
 }

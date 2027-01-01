@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // asserts: src/views/sessions/chat-kind-glyph.ts, src/views/sessions/sidebar-hover-card.ts, src/views/sessions/sidebar-hover-card-html.ts, src/views/history/history-render.ts
 
-// The chat type icon stands wherever a character portrait or initials stood, and the chat's
+// The chat type icon stands wherever a portrait or initials once stood, and the chat's
 // hover card names the model and effort under its title, with no battery and no sub count.
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -145,10 +145,9 @@ describe("a chat's card", () => {
 });
 
 describe("the History list", () => {
-  it("leads a row with its project icon, never a character", () => {
+  it("leads a row with its project icon", () => {
     const list = document.createElement("ul");
     renderList(list, [{ session_id: "h", cwd: "C:/Projects/rodge", title: "Old chat", started_at: 1, ended_at: 2, model: "" }], null);
     expect(list.querySelector("li[data-session-id] > .history-proj-icon")).not.toBeNull();
-    expect(list.querySelector("img.char-avatar, .session-avatar")).toBeNull();
   });
 });

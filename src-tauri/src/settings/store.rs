@@ -129,8 +129,8 @@ pub fn load_with_notice(path: &Path) -> (Settings, Option<String>) {
     if s.poll_interval_secs == 3600 {
         s.poll_interval_secs = 600;
     }
-    // Migrate: drop the legacy projectNotifOverrides map. Replaced by
-    // Avatar::Character on each ProjectConfig in v2 (Characters feature).
+    // Migrate: drop the legacy projectNotifOverrides map (per-project notification
+    // overrides no longer exist).
     s.extra.remove("projectNotifOverrides");
     // Migrate: drop the Playwright MCP Bridge extension's token map. It is
     // credential-shaped, nothing reads it since our own bridge replaced that
@@ -185,7 +185,6 @@ pub fn upsert_project_for_cwd(
         avatar: crate::types::Avatar::None,
         created_at: now.to_string(),
         last_active_at: Some(now.to_string()),
-        whitelist: crate::types::CharacterWhitelist::default(),
         preferred_account_id: None,
         last_worktree_path: None,
         last_start_folder_rel: None,
@@ -243,7 +242,6 @@ pub fn upsert_project_with_id_for_cwd(
         avatar: crate::types::Avatar::None,
         created_at: now.to_string(),
         last_active_at: Some(now.to_string()),
-        whitelist: crate::types::CharacterWhitelist::default(),
         preferred_account_id: None,
         last_worktree_path: None,
         last_start_folder_rel: None,

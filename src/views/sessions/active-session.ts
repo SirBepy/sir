@@ -4,7 +4,6 @@ import { sessionEvents } from "../../shared/chat/event-store";
 import type { Instance } from "../../types/ipc.generated";
 import { isIdleFrozen } from "./sessions-helpers";
 import { state, setActiveSession, windowIdOf } from "./state";
-import { getSettings } from "../../shared/state";
 import {
   projectName,
   sessionSubtitle,
@@ -16,9 +15,7 @@ import {
 import { chatStatusClass } from "./chat-status-class";
 import { PANE_OWNER, holdTranscript, releaseTranscript } from "./transcript-watch";
 import { syncChats } from "./sidebar";
-import { characterForSession } from "./session-characters";
-import { hydrateCharacterAvatars, hydrateProjectTechIcons } from "../../shared/projects";
-import { api } from "../../shared/api";
+import { hydrateProjectTechIcons } from "../../shared/projects";
 import { changeAccountForSession, refreshFrozenLimitStrip } from "./active-session-account";
 import { isAutoAccept, replayPendingPrompt, rehydrateAndReplay, dismissQuestionCard } from "./permission-modal";
 import { snapshotActiveCardDraftIn } from "./permission-modal/question-state";
@@ -229,15 +226,7 @@ export async function selectSession(sessionId: string, pane: HTMLElement): Promi
   const putAway = putAwayMain !== null;
   const readOnly = sess.kind === "external" || sess.kind === "automated" || putAway;
   pane.classList.toggle("is-rate-limited", isBlocked(sess));
-  const headerCharId = characterForSession(sess);
   const headerStatus = headerStatusClass(sess);
-
-  // Opt-in cue (Settings > Sound, default off): play the character's "select"
-  // sound when a session row is clicked. Per-slot toggle + mute enforced in Rust.
-  // A sub has no sounds of its own, so opening one is silent.
-  if (headerCharId && !sess.subchat_of && getSettings().selectOnSessionClick === true) {
-    void api.playCharacterSlot(headerCharId, "select").catch(() => { /* best-effort */ });
-  }
 
   const header = new SessionHeader({ title: sessionSubtitle(sess), meta: projectName(sess) });
   syncHeaderName(header.el, sess, false);
@@ -296,7 +285,6 @@ export async function selectSession(sessionId: string, pane: HTMLElement): Promi
     void invoke<void>("cancel_turn", { sessionId: sess.session_id }).catch(err => console.error("[sessions] cancel_turn failed", err));
   });
 
-  if (headerCharId) void hydrateCharacterAvatars(pane);
   void hydrateProjectTechIcons(pane);
 
   // Attach composer + held-messages controller first: it needs only `sess`,

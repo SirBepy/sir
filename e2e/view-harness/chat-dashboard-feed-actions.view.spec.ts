@@ -246,7 +246,7 @@ test.describe("Feed card buttons, phone", () => {
     const main = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc" });
     await mountViewPhone(page, {
       view: "sessions",
-      invoke: { ...INVOKE, list_instances: [main], get_active_sessions: [main], list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null },
+      invoke: { ...INVOKE, list_instances: [main], get_active_sessions: [main], list_subchats_on: ["main"], get_project_icon: null, get_project_tech: null },
     });
     // After the mount: a route added later wins over the harness's own static answers.
     await page.route("**/api/rpc", async (route) => {

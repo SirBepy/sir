@@ -7,7 +7,7 @@
 //! (a vault folder that exists on no other machine), so a Mac or a fresh install had no such row.
 //! That legacy folder still counts as "No project" so an install that has the entry keeps it.
 
-use crate::types::{Avatar, CharacterWhitelist, ProjectConfig, Settings};
+use crate::types::{Avatar, ProjectConfig, Settings};
 use std::path::{Path, PathBuf};
 
 /// The built-in folder's name, under the app data dir. Distinctive on purpose: the front end
@@ -59,7 +59,6 @@ pub fn ensure(settings: &mut Settings, data_dir: &Path) -> bool {
         avatar: Avatar::None,
         created_at: now,
         last_active_at: None,
-        whitelist: CharacterWhitelist::default(),
         preferred_account_id: None,
         last_worktree_path: None,
         last_start_folder_rel: None,

@@ -473,7 +473,6 @@ async fn hand_over(
 ) -> Result<Promoted, PromoteError> {
     let now = chrono::Utc::now().to_rfc3339();
     let inherited = crate::sessions::chat_config::get(c.chat_id).unwrap_or_default();
-    let character = state.settings.snapshot().session_characters.get(c.chat_id).cloned();
     crate::daemon::session_registration::register_new_session(
         state,
         c.new_id,
@@ -483,7 +482,6 @@ async fn hand_over(
         c.account_id,
         &now,
         inherited.auto_accept,
-        character.as_deref(),
         false,
     );
     if let Some(name) = old.name.clone().filter(|n| !n.trim().is_empty()) {
@@ -963,7 +961,7 @@ mod tests {
         let st = state();
         scratch_family(&st, "pj-order");
         let folder = non_ephemeral_tempdir();
-        crate::daemon::session_registration::register_new_session(&st, "pj-order-next", folder.path(), "sonnet", "high", "acct", AT, false, None, false);
+        crate::daemon::session_registration::register_new_session(&st, "pj-order-next", folder.path(), "sonnet", "high", "acct", AT, false, false);
         crate::sessions::chat_config::set_subchats_on("pj-order-next", true);
         super::super::publish_mode_changed(&st);
         let project = st.registry.get("pj-order-next").unwrap().project_id;

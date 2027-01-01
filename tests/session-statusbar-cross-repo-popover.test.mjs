@@ -12,7 +12,7 @@ vi.mock("../src/shared/ipc.ts", () => ({
 
 // Everything below is peripheral to the two guards under test; stubbed so
 // the real pending-pane.ts + session-statusbar.ts + state.ts drive the assert.
-vi.mock("../src/shared/api.ts", () => ({ api: { setSessionCharacter: vi.fn(async () => {}) } }));
+vi.mock("../src/shared/api.ts", () => ({ api: {} }));
 vi.mock("../src/shared/chat/chat-renderer.ts", () => ({
   ChatRenderer: vi.fn().mockImplementation(() => ({
     detach: vi.fn(),
@@ -61,11 +61,7 @@ vi.mock("../src/views/sessions/sidebar.ts", () => ({
   syncChats: vi.fn(),
   refreshSessions: vi.fn(async () => {}),
 }));
-vi.mock("../src/views/sessions/session-characters.ts", () => ({
-  characterForSession: vi.fn(() => null),
-}));
 vi.mock("../src/shared/projects.ts", () => ({
-  hydrateCharacterAvatars: vi.fn(async () => {}),
   hydrateProjectTechIcons: vi.fn(async () => {}),
 }));
 vi.mock("../src/views/sessions/permission-modal/index.ts", () => ({

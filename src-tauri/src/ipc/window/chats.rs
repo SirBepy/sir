@@ -127,7 +127,7 @@ pub async fn take_pending_chat_open(app: AppHandle) -> Option<(String, String)> 
 /// Full session config for a new chat launched from the Chats-window "+"
 /// (`open_chats_new_chat`). Carries every field the model/effort modal's
 /// `SessionConfig` produces - `model`/`effort` plus `account_id`/`auto_accept`/
-/// `remote`/`character_id` - through the pending-drain/live-event handoff so
+/// `remote` - through the pending-drain/live-event handoff so
 /// none of them get silently dropped in favor of daemon-side defaults
 /// (ai_todo 163; previously a lossy 4-field tuple).
 #[derive(Clone, serde::Serialize)]
@@ -140,11 +140,10 @@ pub struct PendingNewChat {
     pub account_id: Option<String>,
     pub auto_accept: Option<bool>,
     pub remote: Option<bool>,
-    pub character_id: Option<String>,
 }
 
 /// Open (or focus) the chats window and tell it to start a new chat for a
-/// project with the given model/effort/account/auto-accept/remote/character
+/// project with the given model/effort/account/auto-accept/remote
 /// config. When the window already exists we emit `chats-new-chat` for its
 /// live listener; when it must be created fresh we stash the request in
 /// `AppState.pending_new_chat` for the window to drain on boot.
@@ -159,7 +158,6 @@ pub fn open_chats_new_chat(
     account_id: Option<String>,
     auto_accept: Option<bool>,
     remote: Option<bool>,
-    character_id: Option<String>,
 ) -> Result<(), String> {
     use tauri::Emitter;
     let payload = PendingNewChat {
@@ -170,7 +168,6 @@ pub fn open_chats_new_chat(
         account_id,
         auto_accept,
         remote,
-        character_id,
     };
     if let Some(existing) = app.get_webview_window("session-chats") {
         super::activation::before_show(&app, "session-chats");

@@ -39,7 +39,7 @@ describe("which screens carry the bar", () => {
   });
 
   it("is absent on Settings, every screen that hangs off a top-level one, and the Dashboard", () => {
-    for (const view of ["settings", "settings-voice", "settings-appearance", "skills", "skill-detail", "characters", "character-detail", "history", "schedule", "dashboard"]) {
+    for (const view of ["settings", "settings-voice", "settings-appearance", "skills", "skill-detail", "history", "schedule", "dashboard"]) {
       expect(at(view), view).toBe(false);
     }
   });

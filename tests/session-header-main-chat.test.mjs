@@ -49,12 +49,11 @@ describe("a project's main chat header", () => {
     expect(header.el.querySelector(".title")).not.toBeNull();
   });
 
-  it("draws a plain chat's header as its chat type icon in the status ring, with no character", () => {
+  it("draws a plain chat's header as its chat type icon in the status ring", () => {
     const header = bound("plain");
     expect(header.el.classList.contains("is-project-main")).toBe(false);
     // "Refactor the router" names no kind, so the plain chat bubble.
     expect(header.el.querySelector(".session-header-avatar.st-working .chat-kind-glyph.ph-chat-circle")).not.toBeNull();
-    expect(header.el.querySelector("img.char-avatar, .header-char-clickable")).toBeNull();
     expect(header.el.querySelector(".title").textContent).toBe("Refactor the router");
   });
 

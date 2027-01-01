@@ -300,8 +300,7 @@ accent color except on hover/focus.
   read as a lightly-tinted `--color-surface-alt` background rather than an
   accent-colored state.
 - **View header** (`.view-header`, `base.css:58-78`): every view - Dashboard,
-  Projects (+ project-detail subviews), Skills (+ skill-detail), Characters
-  (+ character-detail), Settings (+ its many subviews) - shares one shape:
+  Projects (+ project-detail subviews), Skills (+ skill-detail), Settings (+ its many subviews) - shares one shape:
   burger-or-back icon button, centered `h2` title, kebab-or-spacer on the
   right. Confirmed present in at least the settings and legacy graph-detail
   views (`src/index.html:96-100,169-174`) and referenced as the shared

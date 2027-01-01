@@ -43,7 +43,6 @@ import { installPageHiddenPause } from "./shared/page-hidden";
 import { invoke } from "./shared/ipc";
 import { setAuthorTagResolver } from "./shared/chat/author-tag-source";
 import { state as sessionsState } from "./views/sessions/state";
-import { setupRemoteVoicelines } from "./shared/remote-voiceline";
 import { setupScheduleMissedPopup, setupScheduledFireToast } from "./shared/notification-listeners";
 import { setupSpeech } from "./shared/speech";
 import { initWindowTitlebar } from "./shared/window-titlebar";
@@ -123,8 +122,6 @@ registerView("voice", lazyView(() => import("./views/voice/voice"), "renderVoice
 registerView("voice-list", lazyView(() => import("./views/voice/voice"), "renderVoiceList"));
 registerView("history", lazyView(() => import("./views/history/history"), "renderHistoryView"));
 registerView("schedule", lazyView(() => import("./views/schedule/schedule"), "renderScheduleView"));
-registerView("characters", lazyView(() => import("./views/characters/characters"), "renderCharactersView"));
-registerView("character-detail", lazyView(() => import("./views/characters/character-detail"), "renderCharacterDetailView"));
 registerView("settings", lazyView(() => import("./views/settings/settings"), "renderSettingsView"));
 registerView("skill-detail", lazyView(() => import("./views/skill-detail/skill-detail"), "renderSkillDetailView"));
 registerView("skills", lazyView(() => import("./views/skills/skills"), "renderSkillsView"));
@@ -133,7 +130,6 @@ registerView("settings-notifications", lazyView(() => import("./views/settings/s
 registerView("settings-chat-defaults", lazyView(() => import("./views/settings/subviews/chat-defaults/chat-defaults"), "renderChatDefaultsView"));
 registerView("settings-feed", lazyView(() => import("./views/settings/subviews/feed/feed"), "renderFeedSettingsView"));
 registerView("settings-modes", lazyView(() => import("./views/settings/subviews/modes/modes"), "renderModesSettingsView"));
-registerView("settings-characters", lazyView(() => import("./views/settings/subviews/characters/characters"), "renderCharactersSettingsView"));
 registerView("settings-usage-meter", lazyView(() => import("./views/settings/subviews/usage-meter/usage-meter"), "renderUsageMeterView"));
 registerView("settings-voice", lazyView(() => import("./views/settings/subviews/voice/voice"), "renderVoiceView"));
 registerView("settings-speech", lazyView(() => import("./views/settings/subviews/speech/speech"), "renderSpeechView"));
@@ -421,7 +417,6 @@ if (detachedSessionId) {
   setupScheduledFireToast();
   setupSpeech();
   setupUpdateToast();
-  setupRemoteVoicelines();
 }
 }
 })();

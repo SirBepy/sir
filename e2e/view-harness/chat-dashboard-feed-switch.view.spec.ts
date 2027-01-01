@@ -176,7 +176,7 @@ test.describe("Feed History pages, phone", () => {
       invoke: {
         ...SESSIONS_BASE_INVOKE,
         list_instances: [MAIN], get_active_sessions: [MAIN],
-        list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+        list_subchats_on: ["main"], get_project_icon: null, get_project_tech: null,
         answers_state: { read: {}, threads: {}, questions: [], dismissed: LEGACY_DISMISSED, restored: {}, recaps: LEGACY },
         load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
       },
@@ -209,7 +209,7 @@ test.describe("Feed on a project switch, phone", () => {
       invoke: {
         ...SESSIONS_BASE_INVOKE,
         list_instances: [MAIN, OTHER], get_active_sessions: [MAIN, OTHER],
-        list_subchats_on: ["main", "other"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+        list_subchats_on: ["main", "other"], get_project_icon: null, get_project_tech: null,
         answers_state: { read: {}, threads: {}, questions: [], dismissed: DISMISSED, restored: {} },
         load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
       },

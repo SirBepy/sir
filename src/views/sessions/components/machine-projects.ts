@@ -10,9 +10,8 @@ import { api, type MachineProjectStat } from "../../../shared/api";
  * all measured against ITS disk) into a row this machine's picker renders.
  *
  * Only an emoji avatar survives: it is plain text and means the same
- * everywhere. An image avatar is a file path on the peer's disk and a
- * character avatar names a roster this machine may not share, so both - and
- * "no avatar" - become {kind:"none"}, which renders the `.proj-face`
+ * everywhere. An image avatar is a file path on the peer's disk, so it - and
+ * "no avatar" - becomes {kind:"none"}, which renders the `.proj-face`
  * placeholder that hydrateProjectTechIcons fills by asking the peer
  * (through `data-proj-face-machine`) for the project's own icon or tech logo. */
 export function remoteGroupToRow(g: ProjectGroup): ProjectGroup {

@@ -467,8 +467,6 @@ test.describe("@changelog-assets", () => {
   // chat", so the shipped picture stays as it is.
 
   test("0.2.158 idle chats hide by themselves", async ({ page }) => {
-    // A face-sized picture with some colour, so the head reads as an avatar and not a grey disc.
-    const CHAR_URL = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f59e0b"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs><rect width="96" height="96" fill="url(#g)"/><circle cx="34" cy="42" r="7" fill="#fff"/><circle cx="62" cy="42" r="7" fill="#fff"/><path d="M28 64 Q48 82 68 64" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round"/></svg>')}`;
     const chat = (id: string, name: string, pid: number, over: Record<string, unknown> = {}) =>
       sessionInstance({ session_id: id, name, pid, cwd: `C:/Projects/${name.toLowerCase()}`, awaiting: "done", ...over } as never);
     const rows = [chat("a", "Alpha", 101, { busy: true, awaiting: null }), chat("b", "Bravo", 102), chat("c", "Charlie", 103)];
@@ -478,7 +476,7 @@ test.describe("@changelog-assets", () => {
       invoke: {
         ...SESSIONS_BASE_INVOKE,
         list_instances: rows, get_active_sessions: rows,
-        list_session_characters: { a: "a", b: "b", c: "c" }, character_asset_url: CHAR_URL,
+        
         get_project_icon: null, get_project_tech: null,
         get_hidden_chats: { sessions: [], projects: [] }, update_hidden_chats: { sessions: [], projects: [] },
       },
@@ -617,7 +615,6 @@ test.describe("@changelog-assets", () => {
   });
 
   test("0.2.159 a put-away chat is closed everywhere", async ({ page }) => {
-    const CHAR_URL = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6366f1"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs><rect width="96" height="96" fill="url(#g)"/><circle cx="34" cy="42" r="7" fill="#fff"/><circle cx="62" cy="42" r="7" fill="#fff"/><path d="M28 64 Q48 82 68 64" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round"/></svg>')}`;
     // The rows the daemon hands a client: the put-away main chat and its paused subs are left out of the list.
     const rows = [
       sessionInstance({ session_id: "plain", name: "Plain chat", pid: 110, cwd: "C:/Projects/other", project_id: "p2", awaiting: "done" } as never),
@@ -630,7 +627,7 @@ test.describe("@changelog-assets", () => {
         ...SESSIONS_BASE_INVOKE,
         list_projects: [{ id: "p1", path: CV, name: "cv-site", main_chat_id: "main" }],
         list_instances: rows, get_active_sessions: rows, list_subchats_on: ["main"],
-        list_session_characters: { plain: "a", plain2: "b" }, character_asset_url: CHAR_URL, get_project_icon: null, get_project_tech: null,
+        get_project_icon: null, get_project_tech: null,
         get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
         load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
         context_status: null, list_slash_commands: [], list_auto_accept: [],
@@ -1266,7 +1263,7 @@ test.describe("@changelog-assets", () => {
       await flow.launchNewSession(
         document.querySelector<HTMLElement>("#session-pane")!,
         { path: "C:/Projects/bakery-site", name: "Bakery website" },
-        { model: "claude-opus-5", effort: "high", accountId: null, characterId: null, autoAccept: true },
+        { model: "claude-opus-5", effort: "high", accountId: null, autoAccept: true },
       );
     });
     const bar = "#session-pane .session-composer > .composer-row";
@@ -1446,7 +1443,7 @@ test.describe("@changelog-assets", () => {
         view: "sessions",
         invoke: {
           ...SESSIONS_BASE_INVOKE, list_instances: rows, get_active_sessions: rows, list_subchats_on: ["main"],
-          list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+          get_project_icon: null, get_project_tech: null,
           load_history_page: { events: history, oldest_seq: 0, newest_seq: history.length, has_more: false },
         },
       });
@@ -1744,7 +1741,7 @@ test.describe("@changelog-assets", () => {
         view: "sessions",
         invoke: {
           ...SESSIONS_BASE_INVOKE, list_instances: rows, get_active_sessions: rows,
-          list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+          get_project_icon: null, get_project_tech: null,
           list_accounts: [{ id: "acc-1", label: "personal", icon: "user", colour: "#8b5cf6", kind: "subscription" }],
           get_git_info: { branch: "master", repo: "bakery-site", ahead: 3, behind: 0, sha: "abc1234", insertions: null, deletions: null },
           context_status: { pct_used: 34, occupancy: 68000, window: 200000, window_known: true },
@@ -2202,7 +2199,7 @@ const V171 = "0.2.171";
       invoke: {
         ...SESSIONS_BASE_INVOKE,
         list_instances: rows, get_active_sessions: rows, list_subchats_on: ["main"],
-        list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+        get_project_icon: null, get_project_tech: null,
         load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
         load_dashboard_digest: { events: [] },
         list_subchat_cards: [], list_session_images: { images: [] }, list_chat_questions: { questions: [] },
@@ -2735,7 +2732,7 @@ test("0.2.184 Settings is a full-screen page with the flat accounts list", async
       get_auth_state_map: {}, get_terminal_identity: null, list_api_keys: [], get_api_credit_status: {},
       get_usage_map: { "acct-personal": usage("acct-personal", 34, 18), "acct-work": usage("acct-work", 8, 41) },
       get_provider_usage: { usage: {}, tokens: {} },
-      get_app_version: "0.2.184", list_characters: [], list_projects: [], list_installed_skills: [], get_settings_load_notice: null,
+      get_app_version: "0.2.184", list_projects: [], list_installed_skills: [], get_settings_load_notice: null,
       list_machines: { self: { machine_id: "m0", label: "Desktop", os: "windows" }, peers: [] },
       list_remote_devices: [], remote_access_status: { enabled: false }, list_auto_accept: [],
     },
@@ -3005,7 +3002,7 @@ test.describe("0.2.187 phone", () => {
     await mountViewPhone(page, {
       view: "sessions",
       invoke: {
-        ...SESSIONS_BASE_INVOKE, list_instances: rows, get_active_sessions: rows, list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+        ...SESSIONS_BASE_INVOKE, list_instances: rows, get_active_sessions: rows, get_project_icon: null, get_project_tech: null,
         list_accounts: [{ id: "acc-1", label: "personal", icon: "user", colour: "#8b5cf6", kind: "subscription" }],
         get_git_info: { branch: "master", repo: "conductor", ahead: 3, behind: 0, sha: "abc1234", insertions: null, deletions: null },
         context_status: { pct_used: 34, occupancy: 68000, window: 200000, window_known: true },

@@ -321,3 +321,4 @@ test.describe("view-harness / project picker favourites rail", () => {
     await expect(page.locator(".project-picker-modal")).toHaveCount(1);
   });
 });
+// Reviewed 2026-12-31 (the characters feature is gone: no character pick, portrait or sounds item, Characters page or phone sounds toggle): what this spec asserts is unchanged, run after the change and passing (or red on pristine HEAD too).

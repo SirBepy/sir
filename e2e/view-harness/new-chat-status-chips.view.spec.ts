@@ -44,7 +44,7 @@ async function mountNewChat(page: Page, accountId: string): Promise<string> {
     await flow.launchNewSession(
       pane,
       { path: "C:/Projects/alpha", name: "Alpha" },
-      { model: "claude-opus-5", effort: "high", accountId: opts.accountId, characterId: null, autoAccept: true },
+      { model: "claude-opus-5", effort: "high", accountId: opts.accountId, autoAccept: true },
     );
     return state.pendingNewSession?.placeholderId ?? null;
   }, { accountId });

@@ -59,7 +59,7 @@ export async function resolveModelEffortData(
     accounts = source.list.accounts;
     defaultAccountId = source.list.default_account_id;
   } else {
-    // Resolve projectId for whitelist + live-taken dedup, and the project's
+    // Resolve projectId for live-taken dedup, and the project's
     // bound account (if any) for the account picker below.
     const projectsListVal: ProjectConfig[] = await resolveCached(source.projectsRead, [] as ProjectConfig[]);
     const proj = projectsListVal.find((p) => String(p.path) === projectPath) as

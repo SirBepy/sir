@@ -1,6 +1,6 @@
 // The Sessions view's cold-start sequence, split out of sessions.ts (todo
 // 937): show the setup indicator, arm/disarm the daemon-connect stall timer,
-// fetch the initial sessions/daemon-status/characters, then best-effort
+// fetch the initial sessions/daemon-status, then best-effort
 // restore whatever the mount should land on. renderSessionsView composes
 // this with the rest of the view's wiring; wireDaemonStatusListeners
 // (sessions-wiring.ts) also calls arm/disarm as a reconnect fires.
@@ -10,7 +10,6 @@ import { isRemote } from "../../shared/transport";
 import { state, loadLastSelectedSession } from "./state";
 import { syncChats, refreshSessions } from "./sidebar";
 import { refreshPaneEmptyState } from "./sessions-wiring";
-import { loadSessionCharacters } from "./session-characters";
 import { loadProjectMainChats } from "./project-main-chats";
 import { updateThinkingBar } from "./session-thinking-bar";
 import { rateLimitBanner } from "../../shared/chat/rate-limit-banner";
@@ -71,7 +70,6 @@ export async function initialLoadAndRestore(pane: HTMLElement, myMount: number):
   const [, connected] = await Promise.all([
     refreshSessions(false),
     isRemote() ? Promise.resolve(true) : invoke<boolean>("is_daemon_connected").catch(() => null),
-    loadSessionCharacters(),
     loadProjectMainChats(),
   ]);
   if (state.mountId === myMount) {

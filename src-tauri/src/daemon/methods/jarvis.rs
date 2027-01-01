@@ -236,7 +236,7 @@ async fn spawn_fresh_jarvis(state: &Arc<DaemonState>) -> Result<String, RpcError
     // requiring manual approval on every tool call would stall the
     // whole fleet on a prompt no one is watching for.
     crate::daemon::session_registration::register_new_session(
-        state, &sid, &cwd, JARVIS_MODEL, JARVIS_EFFORT, &account_id, &now, true, None, false,
+        state, &sid, &cwd, JARVIS_MODEL, JARVIS_EFFORT, &account_id, &now, true, false,
     );
     // Atomic coupling lives in `flag_as_jarvis` (session_registration.rs):
     // flagging the registry AND forcing chat_config's auto_accept happen
@@ -569,7 +569,7 @@ mod tests {
             ScheduledItem::new(
                 ScheduledKind::NewChat {
                     cwd: "C:/y".into(), model: "opus".into(), effort: "high".into(),
-                    account_id: None, placeholder_id: None, character_id: None, auto_accept: false,
+                    account_id: None, placeholder_id: None, auto_accept: false,
                     subchats_on: false,
                 },
                 "x".into(),

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // asserts: src/views/sessions/project-main-chats.ts, src/views/sessions/sessions-helpers.ts, src/views/sessions/sidebar-hover-card.ts, src/views/sessions/chat-menu-items.ts
 //
-// A main chat is called by its project, never by a chat name. A sub has no sounds of its
-// own: its menu offers no Change sounds (the silent close is in sub-card-menu-close).
+// A main chat is called by its project, never by a chat name. Chats carry no
+// character or sounds of their own: no menu offers Change sounds.
 
 import { describe, it, expect, beforeAll, vi } from "vitest";
 
@@ -65,13 +65,13 @@ describe("a main chat's name", () => {
   });
 });
 
-describe("a sub's sounds", () => {
-  it("are not offered in its menu", () => {
+describe("chat menus carry no sounds item", () => {
+  it("is offered neither to a main chat nor to a sub", () => {
     const labels = (over) => buildConfigureItems({
       kind: "live", sessionId: "main", cwd: "C:/Projects/rodge", pid: 1, readOnly: false, autoAcceptOn: false,
       subchatsOn: true, isHidden: false, ...over,
     }).map((i) => i.label);
-    expect(labels({})).toContain("Change sounds");
+    expect(labels({})).not.toContain("Change sounds");
     expect(labels({ sessionId: "sub", isSub: true })).not.toContain("Change sounds");
   });
 });

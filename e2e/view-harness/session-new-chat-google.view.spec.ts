@@ -85,7 +85,7 @@ test.describe("view-harness / live Google chat on a phone", () => {
 
   test("the phone's model popup offers the account's models and efforts", async ({ page }) => {
     const chat = sessionInstance({ session_id: "g", name: "Gemini chat", pid: 101, model: "fake-neon-high", effort: "deep", cwd: "C:/repo", project_id: "proj1", account_id: "acct-google" });
-    await mountViewPhone(page, { view: "sessions", invoke: baseInvoke({ list_instances: [chat], get_active_sessions: [chat], list_session_characters: {}, get_project_icon: null, get_project_tech: null }) });
+    await mountViewPhone(page, { view: "sessions", invoke: baseInvoke({ list_instances: [chat], get_active_sessions: [chat], get_project_icon: null, get_project_tech: null }) });
     await openChat(page, "g");
     await page.locator("#session-pane .session-composer textarea").waitFor();
     await page.locator("#viewMoreBtn").tap();

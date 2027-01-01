@@ -23,7 +23,7 @@ import { showToast } from "../../shared/toast";
 import { state } from "./state";
 import { modelsForAccount, effortsForAccount } from "../../shared/effort-presets";
 import { getCachedAccount } from "../../shared/accounts-cache";
-import { changeCharacterForSession, changeAccountForSession } from "./active-session-account";
+import { changeAccountForSession } from "./active-session-account";
 import { sendWithFailureRecovery } from "./send-with-failure-recovery";
 import { closeChat } from "./close-chat";
 import { hasCoveringMain, turnOffer } from "./turn-into-main-model";
@@ -319,17 +319,6 @@ export function buildConfigureItems(ctx: ChatMenuCtx): ItemDesc[] {
         }
         rerenderSidebar();
       },
-    }]),
-    // The character is the chat's sounds. A sub has none of its own: it rings as its main chat.
-    ...(ctx.isSub ? [] : [{
-      icon: "speaker-high",
-      label: "Change sounds",
-      run: isDraft || !sessionId
-        ? undefined
-        : async () => {
-            await changeCharacterForSession(sessionId);
-          },
-      disabledReason: isDraft ? "Available once the chat starts" : (!sessionId ? "No session" : undefined),
     }]),
     {
       icon: "user-circle",

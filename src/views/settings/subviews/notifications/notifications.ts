@@ -3,7 +3,6 @@ import { saveSettings, NOTIF_TYPES } from "../../../../shared/settings-save";
 import { getSettings, setSettings } from "../../../../shared/state";
 import { isRemote } from "../../../../shared/transport";
 import { invoke } from "../../../../shared/ipc";
-import { PHONE_SOUNDS_KEY, phoneSoundsEnabled } from "../../../../shared/remote-voiceline";
 import { settingsHeader, toggleRow } from "../../ui";
 import {
   buildNotifCards,
@@ -77,14 +76,6 @@ async function hydrateNotifications(): Promise<void> {
   // Phone: same toggle as the desktop one, but saveSettings is refused there,
   // so it goes through the dedicated single-key RPC instead.
   if (isRemote()) {
-    const phoneSounds = $("phoneSoundsSwitch") as HTMLInputElement | null;
-    if (phoneSounds) {
-      phoneSounds.checked = phoneSoundsEnabled();
-      phoneSounds.addEventListener("change", () => {
-        try { localStorage.setItem(PHONE_SOUNDS_KEY, phoneSounds.checked ? "on" : "off"); }
-        catch { /* ignore */ }
-      });
-    }
     const phoneShowName = $("pushShowChatNamePhoneSwitch") as HTMLInputElement | null;
     if (phoneShowName) {
       phoneShowName.checked = s.pushShowChatName !== false;
@@ -123,13 +114,6 @@ function template() {
     <div class="view view-settings-notifications">
       ${settingsHeader("Notifications")}
       <div class="view-body">
-        ${isRemote() ? html`
-        <div class="kit-section" id="phoneSoundsSection">
-          <div class="kit-section-title">This phone</div>
-          ${toggleRow({ label: "Play sounds on this phone", inputId: "phoneSoundsSwitch", checked: true })}
-          <div class="settings-caption">Character voice lines play on this phone when a chat finishes or asks a question. Off keeps this phone silent; the PC still plays them.</div>
-        </div>
-        ` : ""}
         <div class="kit-section" id="push-section" style="display:none">
           <div class="kit-section-title">Push to this phone</div>
           <div id="push-web-rows">

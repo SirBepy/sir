@@ -111,3 +111,4 @@ test.describe("view-harness / project picker stats-settle reflow", () => {
     expect(orderLog.length).toBeLessThanOrEqual(2);
   });
 });
+// Reviewed 2026-12-31 (the characters feature is gone: no character pick, portrait or sounds item, Characters page or phone sounds toggle): what this spec asserts is unchanged, run after the change and passing (or red on pristine HEAD too).

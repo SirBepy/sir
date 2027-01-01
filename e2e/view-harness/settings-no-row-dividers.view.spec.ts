@@ -10,12 +10,12 @@ import path from "node:path";
 import { mountView } from "./harness";
 import { shotDir } from "./shot-dir";
 
-// asserts: src/styles/settings-sections.css, src/views/settings/subviews/shortcuts/shortcuts.css, src/views/settings/subviews/permissions/permissions.css, src/views/characters/character-detail.css, src/views/sessions/project-dashboard/project-config/project-settings.ts
+// asserts: src/styles/settings-sections.css, src/views/settings/subviews/shortcuts/shortcuts.css, src/views/settings/subviews/permissions/permissions.css, src/views/sessions/project-dashboard/project-config/project-settings.ts
 // Rechecked with the project Browser setting (2026-12-08): this contract is unchanged.
 // Settings cards draw no hairline between rows. The kit's per-row divider
 // skipped only a card's :last-of-type row, so a row followed by a caption or a
 // button kept its line and cards showed lines under some rows and not others.
-// Shortcuts, Permissions and Character detail style their own row classes, so
+// Shortcuts and Permissions style their own row classes, so
 // each needs its own check: the kit rule does not reach them.
 // The project settings popup's own .ps-line rows go without lines too.
 
@@ -91,29 +91,6 @@ test("permission rule rows draw no divider lines", async ({ page }) => {
   await page.locator(".perm-rule").first().waitFor();
 
   expectNoDividers(await rowBorders(page, ".perm-rule"), 2);
-});
-
-test("character detail slot rows draw no divider lines", async ({ page }) => {
-  await page.setViewportSize({ width: 1000, height: 900 });
-  const slots = Object.fromEntries(
-    ["work_finished", "question_asked", "ready"].map((s) => [s, [`${s}-voice.mp3`]]),
-  );
-  await mountView(page, {
-    view: "characters",
-    invoke: {
-      character_asset_url: null,
-      get_characters_dir: "/tmp/characters",
-      preview_character_file: null,
-      stop_character_preview: null,
-      list_characters: [
-        { id: "diablo", label: "Diablo", version: 3, icon: "icon.png", game: "diablo", game_label: "Diablo", slots },
-      ],
-    },
-  });
-  await page.locator('.char-card:has-text("Diablo")').click();
-  await page.locator(".char-slot-row").first().waitFor();
-
-  expectNoDividers(await rowBorders(page, ".char-slot-row"), 2);
 });
 
 test("project settings rows draw no divider lines", async ({ page }) => {

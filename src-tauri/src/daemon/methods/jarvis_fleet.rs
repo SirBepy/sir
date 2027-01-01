@@ -135,7 +135,7 @@ pub(crate) async fn spawn_worker(
     // every tool call would stall the fleet.
     let auto_accept = state.settings.snapshot().jarvis_workers_auto_accept();
     crate::daemon::session_registration::register_new_session(
-        state, &sid, &cwd_path, &model, WORKER_DEFAULT_EFFORT, &session.account_id, &now, auto_accept, None, false,
+        state, &sid, &cwd_path, &model, WORKER_DEFAULT_EFFORT, &session.account_id, &now, auto_accept, false,
     );
     state.registry.set_worker_of(&sid, Some(jarvis_session_id.to_string()));
     if let Some(n) = name {

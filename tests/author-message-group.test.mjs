@@ -10,7 +10,6 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 vi.mock("../src/shared/projects.ts", () => ({
-  hydrateCharacterAvatars: vi.fn(async () => {}),
 }));
 
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
@@ -157,7 +156,7 @@ describe("todo 807: fold is a no-op when the authored-message set in range is un
     expect(chips(host)[0].firstElementChild).toBe(built);
   });
 
-  it("marks a message author with the generic peer icon, never a character portrait", () => {
+  it("marks a message author with the generic peer icon, never a portrait", () => {
     const host = footer();
     const messageEls = [authoredEl()];
     document.body.append(...messageEls);

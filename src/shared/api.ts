@@ -19,7 +19,6 @@ import type { TokenRecord, AliasMap } from "./tokens";
 import type { SettingsShape } from "./state";
 import type { BrowserRow } from "./browsers";
 import type {
-  CharacterWhitelist,
   DatasetInfo,
   DatasetId,
   RetentionPolicy,
@@ -136,28 +135,11 @@ export interface TokenSourceBucket {
   avgTokensPerTurn: number;
 }
 
-export type CharacterSlot =
-  | "work_finished"
-  | "question_asked"
-  | "ready"
-  | "select"
-  | "annoyed"
-  | "death";
-
 /** `get_project_icon`'s answer: the icon, or `unchanged` when the caller's `ifHash` still matches. */
 export type ProjectIconAnswer =
   | { mime: string; base64: string; hash?: string; unchanged?: undefined }
   | { unchanged: true; hash: string; mime?: undefined; base64?: undefined };
 
-export interface Character {
-  id: string;
-  label: string;
-  version: number;
-  icon: string;
-  game?: string;
-  game_label?: string;
-  slots: { [key: string]: string[] };
-}
 export interface PiperStatus { [k: string]: unknown; }
 export interface ProjectConfig { id: string; path: string; [k: string]: unknown; }
 export interface ProjectGroup {
@@ -358,8 +340,8 @@ export const api = {
     try { return (await invoke<Record<string, boolean>>("check_paths_exist", { paths })) || {}; }
     catch (e) { console.error("check_paths_exist failed", e); return {}; }
   },
-  // Toasts here (not per-caller) since every caller (project-detail,
-  // characters) would otherwise silently no-op - a click that opens nothing
+  // Toasts here (not per-caller) since every caller (project-detail)
+  // would otherwise silently no-op - a click that opens nothing
   // with no console visible looks broken, not merely unlucky.
   openInExplorer: async (p: string): Promise<void> => {
     try { await invoke("open_in_explorer", { path: p }); }
@@ -401,44 +383,6 @@ export const api = {
   // so the caller (src/views/settings/subviews/data/data.ts::rebuildTokenHistory) needs the
   // rejection to tell them apart; it already has its own try/catch.
   backfillTranscripts: (): Promise<BackfillResult> => invoke<BackfillResult>("backfill_transcripts"),
-
-  // --- Characters ---
-  listCharacters: (): Promise<Character[]> => invoke("list_characters"),
-  assignCharacter: (projectId: string, characterId: string | null): Promise<void> =>
-    invoke("assign_character", { projectId, characterId }),
-  playCharacterSlot: (characterId: string, slot: CharacterSlot): Promise<void> =>
-    invoke("play_character_slot", { characterId, slot }),
-  characterAssetUrl: (characterId: string, file: string): Promise<string | null> =>
-    invoke("character_asset_url", { characterId, file }),
-  previewCharacterFile: (characterId: string, file: string): Promise<void> =>
-    invoke("preview_character_file", { characterId, file }),
-  stopCharacterPreview: (): Promise<void> => invoke("stop_character_preview"),
-  onCharacterPreviewEnded: (cb: () => void): Unlisten =>
-    listenEvent("character-preview-ended", cb),
-  getCharactersDir: (): Promise<string> => invoke("get_characters_dir"),
-  invalidateCharactersCache: (): Promise<void> => invoke("invalidate_characters_cache"),
-
-  // --- Session characters ---
-  ensureSessionCharacter: (sessionId: string): Promise<string | null> =>
-    invoke("ensure_session_character", { sessionId }),
-  setSessionCharacter: (sessionId: string, characterId: string | null): Promise<void> =>
-    invoke("set_session_character", { sessionId, characterId }),
-  rerollSessionCharacter: (sessionId: string): Promise<string | null> =>
-    invoke("reroll_session_character", { sessionId }),
-  listSessionCharacters: (): Promise<Record<string, string>> =>
-    invoke("list_session_characters"),
-
-  // --- Whitelist ---
-  getProjectWhitelist: (projectId: string): Promise<CharacterWhitelist> =>
-    invoke("get_project_whitelist", { projectId }),
-  setProjectWhitelist: (projectId: string, whitelist: CharacterWhitelist): Promise<void> =>
-    invoke("set_project_whitelist", { projectId, whitelist }),
-  getDefaultWhitelist: (): Promise<CharacterWhitelist> =>
-    invoke("get_default_whitelist"),
-  setDefaultWhitelist: (whitelist: CharacterWhitelist): Promise<void> =>
-    invoke("set_default_whitelist", { whitelist }),
-  resolveWhitelistCharacters: (projectId: string): Promise<Character[]> =>
-    invoke("resolve_whitelist_characters", { projectId }),
 
   // --- Piper TTS ---
   piperStatus: (): Promise<PiperStatus> => invoke("piper_status"),

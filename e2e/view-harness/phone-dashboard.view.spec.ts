@@ -51,7 +51,6 @@ const INVOKE = {
   ...SESSIONS_BASE_INVOKE,
   list_instances: SESSIONS, get_active_sessions: SESSIONS,
   list_subchats_on: ["main"],
-  list_session_characters: {},
   get_project_icon: null,
   get_project_tech: null,
   load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },

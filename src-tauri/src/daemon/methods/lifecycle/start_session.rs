@@ -233,7 +233,7 @@ pub(super) async fn start_session(
     let account_id = session.account_id.clone();
     let now = chrono::Utc::now().to_rfc3339();
     crate::daemon::session_registration::register_new_session(
-        &state, &sid, &cwd, &model, &effort, &account_id, &now, auto_accept, None, is_remote,
+        &state, &sid, &cwd, &model, &effort, &account_id, &now, auto_accept, is_remote,
     );
     // Deliberately NOT set_busy(true) here: no turn is in flight yet
     // (claude emits nothing until its first stdin message, so the

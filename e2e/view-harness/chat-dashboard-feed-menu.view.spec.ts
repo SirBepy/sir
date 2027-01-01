@@ -288,7 +288,7 @@ test.describe("Feed round 7 on a phone", () => {
     await mountViewPhone(page, {
       view: "sessions",
       invoke: {
-        ...INVOKE, list_instances: [main], get_active_sessions: [main], list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+        ...INVOKE, list_instances: [main], get_active_sessions: [main], list_subchats_on: ["main"], get_project_icon: null, get_project_tech: null,
         get_settings: { theme: "void", feed_kinds: {}, projects: [{ id: "p-cc", name: "Conductor" }] }, set_feed_kind: { ok: true },
       },
     });

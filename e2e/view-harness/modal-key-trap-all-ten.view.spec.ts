@@ -15,8 +15,7 @@ import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./ha
 // Todo 982 dropped new-project-modal (orphaned from the product, deleted)
 // from the original ten - the count/name here follow that removal.
 // Todo 1043 added api-key-modal.ts as a sixth own-backdrop modal; a later
-// pass rebuilt it onto the shared modal-host (matching characters.ts's
-// openNewCharacterModal shell), moving it into the shared-host group below
+// pass rebuilt it onto the shared modal-host, moving it into the shared-host group below
 // and bringing that group's count to five. Todo 1069 retired pr-review-modal
 // (Code mode replaced it; code-mode.view.spec.ts covers its typing guard),
 // leaving four own-backdrop modals. The model-effort modal left the shared-host
@@ -134,14 +133,6 @@ async function openChangeAccountModal(page: Page): Promise<void> {
   await page.locator(".cam-modal-card").waitFor();
 }
 
-async function openChangeCharacterModal(page: Page): Promise<void> {
-  await page.evaluate(async () => {
-    const mod = await import("/shared/change-character-modal.ts");
-    void mod.openChangeCharacterModal({ projectId: "proj1", currentId: null });
-  });
-  await page.locator(".cc-modal-card").waitFor();
-}
-
 async function openEditAccountModal(page: Page): Promise<void> {
   await page.evaluate(async (account) => {
     const mod = await import("/views/settings/subviews/accounts/edit-account-modal.ts");
@@ -187,12 +178,6 @@ test.describe("view-harness / modal-open must swallow every keystroke (every cal
   test("own-backdrop: change-account-modal", async ({ page }) => {
     const composer = await mountWithComposer(page);
     await openChangeAccountModal(page);
-    await assertKeySwallowed(page, composer);
-  });
-
-  test("own-backdrop: change-character-modal", async ({ page }) => {
-    const composer = await mountWithComposer(page);
-    await openChangeCharacterModal(page);
     await assertKeySwallowed(page, composer);
   });
 

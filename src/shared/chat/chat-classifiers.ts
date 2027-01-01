@@ -235,7 +235,7 @@ export interface RenderedMessage {
   originSessionId?: string;
   /** Session id of the AI that sent this on Joe's behalf (a Jarvis relay,
    *  todo 682) - set only on kind:"user" rows, null/undefined when Joe typed
-   *  it himself. Drives the character+project icon-pair tag. */
+   *  it himself. Drives the author tag. */
   authorSessionId?: string | null;
   /** `kind:"preview"` only. The pushed document and its identity, read off the
    *  show_preview tool_use input - the daemon's snapshot store is the rail's

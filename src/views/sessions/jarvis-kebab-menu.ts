@@ -1,10 +1,9 @@
 // Kebab (⋮) menu for the Jarvis singleton's detached window (Part B). Jarvis
 // has no in-app pane - it only ever lives at `#detached?session=<id>`, which
 // otherwise has zero header chrome (see `session-header.ts`'s
-// `addKebabButton`, wired only when `Instance.jarvis` is true). Five actions:
+// `addKebabButton`, wired only when `Instance.jarvis` is true). Four actions:
 // restart (kill+resume the same session id), clear context (kill+discard,
-// lands on a NEW id), change character (reused verbatim from
-// active-session-account.ts), open jarvis-home in VS Code/Explorer, and copy PID. No
+// lands on a NEW id), open jarvis-home in VS Code/Explorer, and copy PID. No
 // Auto-accept toggle here - Part A locks it permanently on.
 //
 // `buildChatMenuBlock` (chat-menu.ts) builds a much bigger "This chat" menu
@@ -17,7 +16,6 @@ import { invoke } from "../../shared/ipc";
 import { askConfirm } from "../../shared/confirm";
 import { state, setActiveSession } from "./state";
 import { positionDropdown, positionSubmenu } from "./position-dropdown";
-import { changeCharacterForSession } from "./active-session-account";
 
 let _menu: HTMLElement | null = null;
 let _sub: HTMLElement | null = null;
@@ -98,10 +96,6 @@ async function clearContext(sessionId: string): Promise<void> {
   await invokeAndRemount(sessionId, "clear_jarvis_context", "clear Jarvis's context");
 }
 
-async function changeCharacter(sessionId: string): Promise<void> {
-  await changeCharacterForSession(sessionId);
-}
-
 export function openJarvisKebabMenu(anchor: HTMLElement, sessionId: string): void {
   closeMenu();
   const sess = state.sessions.find((s) => s.session_id === sessionId);
@@ -115,7 +109,6 @@ export function openJarvisKebabMenu(anchor: HTMLElement, sessionId: string): voi
 
   menu.appendChild(makeItem("arrow-clockwise", "Restart Jarvis", () => restartJarvis(sessionId)));
   menu.appendChild(makeItem("eraser", "Clear context", () => clearContext(sessionId)));
-  menu.appendChild(makeItem("speaker-high", "Change sounds", () => changeCharacter(sessionId)));
 
   // "Open jarvis-home in ▸" submenu - same open-in machinery as chat-menu.ts's
   // "Open project in" block (open_in_vscode / open_in_explorer), pointed at

@@ -16,7 +16,7 @@ import { PROJECTS_ROOT_SETTINGS_KEY } from "./projects-root";
 import { isNoProjectPath } from "../../shared/no-project";
 import { fuzzyScore } from "../../shared/chat/caret-popup/fuzzy-score";
 import { isTouchPhone } from "../../shared/mobile-viewport";
-import { renderAvatar, renderGroupFace, hydrateCharacterAvatars, hydrateProjectTechIcons } from "../../shared/projects";
+import { renderAvatar, renderGroupFace, hydrateProjectTechIcons } from "../../shared/projects";
 import { projectGroupsData, projectStatData, cachedProjectStat, settingsData } from "./new-session-cache";
 import { api } from "../../shared/api";
 import {
@@ -616,7 +616,6 @@ export function openProjectPickerModal(
       positionFavoriteHint(slot, host, favRailState);
       attachMachineFieldHandlers(host, machineField, pickMachine);
       hydrateProjectTechIcons(host).catch(() => {});
-      hydrateCharacterAvatars(host).catch(() => {});
       // Autofocus the search input on first render. Re-focus on subsequent
       // renders only if focus was already inside the modal (avoid stealing
       // focus from the dropdown). Skipped on a touch phone: grabbing focus here pops

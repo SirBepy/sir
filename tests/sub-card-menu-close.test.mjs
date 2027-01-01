@@ -6,14 +6,13 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { invokeMock, stateMock, playMock } = vi.hoisted(() => ({
-  playMock: vi.fn(async () => undefined),
+const { invokeMock, stateMock } = vi.hoisted(() => ({
   invokeMock: vi.fn(async () => undefined),
   stateMock: { sessions: [], renderer: null },
 }));
 
 vi.mock("../src/shared/ipc.ts", () => ({ invoke: invokeMock }));
-vi.mock("../src/shared/api.ts", () => ({ api: { playCharacterSlot: playMock } }));
+vi.mock("../src/shared/api.ts", () => ({ api: {} }));
 vi.mock("../src/shared/http-transport.ts", () => ({
   RemoteUnavailableError: class RemoteUnavailableError extends Error {},
 }));
@@ -28,9 +27,7 @@ vi.mock("../src/views/sessions/sessions-helpers.ts", () => ({
   saveHiddenSessions: () => {},
 }));
 vi.mock("../src/views/sessions/state.ts", () => ({ state: stateMock }));
-vi.mock("../src/views/sessions/session-characters.ts", () => ({ characterForSession: () => "peon" }));
 vi.mock("../src/views/sessions/active-session-account.ts", () => ({
-  changeCharacterForSession: vi.fn(),
   changeAccountForSession: vi.fn(),
 }));
 vi.mock("../src/views/sessions/send-with-failure-recovery.ts", () => ({
@@ -83,8 +80,6 @@ describe("sub menu: Close", () => {
     await closeItem(subCtx()).run();
     expect(invokeMock).toHaveBeenCalledWith("clear_session", { sessionId: "sub-1", via: "sub card menu" });
     expect(invokeMock.mock.calls.some(([cmd]) => cmd === "send_message")).toBe(false);
-    // A sub has no sounds of its own: its character plays no closing cue.
-    expect(playMock).not.toHaveBeenCalled();
   });
 
   it("stays unavailable for a queued or mirrored sub", () => {

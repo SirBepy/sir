@@ -21,22 +21,20 @@ import "./settings-popup.css";
 type RenderFn = (root: HTMLElement) => void | Promise<void> | (() => void) | Promise<() => void>;
 
 /** Router views that live inside the page: Settings, every subpage, and the
- *  skill / character pages that hang off it (app-rail.ts's railActiveFor). */
+ *  skill pages that hang off it (app-rail.ts's railActiveFor). */
 export function opensInSettingsPopup(view: string): boolean {
   if (isRemote() || !isChatsWindow()) return false;
   return (
     view === "settings" ||
     view.startsWith("settings-") ||
-    view === "characters" ||
-    view === "character-detail" ||
     view === "skills" ||
     view === "skill-detail"
   );
 }
 
-/** Skills and Characters head their page with a burger, which opens a side
+/** Skills heads its page with a burger, which opens a side
  *  menu the Chats window does not have; the page swaps it for a way back. */
-const BURGER_PAGES = new Set(["skills", "characters"]);
+const BURGER_PAGES = new Set(["skills"]);
 
 /** The Settings root is the sidebar here, so asking for it opens a section instead:
  *  the one open last (in memory only, a fresh app starts on the first), else the first. */

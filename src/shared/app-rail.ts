@@ -27,7 +27,7 @@ const GLOBAL_ENTRIES = [
 ] as const;
 
 /** Which rail entry a router view lights up. Settings subpages and the
- *  skill/character detail pages hang off Settings; History hangs off Chats.
+ *  skill detail pages hang off Settings; History hangs off Chats.
  *  In the Chats window Dashboard and Schedule are a side panel of the Chats
  *  view, not router views, so on Chats the open panel is what lights up. */
 export function railActiveFor(view: string): string | null {
@@ -36,7 +36,7 @@ export function railActiveFor(view: string): string | null {
   if (view === "sessions") return getGlobalPanel() ?? "sessions";
   if (view === "dashboard" || view === "schedule") return view;
   if (view === "settings" || view.startsWith("settings-")) return "settings";
-  if (view === "characters" || view === "character-detail" || view === "skills" || view === "skill-detail") return "settings";
+  if (view === "skills" || view === "skill-detail") return "settings";
   if (view === "sessions" || view === "history") return "sessions";
   return null;
 }

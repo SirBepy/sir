@@ -11,7 +11,6 @@ const reads = vi.hoisted(() => ({
   projects: [],
   accounts: [],
   projectAccount: null,
-  chars: [],
   failAccounts: null,
 }));
 const cached = (v) => ({ cached: v, ready: Promise.resolve(v) });
@@ -21,7 +20,6 @@ vi.mock("../src/views/sessions/new-session-cache.ts", () => ({
   projectsListData: () => cached(reads.projects),
   accountsListData: () => reads.failAccounts ?? cached(reads.accounts),
   projectAccountData: () => cached(reads.projectAccount),
-  whitelistCharsData: () => cached(reads.chars),
   resolveCached: async (read, fallback) => read.cached ?? (await read.ready.catch(() => fallback)),
 }));
 const apiMock = vi.hoisted(() => ({
@@ -38,9 +36,8 @@ vi.mock("../src/shared/settings-update.ts", () => ({
 }));
 const remote = vi.hoisted(() => ({ on: false }));
 vi.mock("../src/shared/transport.ts", () => ({ isRemote: () => remote.on }));
-vi.mock("../src/shared/character-select-sound.ts", () => ({ playCharacterSelectSound: vi.fn() }));
 
-const { resolveNewChatConfig, accountPickNeeded, noAccountsRegistered, persistNewChatChoice, pickRandomCharacter } =
+const { resolveNewChatConfig, accountPickNeeded, noAccountsRegistered, persistNewChatChoice } =
   await import("../src/views/sessions/new-chat-config.ts");
 
 const personal = { id: "personal", label: "personal", kind: "subscription" };
@@ -53,7 +50,6 @@ beforeEach(() => {
   reads.projects = [{ id: "p1", path: PATH }];
   reads.accounts = [personal, work];
   reads.projectAccount = null;
-  reads.chars = [];
   reads.failAccounts = null;
   settingsWrites.length = 0;
   remote.on = false;
@@ -122,9 +118,8 @@ describe("resolveNewChatConfig", () => {
     expect(await resolveNewChatConfig(vault, "m1")).toMatchObject({ subchatsOn: true });
   });
 
-  it("rolls a character from the project's pool", async () => {
-    reads.chars = [{ id: "gazlowe", label: "Gazlowe" }];
-    expect((await resolveNewChatConfig(PATH)).characterId).toBe("gazlowe");
+  it("carries no character: a new chat is never given one", async () => {
+    expect(await resolveNewChatConfig(PATH)).not.toHaveProperty("characterId");
   });
 });
 
@@ -219,14 +214,5 @@ describe("persistNewChatChoice", () => {
     await persistNewChatChoice(PATH, { model: "opus", effort: "high", accountId: "work" });
     expect(settingsWrites).toHaveLength(0);
     expect(apiMock.updateProject).not.toHaveBeenCalled();
-  });
-});
-
-describe("pickRandomCharacter", () => {
-  it("prefers a character no live chat holds, else any", () => {
-    const pool = [{ id: "a" }, { id: "b" }];
-    expect(pickRandomCharacter(pool, new Set(["a"])).id).toBe("b");
-    expect(["a", "b"]).toContain(pickRandomCharacter(pool, new Set(["a", "b"])).id);
-    expect(pickRandomCharacter([], new Set())).toBeNull();
   });
 });

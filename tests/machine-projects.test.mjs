@@ -31,7 +31,7 @@ describe("remoteGroupToRow", () => {
 
   it.each([
     ["an image path on the peer's disk", { kind: "image", value: "C:/peer/face.png" }],
-    ["a character from a roster this machine may not have", { kind: "character", value: "fibo" }],
+    ["a retired avatar kind", { kind: "character", value: "fibo" }],
     ["no avatar", { kind: "none" }],
   ])("uses kind none for %s so the face placeholder hydrates through the peer", (_label, avatar) => {
     expect(remoteGroupToRow(group("C:/w", avatar)).avatar).toEqual({ kind: "none" });

@@ -32,7 +32,7 @@ impl Registry {
     /// repeated `question` in a row (todo 564): `done` always fires,
     /// `question` fires only if it differs from the last-notified state,
     /// anything else resets that state without firing. A hidden sub never
-    /// plays a `done` voiceline: it finishes through its own card, and one
+    /// plays a `done` sound: it finishes through its own card, and one
     /// sound per sub turn is the noise that over-spawning would multiply. Its
     /// `question` still fires, since that is how a question reaches Joe when the
     /// app is not in front of him.

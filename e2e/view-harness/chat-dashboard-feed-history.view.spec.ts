@@ -207,7 +207,7 @@ test.describe("Feed History tab, phone", () => {
       invoke: {
         ...SESSIONS_BASE_INVOKE,
         list_instances: [MAIN], get_active_sessions: [MAIN],
-        list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+        list_subchats_on: ["main"], get_project_icon: null, get_project_tech: null,
         // The phone's rpc mock is static: the marks it reads, and what putting e1 back answers.
         answers_state: { read: {}, threads: {}, questions: [], dismissed: DISMISSED, restored: {} },
         feed_mark: { dismissed: { e2: DISMISSED.e2 }, restored: { e1: NOW } },
@@ -255,7 +255,7 @@ test.describe("Feed History tab, phone", () => {
         invoke: {
           ...SESSIONS_BASE_INVOKE,
           list_instances: [MAIN], get_active_sessions: [MAIN],
-          list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+          list_subchats_on: ["main"], get_project_icon: null, get_project_tech: null,
           answers_state: { read: {}, threads: {}, questions: [], dismissed: DISMISSED, restored: {} },
           feed_mark: { dismissed: { e2: DISMISSED.e2 }, restored: { e1: NOW } },
           load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
@@ -294,7 +294,7 @@ test.describe("Feed History tab, phone", () => {
       invoke: {
         ...SESSIONS_BASE_INVOKE,
         list_instances: [MAIN], get_active_sessions: [MAIN],
-        list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+        list_subchats_on: ["main"], get_project_icon: null, get_project_tech: null,
         answers_state: { read: {}, threads: {}, questions: [], dismissed: DISMISSED, restored: {} },
         feed_mark: { dismissed: { e2: DISMISSED.e2 }, restored: { e1: NOW } },
         load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },

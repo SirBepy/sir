@@ -12,7 +12,7 @@ const { invokeMock, stateMock, hiddenSet } = vi.hoisted(() => ({
 }));
 
 vi.mock("../src/shared/ipc.ts", () => ({ invoke: invokeMock }));
-vi.mock("../src/shared/api.ts", () => ({ api: { playCharacterSlot: vi.fn(async () => undefined) } }));
+vi.mock("../src/shared/api.ts", () => ({ api: {} }));
 vi.mock("../src/shared/http-transport.ts", () => ({
   RemoteUnavailableError: class RemoteUnavailableError extends Error {},
 }));
@@ -33,9 +33,7 @@ vi.mock("../src/views/sessions/sessions-helpers.ts", () => ({
   isSubchat: (i) => i?.subchat_of != null,
 }));
 vi.mock("../src/views/sessions/state.ts", () => ({ state: stateMock }));
-vi.mock("../src/views/sessions/session-characters.ts", () => ({ characterForSession: () => null }));
 vi.mock("../src/views/sessions/active-session-account.ts", () => ({
-  changeCharacterForSession: vi.fn(),
   changeAccountForSession: vi.fn(),
 }));
 vi.mock("../src/views/sessions/send-with-failure-recovery.ts", () => ({ sendWithFailureRecovery: vi.fn() }));

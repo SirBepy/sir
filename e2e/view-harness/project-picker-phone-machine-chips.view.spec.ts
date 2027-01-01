@@ -131,3 +131,4 @@ test.describe("view-harness / phone project picker machine chips (G8)", () => {
     await expect(page.locator(".machine-field")).toHaveCount(0);
   });
 });
+// Reviewed 2026-12-31 (the characters feature is gone: no character pick, portrait or sounds item, Characters page or phone sounds toggle): what this spec asserts is unchanged, run after the change and passing (or red on pristine HEAD too).

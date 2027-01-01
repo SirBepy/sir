@@ -4,16 +4,13 @@
 // chips, account chip). This module resolves what the draft starts with and
 // remembers the choices once the first message is sent.
 
-import type { Account, Character } from "../../shared/api";
+import type { Account } from "../../shared/api";
 import { api } from "../../shared/api";
 import { updateSettings } from "../../shared/settings-update";
 import { isRemote } from "../../shared/transport";
-import { playCharacterSelectSound } from "../../shared/character-select-sound";
 import { isApiCreditAccount } from "../../shared/account-chip";
 import { isNoProjectPath } from "../../shared/no-project";
 import type { SessionConfig } from "../../shared/effort-presets";
-import { state } from "./state";
-import { characterForSession } from "./session-characters";
 import { loadMachineAccounts } from "./machine-accounts";
 import { resolveModelEffortData, type AccountSource } from "./model-effort-data";
 import {
@@ -21,28 +18,8 @@ import {
   projectsListData,
   accountsListData,
   projectAccountData,
-  whitelistCharsData,
   resolveCached,
 } from "./new-session-cache";
-
-/** Character ids held by live chats, so a fresh draft doesn't share their sounds. */
-function liveTakenCharacterIds(): Set<string> {
-  return new Set(
-    state.sessions
-      .filter((s) => !s.ended_at && !(s as { end_reason?: unknown }).end_reason)
-      .map((s) => characterForSession(s))
-      .filter((id): id is string => id !== null),
-  );
-}
-
-/** Random pick preferring a character no live chat holds; falls back to the
- *  whole pool rather than leaving the draft without one. */
-export function pickRandomCharacter(pool: readonly Character[], taken: ReadonlySet<string>): Character | null {
-  if (pool.length === 0) return null;
-  const free = pool.filter((c) => !taken.has(c.id));
-  const from = free.length > 0 ? free : pool;
-  return from[Math.floor(Math.random() * from.length)] ?? null;
-}
 
 /** Model/effort = the project's last choice (Opus/high the first time).
  *  Account = the project's binding, else the default account, else none: with
@@ -71,18 +48,6 @@ export async function resolveNewChatConfig(
   }
   const data = await resolveModelEffortData(projectPath, settingsData(), source);
 
-  // A paired machine's project ids mean nothing here, so its draft picks no
-  // character and the host rolls one at spawn.
-  let characterId: string | null = null;
-  if (!machineId && data.projectId) {
-    const pool = await resolveCached(whitelistCharsData(data.projectId), [] as Character[]).catch(() => []);
-    const pick = pickRandomCharacter(pool, liveTakenCharacterIds());
-    if (pick) {
-      characterId = pick.id;
-      playCharacterSelectSound(pick.id);
-    }
-  }
-
   // A chat started in the "No project" folder (the vault) is plain until its "Make this a main
   // chat" switch (draft-subchats.ts) makes that one chat a main chat of its own, so the draft
   // opens off and plain. A paired machine's folder is not this machine's vault, so it keeps the
@@ -99,7 +64,6 @@ export async function resolveNewChatConfig(
     subchatsOn: !scratch,
     ...(scratch ? { plainChat: true } : {}),
     accountId: data.accountId,
-    characterId,
     machineId,
   };
 }

@@ -77,13 +77,6 @@ test("a main chat's menu has Compact now and running it calls compact_now", asyn
   ]);
 });
 
-test("a main chat's menu calls the character pick Change sounds", async ({ page }) => {
-  await mountChat(page, "main");
-  await openPaletteFor(page, "Change sounds");
-  await expect(paletteRow(page, "Change sounds")).toBeVisible();
-  await capture(page, "change-sounds-palette-main-chat");
-});
-
 test("a plain chat's Compact now is greyed out with its reason and calls nothing", async ({ page }) => {
   await mountChat(page, "plain");
   await openPaletteFor(page, "Compact now");

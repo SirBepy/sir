@@ -13,16 +13,14 @@ const { invokeMock, confirmMock, toastMock } = vi.hoisted(() => ({
 
 vi.mock("../src/shared/ipc.ts", () => ({ invoke: invokeMock }));
 vi.mock("../src/shared/api.ts", () => ({
-  api: { playCharacterSlot: vi.fn(async () => undefined), listProjects: vi.fn(async () => []) },
+  api: { listProjects: vi.fn(async () => []) },
 }));
 vi.mock("../src/shared/confirm.ts", () => ({ askConfirm: confirmMock }));
 vi.mock("../src/shared/toast.ts", () => ({ showToast: toastMock }));
 vi.mock("../src/shared/http-transport.ts", () => ({
   RemoteUnavailableError: class RemoteUnavailableError extends Error {},
 }));
-vi.mock("../src/views/sessions/session-characters.ts", () => ({ characterForSession: () => null }));
 vi.mock("../src/views/sessions/active-session-account.ts", () => ({
-  changeCharacterForSession: vi.fn(),
   changeAccountForSession: vi.fn(),
 }));
 vi.mock("../src/views/sessions/send-with-failure-recovery.ts", () => ({ sendWithFailureRecovery: vi.fn() }));
@@ -126,7 +124,7 @@ describe("the close of a project's main chat is a put-away", () => {
     expect(closeNeedsConfirm("other")).toBe(true);
   });
 
-  it("is a held close, so a caller starts no exit animation (the death cue is gated on the same answer)", () => {
+  it("is a held close, so a caller starts no exit animation", () => {
     state.sessions = [inst({ session_id: "main" })];
     expect(closeNeedsApproval("main")).toBe(true);
   });

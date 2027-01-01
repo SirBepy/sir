@@ -34,7 +34,7 @@
 // Reviewed 2026-11-05: quiet daemon cards (a checkup yields, no dot), the mode-set nudge, the draft header dressing, the statusbar model sync and the sub-aware /close chip touch permission-modal and the sessions chrome; this spec's contract is unchanged and it passes.
 // Reviewed 2026-11-05: project-settings.css gained one rule, .ps-group-title (a heading line for the new Subchats group); no control height or the controls this spec measures changed, and it passed after the change.
 // Reviewed 2026-11-05: permission-modal/gating.ts and index.ts gained hydrateSubchatsOn/isSubchatsOn/setSubchatsOn (the Use subchats toggle's in-memory state, hydrated at install time) - additive; the harness's unmocked list_subchats_on rejection is caught inside the hydrate, no change to this spec's contract.
-// asserts: src/styles/tokens.css, src/styles/base.css, src/styles/inputs.css, src/styles/color-picker.css, src/styles/settings-sections.css, src/views/sessions/project-picker.css, src/views/sessions/worktree-picker.css, src/views/sessions/sessions.css, src/shared/chat/composer.css, src/shared/chat/file-surface.css, src/views/sessions/code-mode/code-mode-shell.css, src/views/sessions/code-mode/code-mode-explorer.css, src/views/sessions/code-mode/code-mode-tabs.css, src/views/sessions/project-dashboard/pd-cards.css, src/views/sessions/project-dashboard/pd-dashboard.css, src/views/sessions/project-dashboard/project-config/project-settings.css, src/shared/confirm.css, src/views/sessions/code-mode/code-mode-commits.css, src/views/sessions/code-mode/branch-switcher.css, src/shared/change-character-modal.css, src/styles/hook-modal.css, src/views/sessions/permission-modal-track.css, src/views/sessions/permission-modal-summary.css, src/shared/modal.css, src/shared/settings-popup.css
+// asserts: src/styles/tokens.css, src/styles/base.css, src/styles/inputs.css, src/styles/color-picker.css, src/styles/settings-sections.css, src/views/sessions/project-picker.css, src/views/sessions/worktree-picker.css, src/views/sessions/sessions.css, src/shared/chat/composer.css, src/shared/chat/file-surface.css, src/views/sessions/code-mode/code-mode-shell.css, src/views/sessions/code-mode/code-mode-explorer.css, src/views/sessions/code-mode/code-mode-tabs.css, src/views/sessions/project-dashboard/pd-cards.css, src/views/sessions/project-dashboard/pd-dashboard.css, src/views/sessions/project-dashboard/project-config/project-settings.css, src/shared/confirm.css, src/views/sessions/code-mode/code-mode-commits.css, src/views/sessions/code-mode/branch-switcher.css, src/styles/hook-modal.css, src/views/sessions/permission-modal-track.css, src/views/sessions/permission-modal-summary.css, src/shared/modal.css, src/shared/settings-popup.css
 // Rechecked with the project Browser setting (2026-12-08): this contract is unchanged.
 import { expect, test, type Page } from "@playwright/test";
 import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, waitForPaneSettled, openChat } from "./harness";
@@ -59,7 +59,7 @@ const INVOKE = {
   get_auth_state_map: {}, get_terminal_identity: null, list_api_keys: [], get_api_credit_status: {}, get_app_version: "0.2.137",
   get_storage_info: [], piper_status: { installed: true, voices: [] }, list_audio_output_devices: [{ name: "Speakers", is_default: true }],
   get_gaming_mode: { on: false, paused_sessions: 0, stopped_procs: 0, stopped_containers: 0, docker_desktop_stopped: false },
-  get_default_whitelist: [], list_characters: [], remote_access_status: { enabled: true },
+  remote_access_status: { enabled: true },
   remote_access_qr: { svg: "<svg width='80' height='80'></svg>", url: "http://x/pair", iroh: null },
   list_remote_devices: [], list_machines: { self: { machine_id: "m0", label: "Desktop", os: "windows" }, peers: [] },
   list_auto_accept: [], get_settings_load_notice: null,
@@ -68,8 +68,8 @@ const INVOKE = {
 const VIEWS = [
   "settings", "settings-appearance", "settings-notifications", "settings-chat-defaults", "settings-accounts", "settings-models", "settings-api-keys",
   "settings-shortcuts", "settings-permissions", "settings-remote-access", "settings-data", "settings-about",
-  "settings-voice", "settings-browser", "settings-power", "settings-usage-meter", "settings-characters",
-  "characters", "dashboard", "schedule",
+  "settings-voice", "settings-browser", "settings-power", "settings-usage-meter",
+  "dashboard", "schedule",
 ];
 
 /** Controls that are deliberately neither size, each with its reason. A new entry needs a reason a reviewer
@@ -85,8 +85,6 @@ const EXEMPT = [
   // The offered-models fold's header on Settings > Models & effort: its title over a one-line summary of the
   // list, a two-line row that happens to be a <button> (the fold's input below it is measured).
   ".view-settings-models button.mp-offer-head",
-  // The character picker's tile: a 52px portrait over a name in a grid of cards, an avatar tile and not a control in a row.
-  "button.cc-char-card",
   // The Settings page's section list: nav rows in a sidebar (the agreed picture's 32px pitch,
   // docs/design/settings-redesign/desktop-accounts.png), two lines when a search names a row inside the
   // section. The Settings root draws the same rows as .kit-nav-row divs, which are not measured either.
@@ -380,21 +378,6 @@ for (const [label, size] of [["desktop", { width: 1200, height: 900 }], ["phone"
     });
 
     // Modals draw over whatever is underneath. Each is opened with only the mocks its own code reads.
-    test("change-character modal: tabs, search, Random, Save and the cards", async ({ page }) => {
-      page.setDefaultTimeout(30_000);
-      const chars = ["c1", "c2", "c3", "c4"].map((id, i) => ({ id, label: ["Alexstrasza", "Anduin", "Arthas", "Azmodan"][i], version: 1, icon: "icon.png", game_label: "Heroes of the Storm", slots: {} }));
-      await mountView(page, { invoke: { ...INVOKE, resolve_whitelist_characters: chars, list_characters: chars, character_asset_url: null, play_character_slot: null } });
-      await page.evaluate(async () => {
-        const mod = await import("/shared/change-character-modal.ts");
-        void mod.openChangeCharacterModal({ projectId: "proj1", currentId: "c2" });
-      });
-      await page.locator(".cc-char-card").first().waitFor();
-      await page.waitForTimeout(600);
-      await shoot(page, "change-character");
-      const { bad } = await offenders(page);
-      expect(summarise(bad)).toEqual([]);
-    });
-
     test("hook modal: Enable, Not now and Never", async ({ page }) => {
       page.setDefaultTimeout(30_000);
       await mountView(page, { invoke: { ...INVOKE, get_hook_registration_state: { registered: false, declined: false, port: 27182 } } });

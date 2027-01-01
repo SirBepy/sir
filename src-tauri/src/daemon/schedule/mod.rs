@@ -357,7 +357,6 @@ mod tests {
                 effort: "high".into(),
                 account_id: None,
                 placeholder_id: None,
-                character_id: None,
                 auto_accept: false,
                 subchats_on: false,
             },

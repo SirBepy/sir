@@ -295,3 +295,4 @@ test.describe("view-harness / add a project inline", () => {
   // machine-field.ts owns; asserting it from this spec without actually
   // selecting a machine would only prove the local case twice.
 });
+// Reviewed 2026-12-31 (the characters feature is gone: no character pick, portrait or sounds item, Characters page or phone sounds toggle): what this spec asserts is unchanged, run after the change and passing (or red on pristine HEAD too).

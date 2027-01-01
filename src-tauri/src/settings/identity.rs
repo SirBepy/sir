@@ -374,7 +374,6 @@ mod tests {
             avatar: crate::types::Avatar::None,
             created_at: "2026-04-21T00:00:00Z".into(),
             last_active_at: None,
-            whitelist: crate::types::CharacterWhitelist::default(),
             preferred_account_id: preferred_account_id.map(str::to_string),
             last_worktree_path: None,
             last_start_folder_rel: None,

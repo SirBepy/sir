@@ -24,7 +24,7 @@ const invoke = (events: unknown[], busy: boolean) => {
     ...SESSIONS_BASE_INVOKE,
     get_settings: { theme: "void", chatView: "dashboard" },
     list_instances: [sess], get_active_sessions: [sess],
-    list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+    list_subchats_on: ["main"], get_project_icon: null, get_project_tech: null,
     load_history_page: page_(events),
     get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
   };

@@ -25,7 +25,7 @@ export interface PendingNewSession {
   placeholderId: string;
   projectPath: string;
   projectName: string;
-  // The draft's model/effort/account/character (resolveNewChatConfig, then
+  // The draft's model/effort/account (resolveNewChatConfig, then
   // edited in the draft). Stored so we can re-render the pending pane on
   // resume after the user navigates away.
   config: SessionConfig;

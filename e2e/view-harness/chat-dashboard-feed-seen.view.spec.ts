@@ -117,7 +117,7 @@ test.describe("Feed seen and fade, phone", () => {
       invoke: {
         ...SESSIONS_BASE_INVOKE,
         list_instances: [MAIN], get_active_sessions: [MAIN],
-        list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+        list_subchats_on: ["main"], get_project_icon: null, get_project_tech: null,
         // The phone's rpc mock is static: the marks it reads, and what the seen mark answers (the daemon's whole state).
         answers_state: { read: {}, threads: {}, questions: [], dismissed: {}, restored: {}, seen: {} },
         feed_mark: { dismissed: {}, restored: {}, seen: { "own:answer": NOW + 3_600_000 } },

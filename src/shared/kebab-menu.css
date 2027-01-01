@@ -1,4 +1,4 @@
-/* Kebab/context menu. Shared by characters and the settings
+/* Kebab/context menu. Shared by the settings
  * accounts row. */
 .menu-anchor { position: relative; display: inline-block; }
 .menu-popover {

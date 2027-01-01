@@ -127,7 +127,7 @@ describe("a picture on any surface gets the image menu", () => {
   });
 
   it("leaves avatars and project icons alone", async () => {
-    const host = mount(`${img('class="char-avatar"')}${img("data-no-image-menu")}<span data-chat-menu-id="s1">${img()}</span>`);
+    const host = mount(`${img("data-no-image-menu")}<span data-chat-menu-id="s1">${img()}</span>`);
     for (const el of host.querySelectorAll("img")) {
       const e = await rightClick(el);
       expect(menu()).toBeNull();

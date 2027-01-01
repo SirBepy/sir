@@ -19,7 +19,7 @@ import { html, type TemplateResult } from "lit-html";
 import { unsafeHTML } from "lit-html/directives/unsafe-html.js";
 import { isRemote } from "../../../shared/transport";
 import type { ProjectGroup } from "../../../types/ipc.generated";
-import { renderAvatar, renderGroupFace, hydrateCharacterAvatars, hydrateProjectTechIcons } from "../../../shared/projects";
+import { renderAvatar, renderGroupFace, hydrateProjectTechIcons } from "../../../shared/projects";
 import {
   SLOT_COUNT,
   type FavoriteSlots,
@@ -94,7 +94,6 @@ export function startFavoriteDrag(
       document.body.append(ghost);
       document.body.classList.add("pp-dragging");
       void hydrateProjectTechIcons(ghost);
-      void hydrateCharacterAvatars(ghost);
     }
     ghost.style.transform = `translate(${ev.clientX + 12}px, ${ev.clientY + 12}px)`;
     const over = slotAt(ev.clientX, ev.clientY);

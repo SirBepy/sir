@@ -5,7 +5,7 @@
 //! directory or a project already in `Settings.projects` (never an arbitrary
 //! path), and `respawn` at most once per turn (two would hand the caller off
 //! to two successors); plain `spawn_chat` siblings are unlimited. It inherits the caller's own account;
-//! model/effort and the character are inherited on the `respawn` path only (a
+//! model/effort are inherited on the `respawn` path only (a
 //! plain sibling opens on the project's default model/effort). Auto-accept is
 //! inherited per `session_registration::spawned_auto_accept`. A caller with Use
 //! subchats on gets a hidden sub instead, planned by `daemon::subchats::spawn`
@@ -471,15 +471,6 @@ async fn adopt_spawned(
     first_send: impl std::future::Future<Output = Result<(), String>>,
 ) -> Result<(), String> {
     let sid = spawned.sid;
-    // Respawn only: character is keyed by session id and never survives a fresh
-    // id, so the successor would otherwise reroll a different avatar
-    // mid-handoff. A `spawn_chat` sibling is a separate chat and must NOT wear
-    // the caller's face - passing `None` leaves it to the frontend's
-    // `ensure_session_character`, whose `live_taken` set already holds the
-    // caller's character, so the sibling picks a different one.
-    let character_id = respawn
-        .then(|| state.settings.snapshot().session_characters.get(caller_session_id).cloned())
-        .flatten();
     let now = chrono::Utc::now().to_rfc3339();
     let auto_accept = crate::daemon::session_registration::spawned_auto_accept(
         inherited.auto_accept,
@@ -495,7 +486,6 @@ async fn adopt_spawned(
         spawned.account_id,
         &now,
         auto_accept,
-        character_id.as_deref(),
         false,
     );
     if let Some(n) = name {
@@ -578,7 +568,7 @@ pub(crate) fn resolve_target_cwd(
     // project's root - the same precedent every other project-identity
     // lookup follows (`settings::identity::project_key`'s own doc: "every
     // call site must go through this"; see also `pr_review::is_known_cwd`
-    // and `notifications::rules::resolve_with_lookup`). A raw path
+    // and `notifications::rules`). A raw path
     // comparison here would silently miss a worktree, undercutting this
     // guard's own stated purpose of letting a chat hand off to a project the
     // user already has registered.
@@ -1012,7 +1002,6 @@ mod tests {
             avatar: Default::default(),
             created_at: "2026-08-18T00:00:00Z".into(),
             last_active_at: None,
-            whitelist: Default::default(),
             preferred_account_id: None,
             last_worktree_path: None,
             last_start_folder_rel: None,

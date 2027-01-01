@@ -12,7 +12,7 @@
  *  network answers. */
 
 import { api } from "../../shared/api";
-import type { Account, Character, ProjectConfig } from "../../shared/api";
+import type { Account, ProjectConfig } from "../../shared/api";
 import { invoke } from "../../shared/ipc";
 import { isRemote } from "../../shared/transport";
 import type { ClaudeMdScope, ProjectGroup } from "../../types/ipc.generated";
@@ -165,7 +165,6 @@ const settingsEntry = makeEntry<Record<string, unknown>>();
 const projectsListEntry = makeEntry<ProjectConfig[]>();
 const accountsEntry = makeEntry<Account[]>();
 const projectAccountEntries = new Map<string, Entry<string | null>>();
-const whitelistEntries = new Map<string, Entry<Character[]>>();
 
 export function settingsData(): CacheRead<Record<string, unknown>> {
   return swr(settingsEntry, async () => (await invoke<Record<string, unknown> | null>("get_settings")) ?? {});
@@ -183,12 +182,6 @@ export function accountsListData(): CacheRead<Account[]> {
  *  api.resolveProjectAccount). Cached per path, not global. */
 export function projectAccountData(cwd: string): CacheRead<string | null> {
   return swr(mapEntry(projectAccountEntries, cwd), () => api.resolveProjectAccount(cwd));
-}
-
-export function whitelistCharsData(projectId: string): CacheRead<Character[]> {
-  // Not in the bundle (resolved per character pool), so this keeps its own
-  // fetch on the phone too.
-  return ownFetch(mapEntry(whitelistEntries, projectId), () => api.resolveWhitelistCharacters(projectId));
 }
 
 // ── phone bundle ────────────────────────────────────────────────────────────
@@ -272,9 +265,6 @@ export function warmNewSessionCache(): void {
   }).catch(() => {});
   void settingsData().ready.catch(() => {});
   void accountsListData().ready.catch(() => {});
-  void projectsListData().ready.then((projects) => {
-    for (const p of projects) void whitelistCharsData(p.id).ready.catch(() => {});
-  }).catch(() => {});
 }
 
 /** Test seam. */
@@ -283,7 +273,7 @@ export function resetNewSessionCacheForTests(): void {
     e.value = undefined;
     e.inflight = null;
   }
-  for (const m of [projectStatEntries, scopeEntries, projectAccountEntries, whitelistEntries]) m.clear();
+  for (const m of [projectStatEntries, scopeEntries, projectAccountEntries]) m.clear();
   bundleInflight = null;
   bundleLandedAt = 0;
   hydrated = false;

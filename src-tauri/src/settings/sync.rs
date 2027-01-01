@@ -23,7 +23,6 @@ use std::collections::BTreeMap;
 pub const PERSONAL_KEYS: &[&str] = &[
     "poll_interval_secs",
     "autoUpdate",
-    "defaultCharacterWhitelist",
     "schedule_grace_secs",
     "feed_kinds", // where Joe wants each kind of Feed card: his taste, not a machine's
     // `extra`: look and feel the dashboard saves.
@@ -51,7 +50,6 @@ pub const MACHINE_LOCAL_KEYS: &[&str] = &[
     "hook_install_version",           // same
     "legacy_obsidian_import_handled", // a one-time import on this machine
     "audioOutputDevice",              // a device id of this machine
-    "sessionCharacters",              // session ids belong to the machine that hosts them
     "default_account_id",             // accounts are per machine
     "jarvis_session_id",              // a session on this machine
     "accounts_setup_prompt_dismissed",
@@ -390,7 +388,7 @@ mod tests {
             &[
                 change("hook_port", json!(1), "2026-11-15T10:00:00Z", "mac"),
                 change("projects", json!([]), "2026-11-15T10:00:00Z", "mac"),
-                change("sessionCharacters", json!({"s": "c"}), "2026-11-15T10:00:00Z", "mac"),
+                change("jarvis_session_id", json!("s"), "2026-11-15T10:00:00Z", "mac"),
                 change("neverClassified", json!(1), "2026-11-15T10:00:00Z", "mac"),
             ],
         );

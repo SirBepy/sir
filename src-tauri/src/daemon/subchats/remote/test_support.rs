@@ -58,7 +58,6 @@ pub fn project_at(path: &Path) -> crate::types::ProjectConfig {
         avatar: crate::types::Avatar::None,
         created_at: "2026-11-15T00:00:00Z".into(),
         last_active_at: None,
-        whitelist: Default::default(),
         preferred_account_id: None,
         last_worktree_path: None,
         last_start_folder_rel: None,

@@ -46,7 +46,7 @@ async function mountDraft(page: Page, size: { width: number; height: number }): 
     await flow.launchNewSession(
       pane,
       { path: "C:/Projects/alpha", name: "Alpha" },
-      { model: "claude-opus-5", effort: "high", accountId: null, characterId: null, autoAccept: true },
+      { model: "claude-opus-5", effort: "high", accountId: null, autoAccept: true },
     );
   });
   await box(page).waitFor();

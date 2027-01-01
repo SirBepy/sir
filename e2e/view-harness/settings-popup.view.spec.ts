@@ -19,7 +19,6 @@ const INVOKE = {
   list_api_keys: [],
   get_api_credit_status: {},
   get_app_version: "0.2.137",
-  list_characters: [],
   list_machines: { self: { machine_id: "m0", label: "Desktop", os: "windows" }, peers: [] },
   list_remote_devices: [],
   remote_access_status: { enabled: false },

@@ -251,7 +251,7 @@ test.describe("Feed: a draft and its note are one card with a Draft and a Note t
       invoke: {
         ...SESSIONS_BASE_INVOKE,
         list_instances: [MAIN], get_active_sessions: [MAIN],
-        list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+        list_subchats_on: ["main"], get_project_icon: null, get_project_tech: null,
         answers_state: { read: {}, threads: {}, questions: [], dismissed: {}, restored: {} },
         load_history_page: { events, oldest_seq: 0, newest_seq: events.length, has_more: false },
         list_message_drafts: { drafts: [draftOf("main", 4)] },

@@ -140,7 +140,7 @@ test.describe("Feed tiny yes/no Reply on a phone", () => {
     const main = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: "C:/Projects/conductor", project_id: "p-cc" });
     await mountViewPhone(page, {
       view: "sessions",
-      invoke: { ...INVOKE, list_instances: [main], get_active_sessions: [main], list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+      invoke: { ...INVOKE, list_instances: [main], get_active_sessions: [main], list_subchats_on: ["main"], get_project_icon: null, get_project_tech: null,
         list_pending_prompts: [{ ...PENDING[0]!, payload: { ...PENDING[0]!.payload, session_id: "main" } }] },
     });
     await page.route("**/api/rpc", async (route) => {

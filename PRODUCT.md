@@ -107,9 +107,8 @@ Confirmed capabilities (README.md, CLAUDE.md):
 - Channel management for headless Claude Code automation (`--remote-control`);
   manual takeover of a `claude` process already running in a terminal.
 - Voice dictation via a local Python `faster-whisper` sidecar.
-- Skills and Characters management (src/views/skills, src/views/skill-detail,
-  src/views/characters, src/views/characters/character-detail.ts) alongside
-  Projects (+ automation/folder-mapping/sessions-list/character-pick subviews).
+- Skills management (src/views/skills, src/views/skill-detail) alongside
+  Projects (+ automation/folder-mapping/sessions-list subviews).
 - Android companion (thin remote-control shell, no local Claude Code execution)
   and multi-machine peer pairing.
 

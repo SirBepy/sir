@@ -110,7 +110,7 @@ mod tests {
             "android/src-tauri/src/iroh_tunnel.rs",
             "scripts/bootstrap-worktree.ps1",
             "src-tauri/src/people/secret_vault.rs",
-            "src-tauri/tests/characters_migration.rs",
+            "src-tauri/tests/settings_migration.rs",
             ".github/workflows/desktop-build.yml",
         ] {
             assert!(is_risky_path(p), "{p}");

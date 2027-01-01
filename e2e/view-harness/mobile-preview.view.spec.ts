@@ -240,7 +240,7 @@ test("the phone collapses to ONE header band, with the kebab in it", async ({ pa
   await expect(page.locator(".view-sessions .view-header")).toBeHidden();
 });
 
-test("the character art and project name survive the merge", async ({ page }) => {
+test("the project face and name survive the merge", async ({ page }) => {
   await page.setViewportSize(PHONE);
   await mountPhone(page);
   await withPaneHeader(page);

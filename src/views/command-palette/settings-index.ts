@@ -33,7 +33,6 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
   { route: "settings-notifications", group: "Look & sound", title: "Notifications", icon: "bell", dir: "notifications", keywords: ["sounds", "alerts"] },
   { route: "settings-voice", group: "Look & sound", title: "Voice & dictation", icon: "microphone", dir: "voice", keywords: ["mic", "speech"] },
   { route: "settings-speech", group: "Look & sound", title: "Spoken asks", icon: "speaker-high", dir: "speech", desktopOnly: true, keywords: ["voice", "read aloud", "tts", "speak", "reads my questions"] },
-  { route: "settings-characters", group: "Look & sound", title: "Characters", icon: "smiley", dir: "characters", keywords: ["avatars"] },
   { route: "settings-chat-defaults", group: "Chats", title: "Chat defaults", icon: "chats-circle", dir: "chat-defaults", keywords: ["model", "effort"] },
   { route: "settings-feed", group: "Chats", title: "Feed", icon: "stack", dir: "feed", keywords: ["cards", "history", "hide", "release", "pages"] },
   { route: "settings-modes", group: "Chats", title: "Modes", icon: "moon", dir: "modes", desktopOnly: true, keywords: ["sleep", "gaming", "away", "focus", "stamps", "schedule"] },

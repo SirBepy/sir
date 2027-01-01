@@ -37,3 +37,4 @@ test("Take Over with a single account goes straight to takeover_manual, no accou
 // S1f: re-checked, a Google (Harness) account changes none of this spec's contract.
 
 // Reviewed 2026-12-26 (Round R3a: the chat heads are gone, syncChats replaces renderSidebar, Jarvis is the way into a chat): what this spec asserts is unchanged, run after it and passing.
+// Reviewed 2026-12-31 (the characters feature is gone: no character pick, portrait or sounds item, Characters page or phone sounds toggle): what this spec asserts is unchanged, run after the change and passing (or red on pristine HEAD too).

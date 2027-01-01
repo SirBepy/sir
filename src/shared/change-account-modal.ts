@@ -1,10 +1,9 @@
 // Minimal account-picker modal shared by "Change account" (chat-menu.ts /
 // active-session.ts statusline chip) and the manual-takeover account
 // confirmation (active-session.ts). Reuses the generic cc-modal-* shell from
-// change-character-modal.css and the account-chip visuals from account-chip.css
+// change-account-modal.css and the account-chip visuals from account-chip.css
 // rather than introducing another picker UI.
 
-import "./change-character-modal.css";
 import "./account-chip.css";
 import "./change-account-modal.css";
 import "./modal.css";

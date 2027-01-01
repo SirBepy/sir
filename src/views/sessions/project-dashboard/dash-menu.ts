@@ -13,7 +13,7 @@ import { state } from "../state";
 import { OPEN_COMMANDS, pickRepo, type ActionHost } from "./dash-actions";
 import { forgetTargets } from "./draft-dashboard";
 import { openCardsModal, openEditReposModal } from "./dash-modals";
-import { openCharacterModal, openFolderMappingModal, openProjectSettingsModal, openRenameModal } from "./project-config";
+import { openFolderMappingModal, openProjectSettingsModal, openRenameModal } from "./project-config";
 import type { CtxItem } from "./dash-parts";
 
 export interface MenuItem { icon: string, label: string, run: () => void, danger?: boolean }
@@ -100,7 +100,6 @@ export function projectItems(host: ActionHost, anchor: HTMLElement): Entry[] {
   if (t.kind === "project") {
     items.push({ icon: "pencil-simple", label: "Rename project...", run: forRepo(host, anchor, (cwd) => openRenameModal(cwd, reload)) });
   }
-  items.push({ icon: "user-circle", label: "Character...", run: forRepo(host, anchor, (cwd) => openCharacterModal(cwd)) });
   // A single project's page shows its settings in its own rail (dashboard.ts). The
   // two share element ids, so a popup beside that rail would break both. A draft's
   // rail holds only the chat's own choices, so its project gets the popup; a group

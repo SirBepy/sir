@@ -53,7 +53,6 @@ pub(crate) fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::
     spawn_audio_device_follow(&handle);
     spawn_token_backfill(&handle);
     spawn_hook_install_migration(&handle);
-    spawn_character_backfill_migration(&handle);
     spawn_daemon_subscription(&handle);
 
     // Windows session-end guard. Owns its own hidden window + message
@@ -189,15 +188,6 @@ fn spawn_hook_install_migration(app: &tauri::AppHandle) {
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
         migrations::migrate_hook_install_if_needed(&handle);
-    });
-}
-
-/// Spawn the one-time character-avatar backfill (see
-/// `backfill_project_characters_if_needed`).
-fn spawn_character_backfill_migration(app: &tauri::AppHandle) {
-    let handle = app.clone();
-    tauri::async_runtime::spawn(async move {
-        migrations::backfill_project_characters_if_needed(&handle);
     });
 }
 

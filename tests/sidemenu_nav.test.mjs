@@ -32,9 +32,9 @@ describe("sidemenu markup", () => {
     for (const view of ["dashboard", "sessions"]) {
       expect(html).not.toMatch(new RegExp(`data-view="${view}"`));
     }
-    // News is retired; Characters lives in Settings and Skills is reached by clicking
+    // News is retired and Skills is reached by clicking
     // a skill (a mention, a slash-menu row, a Home widget), so none of them has a nav entry.
-    for (const view of ["news", "characters", "skills"]) {
+    for (const view of ["news", "skills"]) {
       expect(html).not.toMatch(new RegExp(`data-view="${view}"`));
     }
     // Projects moved into the Chats window (a project's dashboard opens from a

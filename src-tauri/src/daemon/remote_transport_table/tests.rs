@@ -30,14 +30,14 @@
             "respond_permission", "load_history_page", "load_event_detail", "list_history", "load_history",
             "transcript_stats",
             "register_historical", "read_attachment",
-            "paste_attachment", "list_characters", "list_project_groups", "new_session_bundle",
-            "character_asset_url", "resolve_voiceline", "resolve_whitelist_characters", "list_projects",
+            "paste_attachment", "list_project_groups", "new_session_bundle",
+            "list_projects",
             "project_last_activity_at", "get_project_tech", "get_project_icon",
             "count_ai_todos", "list_ai_todos", "list_ai_backlog", "read_ai_todo",
             "get_history", "get_history_meta", "get_token_history", "get_active_sessions",
             "get_usage_map", "get_auth_state_map", "context_status",
             "get_api_credit_status", "refresh_api_credit_status", "get_provider_usage",
-            "list_accounts", "list_slash_commands", "ensure_session_character",
+            "list_accounts", "list_slash_commands",
             "schedule_list", "schedule_create", "schedule_update",
             "schedule_delete", "schedule_fire_now", "list_previews", "get_preview", "read_image_file",
             "end_session", "mark_session_ended",
@@ -187,8 +187,6 @@
             "peer_set_project_account",
             "peer_profile_changed",
             "settings_sync",
-            "character_assets_manifest",
-            "character_asset_chunk",
             "sub_git_have",
             "sub_spawn",
             "sub_host_info",
@@ -259,7 +257,7 @@
     /// them, and a method that writes settings is never open to it.
     #[test]
     fn settings_sync_is_machine_only() {
-        for m in ["settings_sync", "character_assets_manifest", "character_asset_chunk"] {
+        for m in ["settings_sync"] {
             assert!(allowed(m, &Transport::PeerMachine("x".into())), "{m}");
             assert!(!allowed(m, &Transport::Phone), "{m}");
         }

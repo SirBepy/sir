@@ -7,7 +7,7 @@
 // shares it instead of drawing its own.
 //
 // It stands only on a top-level screen: Jarvis (the home, a chat in the Chats view) and the
-// recorder. Any other chat, Settings, History, Schedule, Skills, Characters and every other
+// recorder. Any other chat, Settings, History, Schedule, Skills and every other
 // detail screen go without, so the bar leaves with a slide and comes back when the user returns.
 
 import "./phone-nav.css";

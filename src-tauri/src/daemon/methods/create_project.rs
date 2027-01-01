@@ -242,7 +242,6 @@ mod tests {
             avatar: Default::default(),
             created_at: "2026-01-01T00:00:00Z".to_string(),
             last_active_at: None,
-            whitelist: Default::default(),
             preferred_account_id: None,
             last_worktree_path: None,
             last_start_folder_rel: None,

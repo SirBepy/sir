@@ -26,7 +26,6 @@ pub struct AppState {
     pub auth_state_by_account: Mutex<std::collections::HashMap<String, AuthState>>,
     pub audio_stream: crate::notifications::audio::AudioStreamCtrl,
     pub audio: crate::notifications::audio::AudioCtx,
-    pub preview: crate::notifications::audio::PreviewCtx,
     /// Daemon-owned instance list, mirrored locally. Refreshed from
     /// `instances_changed` notifications. App-side reads consult this cache;
     /// writes go through `daemon_client` (Phase 5 wires the writers).
@@ -75,7 +74,7 @@ pub struct AppState {
     /// chats window is created fresh from the project-detail "+" button.
     /// The chats window drains it on boot via `take_pending_new_chat`. Holds
     /// the full `ipc::window::PendingNewChat` (model/effort plus
-    /// account_id/auto_accept/remote/character_id - ai_todo 163).
+    /// account_id/auto_accept/remote - ai_todo 163).
     pub pending_new_chat: Mutex<Option<crate::ipc::window::PendingNewChat>>,
     /// A navigation queued for the Chats window while it was still being built
     /// (`ipc::window::surface_chats_with_nav`). Drained once by `take_pending_nav`
@@ -135,7 +134,6 @@ impl AppState {
             settings.audio_output_device.as_deref(),
         );
         let audio = crate::notifications::audio::AudioCtx::new(audio_stream.handle_arc());
-        let preview = crate::notifications::audio::PreviewCtx::new(audio_stream.handle_arc());
         let db_path = crate::settings::paths::companion_db()?;
         let db = crate::storage::StorageManager::open(&db_path)?;
         Ok(Self {
@@ -146,7 +144,6 @@ impl AppState {
             auth_state_by_account: Mutex::new(std::collections::HashMap::new()),
             audio_stream,
             audio,
-            preview,
             cached_instances: Arc::new(Mutex::new(Vec::new())),
             widget_hosted: Mutex::new(false),
             gaming_mode: Mutex::new(false),

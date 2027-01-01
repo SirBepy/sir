@@ -39,8 +39,6 @@ async function mountChat(page: Page): Promise<void> {
         sessionInstance({ session_id: "scout-1", cwd: "C:/Projects/scout-worker" }),
       ],
       get_active_sessions: [sessionInstance({ session_id: "s1", cwd: "C:/Projects/alpha" })],
-      list_session_characters: { "jarvis-1": "hogger", "scout-1": "arthas" },
-      character_asset_url: `data:image/svg+xml;base64,${FAKE_ICON_B64}`,
       get_project_icon: { mime: "image/svg+xml", base64: FAKE_ICON_B64 },
       load_history_page: historyPage(),
     },
@@ -97,6 +95,5 @@ test("an author id that resolves to nothing still renders a chip, never a broken
   const ghostChip = page.locator(PEER_CHIP).last();
   await expect(ghostChip.locator(".tool-chip-label")).toHaveText("peer session");
   await expect(ghostChip.locator(".author-avatar i.ph-robot")).toHaveCount(1);
-  await expect(ghostChip.locator("img.char-avatar")).toHaveCount(0);
   await expect(ghostChip).toBeVisible();
 });

@@ -1,6 +1,5 @@
 //! The one gate every "tell Joe about this chat" notification goes through: the
-//! `turn_sound` frame (the desktop app's sound or voice line, the phone's voice
-//! line) and the phone push. Nothing else in the daemon publishes `turn_sound` or
+//! `turn_sound` frame (the desktop app's sound or voice line) and the phone push. Nothing else in the daemon publishes `turn_sound` or
 //! calls `PushManager::maybe_notify_blocked`.
 //!
 //! Three rules, per chat and per channel:
@@ -421,7 +420,6 @@ async fn fire(state: &Arc<DaemonState>, key: &str, action: Action) -> bool {
     match action {
         Action::Sound(mut params) => {
             if let Value::Object(map) = &mut params {
-                crate::daemon::subchats::voice::voice_as_main(&state.registry, map);
                 map.insert("fired_at_ms".into(), chrono::Utc::now().timestamp_millis().into());
             }
             state.notifier.publish("turn_sound", params);

@@ -209,8 +209,7 @@ pub fn start(app: AppHandle) {
 
 /// Whether anything currently consumes a live `meeting_active` signal:
 /// `hideInMeeting` (window capture-affinity hiding) or `pauseInMeeting`
-/// (notification suppression - see `notifications::rules::fire` and
-/// `ipc::characters::play_character_slot`), which defaults to on. Reads
+/// (notification suppression - see `notifications::rules::fire`), which defaults to on. Reads
 /// straight from the already-loaded `AppState.settings` lock - no disk I/O -
 /// so this check is effectively free next to the registry/COM/process calls
 /// it gates. Fails open (returns true) if state isn't available yet, matching

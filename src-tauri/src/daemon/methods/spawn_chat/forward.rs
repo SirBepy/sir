@@ -83,7 +83,7 @@ pub(crate) async fn spawn_chat_for_peer(
     let sid = session.session_id.clone();
     let now = chrono::Utc::now().to_rfc3339();
     crate::daemon::session_registration::register_new_session(
-        state, &sid, &cwd, model, effort, &session.account_id, &now, false, None, false,
+        state, &sid, &cwd, model, effort, &session.account_id, &now, false, false,
     );
     if let Some(n) = name {
         state.registry.set_name(&sid, n.to_string());

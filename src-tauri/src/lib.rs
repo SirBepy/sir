@@ -2,7 +2,6 @@ mod bootstrap;
 pub mod accounts;
 pub mod api_keys;
 pub mod ask;
-pub mod characters;
 pub mod claude_ai_publish;
 pub mod context_status;
 pub mod daemon;
@@ -82,11 +81,6 @@ pub fn run() {
     // `panic = "abort"` means ONE panic anywhere kills the app instantly, and
     // until now silently: the 2026-08-05 aborts left no log, only a WER record.
     install_panic_hook("crash.log", "app");
-    match crate::characters::bundled::ensure_bundled() {
-        Ok(n) if n > 0 => log::info!("characters: copied {n} bundled character(s) into app-data"),
-        Ok(_) => {}
-        Err(e) => log::warn!("characters: bundled copy failed: {e:#}"),
-    }
     let settings_path = paths::settings_file().expect("settings path");
     let session_path = paths::session_file().expect("session path");
     let (mut loaded_settings, settings_load_notice) = settings::load_with_notice(&settings_path);
@@ -298,23 +292,6 @@ pub fn run() {
             ipc::list_claude_md_scopes,
             ipc::get_project_tech,
             ipc::get_project_icon,
-            ipc::list_characters,
-            ipc::assign_character,
-            ipc::play_character_slot,
-            ipc::character_asset_url,
-            ipc::preview_character_file,
-            ipc::stop_character_preview,
-            ipc::get_characters_dir,
-            ipc::invalidate_characters_cache,
-            ipc::ensure_session_character,
-            ipc::set_session_character,
-            ipc::reroll_session_character,
-            ipc::list_session_characters,
-            ipc::get_project_whitelist,
-            ipc::set_project_whitelist,
-            ipc::get_default_whitelist,
-            ipc::set_default_whitelist,
-            ipc::resolve_whitelist_characters,
             ipc::start_session,
             ipc::send_message,
             ipc::ensure_session_attached,

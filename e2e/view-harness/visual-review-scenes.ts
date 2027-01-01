@@ -129,7 +129,7 @@ async function openFeedDesktop(page: Page, o: OpenOpts): Promise<void> {
   await page.locator("#session-pane .cdash .cdash-feed .fd-row[data-fd-key]").first().waitFor();
 }
 
-const PHONE_MAIN = { list_instances: [MAIN], get_active_sessions: [MAIN], list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null };
+const PHONE_MAIN = { list_instances: [MAIN], get_active_sessions: [MAIN], list_subchats_on: ["main"], get_project_icon: null, get_project_tech: null };
 const phoneMarks = (o: OpenOpts) => (o.legacy
   ? LEGACY_MARKS
   : { read: {}, threads: {}, questions: [], dismissed: o.dismissed ?? {}, restored: {}, seen: {}, pinned: {}, muted: {}, ticked: {}, gone: {}, recaps: o.recaps ?? [] });
@@ -494,7 +494,7 @@ interface MainOpts {
 async function openMain(page: Page, viewport: Viewport, o: MainOpts): Promise<void> {
   const rows = [MAIN, ...(o.subs ?? [])];
   const invoke: InvokeMap = {
-    ...FEED_INVOKE, list_instances: rows, get_active_sessions: rows, list_subchats_on: ["main"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+    ...FEED_INVOKE, list_instances: rows, get_active_sessions: rows, list_subchats_on: ["main"], get_project_icon: null, get_project_tech: null,
     list_subchat_cards: o.cards ?? [], list_done_history: { subs: [], total: 0 }, list_chat_questions: { questions: [] },
     load_history_page: pageOf(o.history), ...(o.invoke ?? {}),
   };
@@ -765,7 +765,7 @@ function iconState(description: string, events: unknown[], busy: boolean, hover:
         ...SESSIONS_BASE_INVOKE,
         get_settings: { theme: "void", chatView: "dashboard" },
         list_instances: [sess], get_active_sessions: [sess], list_subchats_on: ["main"],
-        list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+        get_project_icon: null, get_project_tech: null,
         load_history_page: pageOf(events),
         get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
       };
@@ -1031,7 +1031,7 @@ export async function openNarrow(page: Page, chatView: "messages" | "dashboard",
   await mountView(page, {
     view: "sessions", chatView,
     invoke: {
-      ...FEED_INVOKE, list_instances: rows, get_active_sessions: rows, list_subchats_on: ["main", "other"], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+      ...FEED_INVOKE, list_instances: rows, get_active_sessions: rows, list_subchats_on: ["main", "other"], get_project_icon: null, get_project_tech: null,
       list_subchat_cards: [], list_done_history: { subs: [], total: 0 }, list_chat_questions: { questions: [] }, load_history_page: pageOf(HISTORY),
     },
   });
@@ -1438,7 +1438,7 @@ export async function openJarvis(page: Page, viewport: Viewport, o: {
   const rows = o.more ? [...JARVIS_ROWS, ...JARVIS_MORE_ROWS] : JARVIS_ROWS;
   const invoke: InvokeMap = {
     ...FEED_INVOKE, get_settings: { theme: "void", chatView: "dashboard", ...o.settings },
-    list_instances: rows, get_active_sessions: rows, list_subchats_on: ["cc", "site", "rodge", "rec"], list_session_characters: {},
+    list_instances: rows, get_active_sessions: rows, list_subchats_on: ["cc", "site", "rodge", "rec"], 
     get_project_icon: null, get_project_tech: null, list_subchat_cards: [], list_done_history: { subs: [], total: 0 }, list_chat_questions: { questions: [] },
     load_history_page: pageOf(JARVIS_HISTORY), attention_queue: JARVIS_QUEUE, ensure_jarvis_session: { session_id: JV_ID },
     list_ai_backlog: JARVIS_BACKLOG, get_commit_history: JARVIS_COMMITS,
@@ -1488,7 +1488,7 @@ export async function openJarvis(page: Page, viewport: Viewport, o: {
 export async function bootChatsWindow(page: Page, pending: InvokeMap = {}): Promise<void> {
   const invoke: InvokeMap = {
     ...FEED_INVOKE, get_settings: { theme: "void", chatView: "dashboard" },
-    list_instances: JARVIS_ROWS, get_active_sessions: JARVIS_ROWS, list_subchats_on: ["cc", "site", "rodge", "rec"], list_session_characters: {},
+    list_instances: JARVIS_ROWS, get_active_sessions: JARVIS_ROWS, list_subchats_on: ["cc", "site", "rodge", "rec"], 
     get_project_icon: null, get_project_tech: null, list_subchat_cards: [], list_done_history: { subs: [], total: 0 }, list_chat_questions: { questions: [] },
     load_history_page: pageOf([]), attention_queue: JARVIS_QUEUE, ensure_jarvis_session: { session_id: JV_ID },
     answers_state: { read: {}, threads: {}, questions: [], dismissed: {}, restored: {}, seen: {}, pinned: {}, muted: {}, ticked: {}, gone: {}, recaps: [] },

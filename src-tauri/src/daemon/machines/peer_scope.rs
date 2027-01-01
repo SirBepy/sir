@@ -82,8 +82,6 @@ const SEE_ONLY: &[&str] = &[
     // Personal settings touch no chat, and the owner's own "Sync settings"
     // switch (not the drive switch) is what gates them.
     "settings_sync",
-    "character_assets_manifest",
-    "character_asset_chunk",
     // Which commits of a list a project's clone has: read-only, and a view-only
     // peer still starts subs here (`sub_spawn`), which needs this first.
     "sub_git_have",

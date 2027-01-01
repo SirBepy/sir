@@ -381,7 +381,6 @@ mod build_groups_tests {
             avatar: Avatar::Emoji("🐉".into()),
             created_at: "2026-04-01T00:00:00Z".into(),
             last_active_at: Some("2026-04-28T00:00:00Z".into()),
-            whitelist: crate::types::CharacterWhitelist::default(),
             preferred_account_id: None,
             last_worktree_path: None,
             last_start_folder_rel: None,

@@ -78,17 +78,6 @@ function chkOr(id: string, fallback: boolean): boolean {
 function buildManaged(prev: SettingsShape): SettingsShape {
     const prevColorApply = (prev.colorApplyTo as Record<string, boolean | undefined>) || {};
     const prevPace = (prev.paceColors as Record<string, string | undefined>) || {};
-    // Per-slot character-sound toggles. Default ON (absent key or unmounted Sound
-    // subview both resolve to true) so existing users keep hearing every slot.
-    const prevSlots = (prev.characterSoundSlots as Record<string, boolean | undefined>) || {};
-    const characterSoundSlots = {
-      workFinished: chkOr("soundSlotWorkFinished", prevSlots.workFinished !== false),
-      questionAsked: chkOr("soundSlotQuestionAsked", prevSlots.questionAsked !== false),
-      select: chkOr("soundSlotSelect", prevSlots.select !== false),
-      ready: chkOr("soundSlotReady", prevSlots.ready !== false),
-      death: chkOr("soundSlotDeath", prevSlots.death !== false),
-      annoyed: chkOr("soundSlotAnnoyed", prevSlots.annoyed !== false),
-    };
 
     return {
       theme: (() => {
@@ -160,9 +149,6 @@ function buildManaged(prev: SettingsShape): SettingsShape {
     pushShowChatName: chkOr("pushShowChatNameSwitch", prev.pushShowChatName !== false),
     // Default off: opt-in.
     hideInMeeting: chkOr("hideInMeetingSwitch", !!prev.hideInMeeting),
-    characterSoundSlots,
-    // Default off: opt-in "play select when clicking a session row".
-    selectOnSessionClick: chkOr("selectOnSessionClickSwitch", !!prev.selectOnSessionClick),
     voiceDictationEnabled: chkOr("voiceDictationSwitch", prev.voiceDictationEnabled === true),
     notifications: gatherNotifSettings(prev),
     projectAliases: prev.projectAliases || {},
@@ -242,7 +228,7 @@ export function saveSettings(): void {
     // FULL-REPLACE write (no server-side merge), so any key omitted here would
     // reset to its serde default on save - silently wiping things the Settings
     // page never touches (hooks_registered, default_account_id, retention,
-    // sessionCharacters, overlayX/Y, ...). Only a control the user changed
+    // overlayX/Y, ...). Only a control the user changed
     // overrides the live value (see `pickEdit`).
     const dom = buildManaged(prev);
     const live = managedFromSettings(prev);

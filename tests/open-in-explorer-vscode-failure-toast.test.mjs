@@ -1,7 +1,7 @@
 // Todo 1017: api.openInExplorer()/openInVSCode() swallowed a failed
 // open_in_explorer/open_in_vscode call to a silent no-op (console.error only)
 // - the user clicks and nothing visibly happens. Both now toast once inside
-// api.ts (every caller - project-detail, characters - would otherwise want
+// api.ts (every caller - project-detail and others - would otherwise want
 // the same message, so it lives here rather than duplicated per caller).
 
 import { describe, it, expect, vi, beforeEach } from "vitest";

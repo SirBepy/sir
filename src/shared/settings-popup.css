@@ -174,9 +174,8 @@
    to the Settings root goes; one that leads to a section's own parent page stays. */
 .sp-card .back-to-settings[data-back-to="settings"] { display: none; }
 
-/* Skills and Characters show the page's own Back in their header's left slot. */
-.sp-card[data-view="skills"] .view-header,
-.sp-card[data-view="characters"] .view-header {
+/* Skills shows the page's own Back in its header's left slot. */
+.sp-card[data-view="skills"] .view-header {
   padding-left: calc(16px + var(--control-h) + 12px);
 }
 

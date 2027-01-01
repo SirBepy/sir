@@ -321,11 +321,9 @@ export const SESSIONS_BASE_INVOKE: InvokeMap = {
   list_projects: [],
   // A close reads both before it can tell a put-away from a close (close-chat.ts).
   list_subchats_on: [],
-  resolve_whitelist_characters: [],
   probe_models_availability: [],
   list_accounts: [],
   list_scheduled_messages: [],
-  list_session_characters: {},
   watch_session_transcript: null,
   unwatch_session_transcript: null,
   session_live_cwd: null,

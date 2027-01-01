@@ -215,7 +215,6 @@ export function wirePendingComposer(
             effort: config.effort,
             account_id: config.accountId ?? null,
             placeholder_id: placeholderId,
-            character_id: config.characterId ?? null,
             auto_accept: config.autoAccept !== false,
             subchats_on: config.subchatsOn === true,
           };

@@ -170,10 +170,6 @@ fn build_item(
                 effort: non_empty(&inherited.effort, spawn_chat::FALLBACK_EFFORT),
                 account_id: Some(inherited.account_id.clone()).filter(|a| !a.is_empty()),
                 placeholder_id: None,
-                // Left to the frontend's `ensure_session_character`, same as a
-                // `spawn_chat` sibling: this is a separate chat, not a handoff,
-                // so it must not wear the scheduling session's face.
-                character_id: None,
                 auto_accept: inherited.auto_accept,
                 subchats_on: false,
             }
@@ -585,12 +581,11 @@ mod tests {
     fn default_target_is_a_new_chat_inheriting_the_callers_config() {
         let item = build(&cfg("opus", "high"), &args(|_| {})).unwrap();
         match item.kind {
-            ScheduledKind::NewChat { model, effort, account_id, auto_accept, character_id, .. } => {
+            ScheduledKind::NewChat { model, effort, account_id, auto_accept, .. } => {
                 assert_eq!(model, "opus");
                 assert_eq!(effort, "high");
                 assert_eq!(account_id.as_deref(), Some("acct-7"));
                 assert!(auto_accept);
-                assert_eq!(character_id, None, "a scheduled chat is a sibling, not a handoff");
             }
             other => panic!("expected NewChat, got {other:?}"),
         }

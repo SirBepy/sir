@@ -13,7 +13,7 @@ const JARVIS = sessionInstance({ session_id: "jarvis", name: "Jarvis", pid: 900,
 const INVOKE = {
   ...SESSIONS_BASE_INVOKE,
   list_instances: [JARVIS, PLAIN], get_active_sessions: [JARVIS, PLAIN], ensure_jarvis_session: { session_id: "jarvis" },
-  list_subchats_on: [], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+  list_subchats_on: [], get_project_icon: null, get_project_tech: null,
   list_accounts: [], get_usage_map: {}, get_auth_state_map: {},
 };
 

@@ -105,7 +105,7 @@ const CHAT_STREAM_WATCHDOG_MS = 5_000;
 const WS_CONNECTING = 0;
 const WS_OPEN = 1;
 
-const READ_ONLY_METHOD = /^(list_|get_|load_|read_|resolve_|count_|tail_)|^(open_media|context_status|transcript_stats|chat_drains|character_asset_url|project_last_activity_at|answers_state|feed_context|reminders_list|picks_state|chat_quick_view|attention_queue)$/;
+const READ_ONLY_METHOD = /^(list_|get_|load_|read_|resolve_|count_|tail_)|^(open_media|context_status|transcript_stats|chat_drains|project_last_activity_at|answers_state|feed_context|reminders_list|picks_state|chat_quick_view|attention_queue)$/;
 
 /** Safe to retry: the daemon methods that only read. */
 export function isReadOnlyMethod(method: string): boolean {
@@ -223,8 +223,6 @@ export class HttpTransport implements Transport {
       // singleton and return its session id.
       case "ensure_jarvis_session":
         return this.rpc<T>("ensure_jarvis_session", null);
-      case "list_characters":
-        return this.rpc<T>("list_characters", null);
       case "list_accounts":
         return this.rpc<T>("list_accounts", null);
       case "list_project_groups":
@@ -811,19 +809,6 @@ export class HttpTransport implements Transport {
           cwd: args.cwd,
           account_id: args.accountId ?? args.account_id,
         });
-      case "character_asset_url":
-        return this.rpc<T>("character_asset_url", {
-          character_id: args.characterId ?? args.character_id,
-          file: args.file,
-        });
-      // Resolves the voiceline data URL for a `turn_sound` event so the phone
-      // can mirror the same clip the desktop app just played natively.
-      case "resolve_voiceline":
-        return this.rpc<T>("resolve_voiceline", {
-          session_id: args.sessionId ?? args.session_id ?? null,
-          cwd: args.cwd ?? null,
-          awaiting: args.awaiting,
-        });
       case "read_attachment":
         // Pasted chat-image attachments. The daemon path-validates against the
         // chat-attachments dir, so a malicious path can't read arbitrary files.
@@ -853,23 +838,6 @@ export class HttpTransport implements Transport {
       // its own route; the daemon appends it only at the offset it holds.
       case "attachment_upload_chunk":
         return this.uploadChunk<T>(args);
-      case "resolve_whitelist_characters":
-        return this.rpc<T>("resolve_whitelist_characters", {
-          project_id: args.projectId ?? args.project_id,
-        });
-      case "list_session_characters":
-        // Per-session character map { session_id: character_id }; drives the
-        // sidebar + chat-header avatars. Without it every row shows the "?"
-        // placeholder on the phone.
-        return this.rpc<T>("list_session_characters", null);
-      case "ensure_session_character":
-        // Assigns a character to a freshly-started session. Without this the
-        // Tauri-only command had no remote mirror, so a remote-created chat
-        // never got a sidebar avatar (silently swallowed by the caller's
-        // `.catch(() => null)`).
-        return this.rpc<T>("ensure_session_character", {
-          session_id: args.sessionId ?? args.session_id,
-        });
       case "list_projects":
         return this.rpc<T>("list_projects", {});
       // Phone new-chat machine picker (multi-machine federation): mirrors

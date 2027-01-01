@@ -12,7 +12,7 @@ import { shotDir } from "./shot-dir";
 
 const SUBPAGES = [
   "settings-appearance", "settings-notifications", "settings-chat-defaults", "settings-feed",
-  "settings-characters", "settings-usage-meter", "settings-voice", "settings-browser",
+  "settings-usage-meter", "settings-voice", "settings-browser",
   "settings-power", "settings-shortcuts", "settings-data", "settings-permissions",
   "settings-about", "settings-remote-access", "settings-accounts", "settings-models", "settings-api-keys", "settings-project-groups",
 ];
@@ -39,8 +39,6 @@ const INVOKE = {
   piper_status: { installed: true, voices: [] },
   list_audio_output_devices: [{ name: "Speakers", is_default: true }],
   get_gaming_mode: { on: false, paused_sessions: 0, stopped_procs: 0, stopped_containers: 0, docker_desktop_stopped: false },
-  get_default_whitelist: [],
-  list_characters: [],
   remote_access_status: { enabled: true },
   remote_access_qr: { svg: "<svg width='80' height='80'></svg>", url: "http://x/pair", iroh: null },
   list_remote_devices: [{ id: "d1", name: "Pixel 8", created_at: 1760000000, last_used: 1760100000, kind: "phone" }],

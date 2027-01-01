@@ -1,5 +1,5 @@
 // Reviewed 2026-12-21 (pc-2014: a swipe that throws lets go of both boxes, a slide ending inside another keeps its direction, the dashboard cache drops an account-less read, the release card names the newest version): what this spec asserts is unchanged, run after it and passing.
-// asserts: src/shared/phone-nav.ts, src/shared/phone-nav.css, src/shared/menu-lead.ts, src/views/sessions/template.ts, src/views/dashboard/dashboard.ts, src/views/settings/ui.ts, src/views/settings/settings.ts, src/views/skills/skills.ts, src/views/characters/characters.ts, src/views/history/history-render.ts, src/views/schedule/schedule.ts, src/shared/mobile/recorder-place.ts
+// asserts: src/shared/phone-nav.ts, src/shared/phone-nav.css, src/shared/menu-lead.ts, src/views/sessions/template.ts, src/views/dashboard/dashboard.ts, src/views/settings/ui.ts, src/views/settings/settings.ts, src/views/skills/skills.ts, src/views/history/history-render.ts, src/views/schedule/schedule.ts, src/shared/mobile/recorder-place.ts
 import { test, expect, type Page } from "@playwright/test";
 import { capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat as selectChat } from "./harness";
 import { RECORDER_PLACE } from "../../src/shared/mobile/recorder-place";
@@ -29,7 +29,6 @@ const INVOKE = {
   ...SESSIONS_BASE_INVOKE,
   list_instances: [PLAIN], get_active_sessions: [PLAIN],
   list_subchats_on: [],
-  list_session_characters: {},
   get_project_icon: null,
   get_project_tech: null,
   list_installed_skills: [],
@@ -158,7 +157,7 @@ test.describe("view-harness / the phone's bottom navigation bar", () => {
   test("no screen has a burger, and no side menu exists", async ({ page }) => {
     await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
     await expect(page.locator(".view-sessions")).toBeVisible();
-    for (const view of ["sessions", "dashboard", "settings", "skills", "characters", "history", "schedule"]) {
+    for (const view of ["sessions", "dashboard", "settings", "skills", "history", "schedule"]) {
       await go(page, view);
       await expect(page.locator(`.view-${view === "sessions" ? "sessions" : view}`)).toBeVisible();
       await expect(page.locator(".burger, [data-burger]"), view).toHaveCount(0);
@@ -240,7 +239,6 @@ test.describe("view-harness / the phone's bottom navigation bar", () => {
       ["settings-voice", "settings-voice"],
       ["settings-about", "settings-about"],
       ["skills", "skills"],
-      ["characters", "characters"],
       ["history", "history"],
       ["schedule", "schedule"],
     ];
@@ -254,12 +252,9 @@ test.describe("view-harness / the phone's bottom navigation bar", () => {
     }
   });
 
-  test("Skills and Characters hang off Settings, so their header is a way back to it", async ({ page }) => {
+  test("Skills hangs off Settings, so its header is a way back to it", async ({ page }) => {
     await mountViewPhone(page, { view: "skills", invoke: INVOKE });
     await page.locator(".view-skills .menu-lead-back").tap();
-    await expect(page.locator(".view-settings")).toBeVisible();
-    await go(page, "characters");
-    await page.locator(".view-characters .menu-lead-back").tap();
     await expect(page.locator(".view-settings")).toBeVisible();
   });
 });

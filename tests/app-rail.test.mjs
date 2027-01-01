@@ -40,7 +40,7 @@ describe("railActiveFor", () => {
   });
 
   it("files every settings page, and the detail pages Settings links to, under Settings", () => {
-    for (const v of ["settings", "settings-accounts", "settings-characters", "characters", "character-detail", "skills", "skill-detail"]) {
+    for (const v of ["settings", "settings-accounts", "skills", "skill-detail"]) {
       expect(rail.railActiveFor(v), v).toBe("settings");
     }
   });

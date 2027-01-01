@@ -34,10 +34,10 @@ pub(crate) async fn fire_kind(state: &Arc<DaemonState>, item: &ScheduledItem) ->
             fire_message(state, session_id, cwd, &item.prompt).await?;
             Ok(Some(session_id.clone()))
         }
-        ScheduledKind::NewChat { cwd, model, effort, account_id, character_id, auto_accept, subchats_on, .. } => {
+        ScheduledKind::NewChat { cwd, model, effort, account_id, auto_accept, subchats_on, .. } => {
             fire_new_chat(
                 state, cwd, model, effort, account_id.as_deref(),
-                character_id.as_deref(), *auto_accept, *subchats_on, &item.prompt,
+                *auto_accept, *subchats_on, &item.prompt,
             ).await
         }
         ScheduledKind::JarvisHygiene => fire_jarvis_hygiene(state, &item.prompt).await,
@@ -50,7 +50,7 @@ pub(crate) async fn fire_kind(state: &Arc<DaemonState>, item: &ScheduledItem) ->
             // The spawn takes the project's main pointer (`fire_new_chat`'s
             // reconcile), so the next firing lands in this chat.
             None => {
-                fire_new_chat(state, cwd, model, effort, account_id.as_deref(), None, *auto_accept, true, &item.prompt).await
+                fire_new_chat(state, cwd, model, effort, account_id.as_deref(), *auto_accept, true, &item.prompt).await
             }
         },
     }
@@ -278,12 +278,12 @@ fn restore_missing_row_with(state: &Arc<DaemonState>, session_id: &str, cwd: &st
 /// that path automatically. Respects the metered-billing gate already inside
 /// `spawn_session` (surfaces as `Err` -> `Failed{reason}`).
 ///
-/// `character_id`/`auto_accept` are the new-chat modal's settings, captured
-/// on `ScheduledKind::NewChat` at scheduling time (they'd otherwise be lost
+/// `auto_accept` is the new-chat modal's setting, captured
+/// on `ScheduledKind::NewChat` at scheduling time (it'd otherwise be lost
 /// before this fire path ever runs - the modal's own settings only reach a
-/// session via two follow-up client calls, `pending-pane.ts`, that a
+/// session via follow-up client calls, `pending-pane.ts`, that a
 /// scheduled fire has no client to make). Carried onto the new session id via
-/// the shared helper's own `auto_accept`/`character_id` params.
+/// the shared helper's own `auto_accept` param.
 ///
 /// `subchats_on` is persisted under the id the child is about to get, before the
 /// spawn, because `lifecycle::spawn` reads `chat-config.json` while building argv
@@ -294,7 +294,6 @@ async fn fire_new_chat(
     model: &str,
     effort: &str,
     account_id: Option<&str>,
-    character_id: Option<&str>,
     auto_accept: bool,
     subchats_on: bool,
     prompt: &str,
@@ -335,7 +334,7 @@ async fn fire_new_chat(
     let now = chrono::Utc::now().to_rfc3339();
     crate::daemon::session_registration::register_new_session(
         state, &sid, &PathBuf::from(cwd), model, effort, &session.account_id, &now,
-        auto_accept, character_id, false,
+        auto_accept, false,
     );
     // The mode was set before the row existed (see start_session), so the fired
     // chat becomes its project's main chat here.

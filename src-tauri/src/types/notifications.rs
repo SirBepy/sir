@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use super::project::{CharacterWhitelist, ProjectConfig};
+use super::project::ProjectConfig;
 use super::repo_group::RepoGroup;
 use super::attention::AttentionConfig;
 use super::speech::SpeechConfig;
@@ -94,10 +94,6 @@ pub struct Settings {
     pub legacy_obsidian_import_handled: bool,
     #[serde(rename = "audioOutputDevice", default)]
     pub audio_output_device: Option<String>,
-    #[serde(rename = "defaultCharacterWhitelist", default = "default_character_whitelist")]
-    pub default_character_whitelist: CharacterWhitelist,
-    #[serde(rename = "sessionCharacters", default)]
-    pub session_characters: std::collections::HashMap<String, String>,
     /// Per-dataset retention policies for the SQLite storage layer. Absent in
     /// older settings.json files; `default` fills in the legacy behavior
     /// (usage + token = 90 days, skill events kept forever).
@@ -112,7 +108,7 @@ pub struct Settings {
     /// Session id of the singleton Jarvis orchestrator (todo 272). `None`
     /// until `ensure_jarvis_session` spawns it for the first time. Written by
     /// the daemon via the `jarvis_session_created` notification (mirrors how
-    /// `project_created` / `session_character_assigned` let a daemon-side
+    /// `project_created` lets a daemon-side
     /// mutation reach the app-process-owned `settings.json`), so it survives
     /// the frontend's `save_settings` full-replace the same way
     /// `default_account_id` does: as long as this field round-trips through
@@ -249,13 +245,6 @@ fn default_true() -> bool {
     true
 }
 
-fn default_character_whitelist() -> CharacterWhitelist {
-    CharacterWhitelist::Custom {
-        games: vec!["heroes-of-the-storm".to_string()],
-        ids: Vec::new(),
-    }
-}
-
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -273,8 +262,6 @@ impl Default for Settings {
             hook_install_version: 0,
             legacy_obsidian_import_handled: false,
             audio_output_device: None,
-            default_character_whitelist: default_character_whitelist(),
-            session_characters: std::collections::HashMap::new(),
             retention: crate::storage::RetentionPolicies::default(),
             default_account_id: None,
             jarvis_session_id: None,
@@ -330,21 +317,6 @@ impl Settings {
     /// Exclude app windows from screen capture while a meeting is detected
     /// (`SetWindowDisplayAffinity`). Defaults to `false` (off) when absent.
     pub fn hide_in_meeting(&self) -> bool { self.bool_extra("hideInMeeting") }
-
-    /// Whether a given character-sound slot is enabled. `camel_key` is the
-    /// slot's camelCase key (e.g. "workFinished"). Defaults to `true` (on) when
-    /// the key is absent, so existing users keep hearing every slot.
-    pub fn character_slot_enabled(&self, camel_key: &str) -> bool {
-        self.extra
-            .get("characterSoundSlots")
-            .and_then(|m| m.get(camel_key))
-            .and_then(|v| v.as_bool())
-            .unwrap_or(true)
-    }
-
-    /// Whether clicking a session in the sidebar plays its character's `select`
-    /// sound. Defaults to `false` (off) when absent.
-    pub fn select_on_session_click(&self) -> bool { self.bool_extra("selectOnSessionClick") }
 
     /// Whether a chat an agent starts (`spawn_chat`, `schedule` new_chat)
     /// copies its parent's auto-accept flag. Defaults to `true` when absent:
@@ -620,26 +592,34 @@ mod tests {
         assert!(s.pause_notifications_in_meeting());
     }
 
+    /// The characters feature is gone, but a settings file written while it
+    /// existed still opens: its keys land in `extra` (inert), a project's
+    /// `whitelist` and a `character` avatar are tolerated, and the unrelated
+    /// settings next to them survive.
     #[test]
-    fn character_slot_enabled_defaults_true_when_absent() {
-        let s = Settings::default();
-        assert!(s.character_slot_enabled("workFinished"));
-        assert!(s.character_slot_enabled("death"));
-        assert!(!s.select_on_session_click());
-    }
-
-    #[test]
-    fn character_slot_enabled_reads_nested_object() {
+    fn a_settings_file_from_the_characters_era_still_loads() {
         let raw = r#"{
-            "characterSoundSlots": { "workFinished": false, "ready": true },
-            "selectOnSessionClick": true
+            "muteSounds": true,
+            "defaultCharacterWhitelist": { "mode": "custom", "games": ["heroes-of-the-storm"], "ids": [] },
+            "sessionCharacters": { "sess-1": "peon" },
+            "characterSoundSlots": { "workFinished": false },
+            "selectOnSessionClick": true,
+            "characterBackfillVersion": 2,
+            "projects": [
+                { "id": "p1", "path": "C:/p1", "name": "p1", "created_at": "2026-01-01T00:00:00Z",
+                  "avatar": { "kind": "character", "value": "peon" },
+                  "whitelist": { "mode": "all" } },
+                { "id": "p2", "path": "C:/p2", "name": "p2", "created_at": "2026-01-01T00:00:00Z",
+                  "avatar": { "kind": "emoji", "value": "x" } }
+            ]
         }"#;
         let s: Settings = serde_json::from_str(raw).unwrap();
-        assert!(!s.character_slot_enabled("workFinished"));
-        assert!(s.character_slot_enabled("ready"));
-        // Absent slot key falls back to enabled.
-        assert!(s.character_slot_enabled("death"));
-        assert!(s.select_on_session_click());
+        assert!(s.mute_sounds(), "unrelated settings next to the old keys survive");
+        assert_eq!(s.projects.len(), 2);
+        assert_eq!(s.projects[0].avatar, crate::types::Avatar::None, "a character avatar reads as no avatar");
+        assert_eq!(s.projects[1].avatar, crate::types::Avatar::Emoji("x".into()));
+        let back = serde_json::to_value(&s).unwrap();
+        assert!(back["projects"][0].get("whitelist").is_none(), "a project no longer carries a whitelist");
     }
 
     #[test]

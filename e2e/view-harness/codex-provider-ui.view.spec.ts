@@ -54,7 +54,7 @@ const INVOKE = {
   ...SESSIONS_BASE_INVOKE,
   list_accounts: [CODEX, GOOGLE, CLAUDE],
   list_instances: [X_CHAT], get_active_sessions: [X_CHAT],
-  list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+  get_project_icon: null, get_project_tech: null,
   list_slash_commands: SLASH,
   list_subchats_on: [],
   get_settings: { theme: "void" },

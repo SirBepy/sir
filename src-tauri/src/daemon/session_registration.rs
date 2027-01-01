@@ -69,10 +69,10 @@ pub(crate) async fn ensure_project_folder(state: &DaemonState, path: &Path) -> R
 /// Register a freshly-spawned session into the project/registry/chat-config
 /// layers: upserts the cwd's project (publishing `project_created` if it's
 /// new), records model/effort/account into both the registry and
-/// `chat_config`, and clears `awaiting`. `auto_accept`/`character_id` carry
-/// the persisted auto-accept flag and assigned character onto the new
-/// session id when the caller has one to propagate (neither survives a
-/// resume/fork under a fresh id, since both are keyed by session_id). Shared
+/// `chat_config`, and clears `awaiting`. `auto_accept` carries
+/// the persisted auto-accept flag onto the new
+/// session id when the caller has one to propagate (it does not survive a
+/// resume/fork under a fresh id, since it is keyed by session_id). Shared
 /// by `start_session`, `move_session_to_account`, `fire_new_chat`,
 /// `ensure_jarvis_session`, and `spawn_worker`, which all spawn a session via
 /// `lifecycle::spawn_session` and then need this identical sequence to make
@@ -88,7 +88,6 @@ pub(crate) fn register_new_session(
     account_id: &str,
     now: &str,
     auto_accept: bool,
-    character_id: Option<&str>,
     is_remote: bool,
 ) {
     let (project_id, _) = register_project(state, cwd, now);
@@ -103,12 +102,6 @@ pub(crate) fn register_new_session(
     state.registry.set_awaiting(session_id, None);
     if auto_accept {
         crate::sessions::chat_config::set_auto_accept(session_id, true);
-    }
-    if let Some(character_id) = character_id {
-        state.settings.set_session_character(session_id, character_id);
-        state.notifier.publish("session_character_assigned", json!({
-            "session_id": session_id, "character_id": character_id,
-        }));
     }
 }
 

@@ -26,8 +26,6 @@ export interface SessionConfig {
   /** Ctrl+O's pick or the project page's "Open main chat" with none open: this draft starts a main chat of its own in
    *  its project, never a message into Jarvis or into the project's existing main chat. */
   newMainChat?: boolean;
-  /** Character chosen in the new-session pane; applied to the real session once it starts. */
-  characterId?: string | null;
   /** When set, the pending pane auto-sends this text as the first message on mount. */
   initialMessage?: string;
   /** When set, the pending pane types this into the message box on mount, unsent.

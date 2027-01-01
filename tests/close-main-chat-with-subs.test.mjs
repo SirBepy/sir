@@ -1,20 +1,19 @@
 // Closing a main chat that still has a sub running: the daemon holds the close and
 // asks Joe on a card (wait for them, close them too, keep it open). So the menu's
 // Close must not fire `cc:session-closed` while the daemon reports the close as
-// held, and must not play the death cue. A
+// held. A
 // main chat whose subs have all finished closes as any chat does.
 
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
-const { invokeMock, playSlotMock, stateMock } = vi.hoisted(() => ({
+const { invokeMock, stateMock } = vi.hoisted(() => ({
   invokeMock: vi.fn(async () => undefined),
-  playSlotMock: vi.fn(async () => undefined),
   stateMock: { sessions: [], putAway: [], selectedId: null, activeChatActions: null, renderer: null },
 }));
 
 vi.mock("../src/shared/ipc.ts", () => ({ invoke: invokeMock }));
-vi.mock("../src/shared/api.ts", () => ({ api: { playCharacterSlot: playSlotMock, listProjects: async () => [] } }));
+vi.mock("../src/shared/api.ts", () => ({ api: { listProjects: async () => [] } }));
 vi.mock("../src/shared/http-transport.ts", () => ({
   RemoteUnavailableError: class RemoteUnavailableError extends Error {},
 }));
@@ -36,9 +35,7 @@ vi.mock("../src/views/sessions/sessions-helpers.ts", () => ({
   setTitleOverride: () => {},
 }));
 vi.mock("../src/views/sessions/state.ts", () => ({ state: stateMock }));
-vi.mock("../src/views/sessions/session-characters.ts", () => ({ characterForSession: () => "char-1" }));
 vi.mock("../src/views/sessions/active-session-account.ts", () => ({
-  changeCharacterForSession: vi.fn(),
   changeAccountForSession: vi.fn(),
 }));
 vi.mock("../src/views/sessions/send-with-failure-recovery.ts", () => ({ sendWithFailureRecovery: vi.fn() }));
@@ -66,7 +63,6 @@ describe("closing a main chat with subs", () => {
   beforeEach(() => {
     invokeMock.mockReset();
     invokeMock.mockImplementation(async () => undefined);
-    playSlotMock.mockClear();
     document.body.innerHTML = "";
   });
 
@@ -80,7 +76,7 @@ describe("closing a main chat with subs", () => {
     expect(closeNeedsApproval("a-sub-is-not-a-main-chat")).toBe(false);
   });
 
-  it("the menu's Close plays no death cue and does not report the chat closed while the daemon holds it", async () => {
+  it("the menu's Close does not report the chat closed while the daemon holds it", async () => {
     stateMock.sessions = [main(), sub("a")];
     invokeMock.mockImplementation(async (cmd) => (cmd === "clear_session" ? true : undefined));
     const closed = vi.fn();
@@ -91,7 +87,6 @@ describe("closing a main chat with subs", () => {
     await flush();
 
     expect(invokeMock).toHaveBeenCalledWith("clear_session", { sessionId: "main", via: "row menu" });
-    expect(playSlotMock).not.toHaveBeenCalled();
     expect(closed).not.toHaveBeenCalled();
     document.removeEventListener("cc:session-closed", closed);
   });
@@ -115,7 +110,7 @@ describe("closing a main chat with subs", () => {
     clickClose();
     await flush();
 
-    expect(playSlotMock).toHaveBeenCalled();
+    expect(invokeMock).toHaveBeenCalledWith("clear_session", { sessionId: "main", via: "row menu" });
     expect(closed).toHaveBeenCalledTimes(1);
     document.removeEventListener("cc:session-closed", closed);
   });

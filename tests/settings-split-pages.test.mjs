@@ -1,15 +1,11 @@
 // @vitest-environment jsdom
-// asserts: src/views/settings/subviews/usage-meter/usage-meter.ts, src/views/settings/subviews/voice/voice.ts, src/views/settings/subviews/characters/characters.ts
-// "One job per page": Usage meter, Voice & dictation and Characters' Voice lines
+// asserts: src/views/settings/subviews/usage-meter/usage-meter.ts, src/views/settings/subviews/voice/voice.ts
+// "One job per page": Usage meter and Voice & dictation
 // each hold the controls that used to crowd Appearance and Notifications.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("../src/shared/state.ts", () => ({ getSettings: () => ({}), setSettings: vi.fn() }));
-vi.mock("../src/shared/api.ts", () => ({
-  api: { getDefaultWhitelist: async () => ({ mode: "all" }), setDefaultWhitelist: async () => {} },
-}));
-vi.mock("../src/shared/whitelist-editor.ts", () => ({ renderWhitelistEditor: async () => {} }));
 
 let remote = false;
 vi.mock("../src/shared/transport.ts", async (importOriginal) => {
@@ -19,7 +15,6 @@ vi.mock("../src/shared/transport.ts", async (importOriginal) => {
 
 const { renderUsageMeterView } = await import("../src/views/settings/subviews/usage-meter/usage-meter.ts");
 const { renderVoiceView } = await import("../src/views/settings/subviews/voice/voice.ts");
-const { renderCharactersSettingsView } = await import("../src/views/settings/subviews/characters/characters.ts");
 
 async function mount(fn) {
   const root = document.createElement("div");
@@ -60,21 +55,5 @@ describe("Voice & dictation page", () => {
     remote = true;
     const root = await mount(renderVoiceView);
     expect(has(root, "#voiceDictationSwitch", "#audioInputDevice", "#pttCaptureBtn")).toEqual([false, true, false]);
-  });
-});
-
-describe("Characters page voice lines", () => {
-  it("shows both titled sections on the desktop", async () => {
-    const root = await mount(renderCharactersSettingsView);
-    const titles = [...root.querySelectorAll(".kit-section-title")].map((e) => e.textContent);
-    expect(titles).toEqual(["Default characters", "Voice lines"]);
-    expect(has(root, "#soundSlotWorkFinished", "#soundSlotAnnoyed", "#selectOnSessionClickSwitch")).toEqual([true, true, true]);
-  });
-
-  it("hides the voice lines section on the phone", async () => {
-    remote = true;
-    const root = await mount(renderCharactersSettingsView);
-    expect(root.querySelector("#characterSoundsSection")).toBeNull();
-    expect(root.querySelector("#default-whitelist-host")).not.toBeNull();
   });
 });

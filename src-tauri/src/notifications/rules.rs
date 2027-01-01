@@ -3,7 +3,7 @@
 use crate::notifications::audio;
 use crate::tray::{NotifMode, NotificationRule};
 use crate::state::AppState;
-use crate::types::{Avatar, Settings};
+use crate::types::Settings;
 use tauri::{AppHandle, Emitter, Manager};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,76 +20,12 @@ pub struct NotifContext {
     pub account: Option<String>,
 }
 
-/// Sentinel used in `NotificationRule.sound_pack` to indicate that
-/// `sound_file` carries an absolute path resolved from a character slot.
-pub const CHARACTER_PACK_SENTINEL: &str = "__character__";
-
-/// Character-aware resolver. For `WorkFinished` / `QuestionAsked`:
-/// 1. Prefers the SESSION character: when `session_id` is `Some` and
-///    `settings.session_characters` has an entry for it, that char_id is used.
-/// 2. Falls back to the project avatar at `cwd_key` (post-migration this will
-///    be `Avatar::None` for most projects, yielding the default sound).
-/// Returns a synthetic rule whose `sound_file` is an absolute path when a
-/// character is resolved and its slot has a file; otherwise the global default.
-pub fn resolve_with_character(
-    cfg: &crate::tray::NotificationsConfig,
-    settings: &Settings,
-    kind: NotifKind,
-    session_id: Option<&str>,
-    cwd_key: Option<&str>,
-) -> NotificationRule {
-    resolve_with_lookup(cfg, settings, kind, session_id, cwd_key, crate::characters::get)
-}
-
-/// Body of [`resolve_with_character`] with the character lookup injected, so
-/// tests can exercise the happy path without mutating the process-wide
-/// `characters::cache` that every other test thread shares.
-fn resolve_with_lookup(
-    cfg: &crate::tray::NotificationsConfig,
-    settings: &Settings,
-    kind: NotifKind,
-    session_id: Option<&str>,
-    cwd_key: Option<&str>,
-    lookup: impl Fn(&str) -> Option<crate::characters::Character>,
-) -> NotificationRule {
-    let default_rule = match kind {
-        NotifKind::WorkFinished  => cfg.work_finished.clone(),
+/// The configured rule for a turn-end notification: always the global one, never
+/// a per-chat or per-project override.
+pub fn rule_for(cfg: &crate::tray::NotificationsConfig, kind: NotifKind) -> NotificationRule {
+    match kind {
+        NotifKind::WorkFinished => cfg.work_finished.clone(),
         NotifKind::QuestionAsked => cfg.question_asked.clone(),
-    };
-
-    // 1. Prefer the session's character.
-    let char_id: Option<String> = session_id
-        .and_then(|sid| settings.session_characters.get(sid).cloned());
-
-    // 2. Fall back to the project avatar.
-    let char_id: Option<String> = char_id.or_else(|| {
-        let key = cwd_key?;
-        let normalized_key = crate::settings::store::project_key(std::path::Path::new(key));
-        let proj = settings.projects.iter().find(|p| {
-            crate::settings::store::project_key(&p.path) == normalized_key
-        })?;
-        match &proj.avatar {
-            Avatar::Character(id) => Some(id.clone()),
-            _ => None,
-        }
-    });
-
-    let Some(char_id) = char_id else { return default_rule; };
-    let Some(character) = lookup(&char_id) else { return default_rule; };
-    let slot = match kind {
-        NotifKind::WorkFinished  => crate::characters::slots::Slot::WorkFinished,
-        NotifKind::QuestionAsked => crate::characters::slots::Slot::QuestionAsked,
-    };
-    let files = character.slot_files(slot);
-    let Some(pick) = crate::characters::slots::random_pick(files) else { return default_rule; };
-    let abs = character.asset_path(pick);
-    NotificationRule {
-        enabled: true,
-        mode: NotifMode::Sound,
-        sound_pack: CHARACTER_PACK_SENTINEL.into(),
-        sound_file: abs.to_string_lossy().into_owned(),
-        voice_name: None,
-        template: String::new(),
     }
 }
 
@@ -102,8 +38,6 @@ pub fn fire(
     app: &AppHandle,
     kind: NotifKind,
     ctx: NotifContext,
-    session_id: Option<&str>,
-    cwd_key: Option<&str>,
 ) {
     // A debug (`cargo tauri dev`) build never fires sound/voice notifications.
     // It shares the same machine (and often the same live moment) as the
@@ -124,25 +58,12 @@ pub fn fire(
         log::debug!("notification suppressed: meeting active");
         return;
     }
-    // Per-slot character-sound toggle (Settings > Sound). work_finished /
-    // question_asked fire ONLY through this daemon-link path, so gate them here.
-    let slot_camel = match kind {
-        NotifKind::WorkFinished => "workFinished",
-        NotifKind::QuestionAsked => "questionAsked",
-    };
-    if !settings_snapshot.character_slot_enabled(slot_camel) { return; }
     let cfg: crate::tray::NotificationsConfig = (&settings_snapshot).try_into().unwrap_or_default();
-    let rule = resolve_with_character(&cfg, &settings_snapshot, kind, session_id, cwd_key);
+    let rule = rule_for(&cfg, kind);
     if !rule.enabled { return; }
     if should_suppress(&settings_snapshot, rule.mode) { return; }
     match rule.mode {
-        NotifMode::Sound => {
-            if rule.sound_pack == CHARACTER_PACK_SENTINEL {
-                audio::play_path(app, std::path::Path::new(&rule.sound_file));
-            } else {
-                audio::play_sound_file(app, &rule.sound_file);
-            }
-        }
+        NotifMode::Sound => audio::play_sound_file(app, &rule.sound_file),
         NotifMode::Voice => {
             let text = render_template(&rule.template, &ctx);
             if text.is_empty() { return; }
@@ -207,43 +128,6 @@ pub fn speak_public(app: &AppHandle, text: &str, voice: Option<&str>) { speak(ap
 mod tests {
     use super::*;
     use crate::tray::NotificationsConfig;
-    use crate::types::{Avatar, ProjectConfig};
-
-    fn settings_with_project(path: &str, character_id: Option<&str>) -> Settings {
-        let mut s = Settings::default();
-        let avatar = match character_id {
-            Some(id) => Avatar::Character(id.into()),
-            None => Avatar::None,
-        };
-        s.projects.push(ProjectConfig {
-            id: "test-id".into(),
-            path: std::path::PathBuf::from(path),
-            name: "test".into(),
-            avatar,
-            created_at: "2026-05-02T00:00:00Z".into(),
-            last_active_at: None,
-            whitelist: crate::types::CharacterWhitelist::default(),
-            preferred_account_id: None,
-            last_worktree_path: None,
-            last_start_folder_rel: None,
-            claude_ai_connectors: false,
-            mcp_servers: Vec::new(),
-            tracker: None,
-            default_model: None,
-            default_effort: None,
-            subchat_check: Default::default(),
-            subchat_writers: Default::default(),
-            subs_only: false,
-            main_chat_id: None,
-            broker_services: None,
-            browser: None,
-            payment_group: None,
-            routing_overrides: Default::default(),
-            feed_kinds: Default::default(),
-            sub_tree_cap: None,
-        });
-        s
-    }
 
     #[test]
     fn should_suppress_returns_false_when_all_flags_off() {
@@ -316,90 +200,31 @@ mod tests {
         assert_eq!(project_name_from_cwd(""), None);
     }
 
+    /// A turn-end notification carries the one configured rule and no per-chat or
+    /// per-project voice: the same config yields the same sound and pack for
+    /// every chat, whatever the settings hold from the removed characters era.
     #[test]
-    fn character_resolver_falls_back_to_global_when_no_cwd() {
+    fn a_turn_end_notification_plays_the_configured_rule_only() {
         let cfg = NotificationsConfig::default();
-        let s = Settings::default();
-        let rule = resolve_with_character(&cfg, &s, NotifKind::WorkFinished, None, None);
-        assert_eq!(rule.sound_pack, "default");
+        let work = rule_for(&cfg, NotifKind::WorkFinished);
+        assert_eq!(work, cfg.work_finished);
+        assert_eq!(work.sound_pack, "default");
+        let question = rule_for(&cfg, NotifKind::QuestionAsked);
+        assert_eq!(question, cfg.question_asked);
+        assert_eq!(question.sound_pack, "default");
     }
 
+    /// Old `characterSoundSlots` / `sessionCharacters` keys sit inert in `extra`:
+    /// they neither silence a notification nor change which rule fires.
     #[test]
-    fn character_resolver_falls_back_to_global_when_no_project_match() {
-        let cfg = NotificationsConfig::default();
-        let s = Settings::default();
-        let rule = resolve_with_character(&cfg, &s, NotifKind::WorkFinished, None, Some("C:/missing"));
-        assert_eq!(rule.sound_pack, "default");
-    }
-
-    #[test]
-    fn character_resolver_falls_back_to_global_when_avatar_is_not_character() {
-        let cfg = NotificationsConfig::default();
-        let s = settings_with_project("C:/proj", None);
-        let key = crate::settings::store::project_key(std::path::Path::new("C:/proj"));
-        let rule = resolve_with_character(&cfg, &s, NotifKind::WorkFinished, None, Some(&key));
-        assert_eq!(rule.sound_pack, "default");
-    }
-
-    #[test]
-    fn character_resolver_falls_back_to_global_when_character_not_installed() {
-        let cfg = NotificationsConfig::default();
-        let s = settings_with_project("C:/proj", Some("nonexistent-character"));
-        let key = crate::settings::store::project_key(std::path::Path::new("C:/proj"));
-        let rule = resolve_with_character(&cfg, &s, NotifKind::WorkFinished, None, Some(&key));
-        assert_eq!(rule.sound_pack, "default");
-    }
-
-    /// Happy path: project has `Avatar::Character(id)`, that character is
-    /// in the cache, and its `WorkFinished` slot has a file. Resolver must
-    /// return a synthetic rule with `CHARACTER_PACK_SENTINEL` and an
-    /// absolute `sound_file` path. (Bonus from ai_todo #03.)
-    #[test]
-    fn character_resolver_returns_synthetic_rule_for_valid_character_with_slot_file() {
-        use std::collections::HashMap;
-        use std::path::PathBuf;
-
-        let cfg = NotificationsConfig::default();
-        let s = settings_with_project("C:/proj", Some("happy-peon"));
-
-        // Injected through the lookup arg, never through `characters::cache`:
-        // that cache is one process-wide slot, and seeding it here raced with
-        // the cache's own tests under RUST_TEST_THREADS=4 (todo #669).
-        let mut slots = HashMap::new();
-        slots.insert("work_finished".into(), vec!["sounds/done.wav".into()]);
-        let character = crate::characters::Character {
-            id: "happy-peon".into(),
-            label: "Happy Peon".into(),
-            version: 1,
-            icon: "icon.png".into(),
-            game: None,
-            game_label: None,
-            shared: false,
-            dir: PathBuf::from("/fake/chars/happy-peon"),
-            slots,
-        };
-        let key = crate::settings::store::project_key(std::path::Path::new("C:/proj"));
-        let rule = resolve_with_lookup(
-            &cfg,
-            &s,
-            NotifKind::WorkFinished,
-            None,
-            Some(&key),
-            |id| (id == "happy-peon").then(|| character.clone()),
-        );
-
-        assert_eq!(
-            rule.sound_pack, CHARACTER_PACK_SENTINEL,
-            "expected the character sentinel pack, got rule {rule:?}"
-        );
-        assert_eq!(rule.mode, NotifMode::Sound, "got rule {rule:?}");
-        assert!(rule.enabled, "got rule {rule:?}");
-        // sound_file should be the asset_path (dir join slot file).
-        assert!(
-            rule.sound_file.contains("happy-peon"),
-            "expected character dir in path, got {}",
-            rule.sound_file
-        );
-        assert!(rule.sound_file.ends_with("done.wav"), "got {}", rule.sound_file);
+    fn leftover_character_settings_neither_mute_nor_change_the_rule() {
+        let s: Settings = serde_json::from_str(
+            r#"{ "characterSoundSlots": { "workFinished": false, "questionAsked": false },
+                 "sessionCharacters": { "s1": "peon" } }"#,
+        )
+        .unwrap();
+        assert!(!should_suppress(&s, NotifMode::Sound));
+        let cfg: NotificationsConfig = (&s).try_into().unwrap_or_default();
+        assert_eq!(rule_for(&cfg, NotifKind::WorkFinished).sound_pack, "default");
     }
 }

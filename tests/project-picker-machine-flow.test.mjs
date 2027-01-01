@@ -44,7 +44,6 @@ vi.mock("../src/shared/ipc.ts", () => ({ invoke: vi.fn().mockResolvedValue({}) }
 
 vi.mock("../src/shared/projects.ts", () => ({
   renderAvatar: () => "",
-  hydrateCharacterAvatars: async () => {},
   hydrateProjectTechIcons: async () => {},
 }));
 

@@ -1,18 +1,11 @@
-// Character/account-change handlers extracted from active-session.ts's
-// selectSession (ai_todo 870): changeCharacterForSession, carrySessionSettings,
+// Account-change handlers extracted from active-session.ts's
+// selectSession (ai_todo 870): carrySessionSettings,
 // applyAccountMove and changeAccountForSession, plus refreshFrozenLimitStrip
 // (the usage-limit strip's way onto another account).
 
 import { state } from "./state";
 import { syncChats, refreshSessions } from "./sidebar";
-import {
-  characterForSession,
-  characterForSessionId,
-  loadSessionCharacters,
-  setSessionCharacterLocal,
-} from "./session-characters";
 import { api } from "../../shared/api";
-import { openChangeCharacterModal } from "../../shared/change-character-modal";
 import { openChangeAccountForChat } from "../../shared/change-account-modal";
 import { isAutoAccept, isSubchatsOn, setAutoAccept } from "./permission-modal";
 import { getCachedAccount } from "../../shared/chat/rate-limit-banner";
@@ -23,29 +16,12 @@ import { syncReconnectingMarker } from "./reconnecting-marker";
 import { loadDraft, moveComposerDraft } from "../../shared/chat/composer-persistence";
 import { setComposerDraft, clearComposerDraft } from "../../shared/chat/session-draft-sync";
 
-/** Opens the Change sounds modal and persists the pick, which sets the chat's sounds. */
-export async function changeCharacterForSession(sessionId: string): Promise<void> {
-  const sess = state.sessions.find((s) => s.session_id === sessionId);
-  if (!sess) return;
-  const current = characterForSession(sess);
-  const picked = await openChangeCharacterModal({ projectId: sess.project_id, currentId: current });
-  if (!picked || picked === current) return;
-  try {
-    await api.setSessionCharacter(sessionId, picked);
-    await loadSessionCharacters();
-  } catch (e) {
-    console.error("[active-session] change character failed", e);
-  }
-}
-
 /** Carry per-chat client state onto a fresh session id - a `respawn`
  *  successor, or a fork from an older daemon. Only what the daemon does not
  *  mirror, plus the half-typed draft, which is the loss the user notices. */
 export function carrySessionSettings(oldId: string, newId: string): void {
   if (isAutoAccept(oldId)) setAutoAccept(newId, true);
   state.heldMessages?.renameSession(oldId, newId);
-  const charId = characterForSessionId(oldId);
-  if (charId) setSessionCharacterLocal(newId, charId);
   const draft = loadDraft(oldId);
   moveComposerDraft(oldId, newId);
   if (draft) {

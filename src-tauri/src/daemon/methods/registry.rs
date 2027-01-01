@@ -4,7 +4,6 @@
 //! this file just wires them all into the `Router`.
 
 mod attachments;
-mod characters;
 mod image_read;
 pub(super) mod lifecycle;
 mod listings;
@@ -20,7 +19,6 @@ use std::sync::Arc;
 
 pub fn register_chat_registry(router: &mut Router, state: Arc<DaemonState>) {
     lifecycle::register_lifecycle(router, state.clone());
-    characters::register_characters(router, state.clone());
     attachments::register_attachments(router, state.clone());
     image_read::register_image_read(router, state.clone());
     project_meta::register_project_meta(router, state.clone());

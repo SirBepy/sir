@@ -33,7 +33,6 @@ const INVOKE = {
   ...SESSIONS_BASE_INVOKE,
   list_instances: [PLAIN, OTHER], get_active_sessions: [PLAIN, OTHER],
   list_subchats_on: [],
-  list_session_characters: {},
   get_project_icon: null,
   get_project_tech: null,
   list_accounts: [ACCOUNT],

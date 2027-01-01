@@ -13,7 +13,7 @@ const PLAIN = sessionInstance({ session_id: "plain", name: "Fix the footer", pid
 const INVOKE = {
   ...SESSIONS_BASE_INVOKE,
   list_instances: [PLAIN], get_active_sessions: [PLAIN],
-  list_subchats_on: [], list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+  list_subchats_on: [], get_project_icon: null, get_project_tech: null,
 };
 
 test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });

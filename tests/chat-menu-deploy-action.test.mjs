@@ -32,7 +32,6 @@ vi.mock("../src/views/sessions/sessions-helpers.ts", () => ({
 }));
 vi.mock("../src/views/sessions/state.ts", () => ({ state: { renderer: null, sessions: [] } }));
 vi.mock("../src/views/sessions/active-session-account.ts", () => ({
-  changeCharacterForSession: vi.fn(),
   changeAccountForSession: vi.fn(),
 }));
 vi.mock("../src/views/sessions/send-with-failure-recovery.ts", () => ({

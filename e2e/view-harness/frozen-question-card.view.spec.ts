@@ -75,3 +75,4 @@ test.describe("view-harness / a frozen chat that waits on a question still shows
     expect(slot).toBeNull();
   });
 });
+// Reviewed 2026-12-31 (the characters feature is gone: no character pick, portrait or sounds item, Characters page or phone sounds toggle): what this spec asserts is unchanged, run after the change and passing (or red on pristine HEAD too).

@@ -38,7 +38,6 @@ export function scopeMenuItems(scope: ProjectScope): Item[] {
   return [
     { icon: "gear", label: "Project settings...", run: () => void config().then((m) => m.openProjectSettingsModal(scope.cwd)) },
     { icon: "pencil-simple", label: "Rename project...", run: () => void config().then((m) => m.openRenameModal(scope.cwd, () => { /* the page reads the name on its next draw */ })) },
-    { icon: "user-circle", label: "Character...", run: () => void config().then((m) => m.openCharacterModal(scope.cwd)) },
     { icon: "code", label: "Open in VS Code", run: () => open("vscode") },
     { icon: "terminal-window", label: "Open a terminal here", run: () => open("terminal") },
     { icon: "folder-open", label: "Show in Explorer", run: () => open("explorer") },

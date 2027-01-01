@@ -50,7 +50,6 @@ describe("matchSections", () => {
 describe("sectionFor", () => {
   it("is the page itself, a parent section, or none", () => {
     expect(sectionFor("settings-feed")).toBe("settings-feed");
-    expect(sectionFor("character-detail")).toBe("settings-characters");
     expect(sectionFor("skills")).toBe(null);
   });
 });

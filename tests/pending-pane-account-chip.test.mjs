@@ -44,7 +44,6 @@ vi.mock("../src/views/sessions/code-mode/session-chat.ts", () => ({ sessionCodeM
 vi.mock("../src/views/sessions/session-thinking-bar.ts", () => ({ syncThinkingBar: vi.fn() }));
 vi.mock("../src/views/sessions/sidebar.ts", () => ({ syncChats: vi.fn(), refreshSessions: vi.fn(async () => {}) }));
 vi.mock("../src/shared/projects.ts", () => ({
-  hydrateCharacterAvatars: vi.fn(async () => {}),
   hydrateProjectTechIcons: vi.fn(async () => {}),
 }));
 vi.mock("../src/views/sessions/permission-modal.ts", () => ({ setAutoAccept: vi.fn() }));

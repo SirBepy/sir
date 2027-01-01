@@ -197,3 +197,4 @@ test.describe("view-harness / project groups", () => {
 // Checked after the visible app name became Sir: nothing here asserts the old name.
 // Reviewed for the project settings Worktrees group (R4): this spec's contract is unaffected.
 // Reviewed 2026-12-30 (the project page's right column gains a Todos chart card, todos zone + ProjectStatsSource): what this spec asserts is unchanged, run after the change; failures that remain here reproduce on HEAD without it.
+// Reviewed 2026-12-31 (the characters feature is gone: no character pick, portrait or sounds item, Characters page or phone sounds toggle): what this spec asserts is unchanged, run after the change and passing (or red on pristine HEAD too).

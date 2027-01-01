@@ -1,6 +1,6 @@
 // Add/replace an API key (Shortcut, Linear, ...) without opening ~/.claude/.env
 // by hand (todo 1043). Rebuilt onto the shared modal-host chain (src/shared/modal.ts,
-// same shell as characters.ts's openNewCharacterModal: .modal.modal-card +
+// same shell as the other modals: .modal.modal-card +
 // .modal-header/.modal-body/.modal-actions) so its input picks up the app's
 // shared text-input look instead of a bespoke one - that look only needed
 // `input[type="password"]` added to styles/inputs.css's shared input rule.

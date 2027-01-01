@@ -37,7 +37,7 @@ const invoke = (sess: typeof MAIN, chatView: "dashboard" | "messages", extra: Re
   get_settings: { theme: "void", chatView },
   list_instances: [sess], get_active_sessions: [sess],
   list_subchats_on: ["main"],
-  list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+  get_project_icon: null, get_project_tech: null,
   load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
   get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
   ...extra,

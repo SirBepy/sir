@@ -8,7 +8,6 @@ import type { AliasMap } from "./tokens";
 import { monogramStyle, monogramText } from "./monogram";
 import { resolveMergeChain } from "./merges";
 import { api } from "./api";
-import { getCharacterIconUrl } from "./character-icon";
 import { escapeHtml } from "./escape-html";
 import { isNoProjectPath, NO_PROJECT_ICON_HTML } from "./no-project";
 import { dropPersistedProjectIcon, persistProjectIcon, readPersistedProjectIcon } from "./project-icon-store";
@@ -16,7 +15,7 @@ import { isRemote } from "./transport";
 import { fitProjectFace } from "./project-icon-fit";
 
 export interface Avatar {
-  kind?: "emoji" | "image" | "none" | "character";
+  kind?: "emoji" | "image" | "none";
   value?: string;
 }
 
@@ -92,10 +91,6 @@ export function renderAvatar(
     const src = escapeHtml(`file:///${String(avatar.value).replaceAll("\\", "/")}`);
     return `<img data-no-image-menu src="${src}" style="width:100%;height:100%;object-fit:cover;border-radius:7px" alt="">`;
   }
-  if (avatar.kind === "character") {
-    const id = escapeHtml(avatar.value ?? "");
-    return `<img class="char-avatar" data-character-id="${id}" alt="${id}" style="width:100%;height:100%;object-fit:cover;border-radius:7px;image-rendering:pixelated">`;
-  }
   return "?";
 }
 
@@ -115,29 +110,6 @@ export function renderGroupFace(
   const path = home?.path ? ` data-proj-face="${escapeHtml(String(home.path))}" data-proj-stack` : "";
   const machine = machineId ? ` data-proj-face-machine="${escapeHtml(machineId)}"` : "";
   return `<span class="${cls}"${path}${machine}>${STACK_ICON_HTML}</span>`;
-}
-
-/**
- * Resolves data URLs for any rendered character avatars within `root`.
- * Call after `renderAvatar` output is in the DOM. Idempotent per character id:
- * skips imgs already hydrated for their current `data-character-id`.
- */
-export async function hydrateCharacterAvatars(root: HTMLElement | Document = document): Promise<void> {
-  const imgs = root.querySelectorAll<HTMLImageElement>("img.char-avatar[data-character-id]");
-  for (const img of Array.from(imgs)) {
-    const id = img.dataset.characterId;
-    if (!id) continue;
-    if (img.dataset.hydrated === id) continue;
-    try {
-      const url = await getCharacterIconUrl(id);
-      if (url) {
-        img.src = url;
-        img.dataset.hydrated = id;
-      }
-    } catch (e) {
-      console.warn("[avatar] failed to load character icon", id, e);
-    }
-  }
 }
 
 function paintProjectIcon(el: HTMLElement, url: string): void {

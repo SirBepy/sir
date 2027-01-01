@@ -9,7 +9,7 @@ import { unsafeHTML } from "lit-html/directives/unsafe-html.js";
 import { api } from "../../../../shared/api";
 import { showToast } from "../../../../shared/toast";
 import { monogramHue } from "../../../../shared/monogram";
-import { hydrateCharacterAvatars, hydrateProjectTechIcons, renderGroupFace } from "../../../../shared/projects";
+import { hydrateProjectTechIcons, renderGroupFace } from "../../../../shared/projects";
 import {
   eligibleRepos, homeRepoOfGroup, inheritSummary, listCachedRepoGroups, refreshRepoGroups, reposOfGroup,
 } from "../../../../shared/repo-groups";
@@ -46,7 +46,6 @@ export async function renderProjectGroupsView(root: HTMLElement): Promise<() => 
     if (!open) Object.assign(st, { openId: null, renaming: false, confirmingDelete: false });
     render(open ? editorPage(open) : listPage(groups), root);
     void hydrateProjectTechIcons(root);
-    void hydrateCharacterAvatars(root);
     if (open) {
       const host = root.querySelector<HTMLElement>("#pgDefaultsHost");
       if (host) await renderGroupDefaults(host, open.id);

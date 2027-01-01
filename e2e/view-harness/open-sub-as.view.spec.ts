@@ -37,7 +37,7 @@ const invokeFor = (settings: Record<string, unknown> = {}) => ({
   ...(Object.keys(settings).length ? { get_settings: settings } : {}),
   list_instances: SESSIONS, get_active_sessions: SESSIONS,
   list_subchats_on: ["main"],
-  list_session_characters: {}, get_project_icon: null, get_project_tech: null,
+  get_project_icon: null, get_project_tech: null,
   load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
   load_dashboard_digest: { events: [] },
   context_status: { model: "claude-opus-5", window: 1_000_000, occupancy: 340_000, remaining: 660_000, pct_used: 34, pct_left: 66 },

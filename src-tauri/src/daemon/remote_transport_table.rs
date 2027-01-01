@@ -231,7 +231,6 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     // upload into a chat it mirrors writes into ITS OWN validated dir, same
     // guard - no new trust class over the send_message it already has.
     ("paste_attachment", PM),
-    ("list_characters", P),
     ("list_project_groups", P),
     // Read-only: the repo groups (docs/architecture/project-groups.md), so the phone
     // can draw a group's chip and picker row. Ids and names only plus the group's
@@ -253,22 +252,6 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     // from the connection's transport and not a param, so the settings,
     // account registry and CLAUDE.md scopes stay phone-only data.
     ("new_session_bundle", PM),
-    // Read-only: `file` is canonicalized and prefix-checked against the
-    // character's own dir via Character::asset_path_checked (todo 656).
-    ("character_asset_url", P),
-    // Read-only: resolves the same character/slot voiceline rule
-    // `notifications::fire` uses natively (mute/whitelist/character gating
-    // included) and returns a data URL instead of playing bytes, so the
-    // remote client can mirror the sound the desktop app just played.
-    ("resolve_voiceline", P),
-    ("resolve_whitelist_characters", P),
-    ("list_session_characters", P),
-    // Write: assigns a character to a freshly-created remote session (the
-    // desktop-only Tauri command `ensure_session_character` had no remote
-    // mirror, so remote-started chats never got an avatar - ai_todo fix).
-    // Only mutates `session_characters` for the given session_id via
-    // whitelist pick_random; cannot touch any other settings field.
-    ("ensure_session_character", P),
     // Read-only project list. PM only for a paired machine still on a build
     // whose `list_machine_projects` forwards this method (current builds
     // forward `new_session_bundle`); nothing in this tree calls it from a peer.
@@ -793,15 +776,6 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     // (paths, ports, tokens, session ids) cannot arrive this way. A phone has no
     // machine peers, so never PM. Also in peer_scope SEE_ONLY: it touches no chat.
     ("settings_sync", M),
-    // Machine-only: the two halves of the character voice-pack sync that go with
-    // "Sync settings" (machines/asset_sync.rs). Both refuse unless the owner switched
-    // sync on for the calling machine (ctx.transport), answer only for paths of the
-    // form <game>/<character>/<file> with a media extension (read-only, no symlinks,
-    // never a path outside the characters dir) and write nothing here. A phone has
-    // its own character_asset_url for the same files, so never PM. Also in peer_scope
-    // SEE_ONLY: they touch no chat.
-    ("character_assets_manifest", M),
-    ("character_asset_chunk", M),
     // Machine-only: the host half of a sub spawned from a main chat on a paired
     // machine (subchats/remote/host.rs). `sub_git_have` is read-only: it answers
     // which of a list of commit ids (full hex ids only, anything else skipped

@@ -3,26 +3,15 @@ use super::session_end::EndReason;
 use crate::sessions::kinds::InstanceKind;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, ts_rs::TS)]
-#[serde(tag = "mode", rename_all = "lowercase")]
-#[ts(export_to = "../../src/types/ipc.generated.ts")]
-pub enum CharacterWhitelist {
-    Default,
-    All,
-    Custom { games: Vec<String>, ids: Vec<String> },
-}
-
-impl Default for CharacterWhitelist {
-    fn default() -> Self { CharacterWhitelist::Default }
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, ts_rs::TS)]
 #[serde(tag = "kind", content = "value", rename_all = "lowercase")]
 #[ts(export_to = "../../src/types/ipc.generated.ts")]
 pub enum Avatar {
-    None,
     Emoji(String),
     Image(std::path::PathBuf),
-    Character(String),
+    /// Also what any other `kind` reads as, so a settings file written by a build with a
+    /// retired avatar kind (the removed characters) still opens. Must stay last.
+    #[serde(other)]
+    None,
 }
 
 impl Default for Avatar {
@@ -59,8 +48,6 @@ pub struct ProjectConfig {
     pub created_at: String,
     #[serde(default)]
     pub last_active_at: Option<String>,
-    #[serde(default)]
-    pub whitelist: CharacterWhitelist,
     /// Registry account new chats in this project spawn under. `None` falls
     /// back to `Settings.default_account_id` (multi-account milestone 04) -
     /// see `docs/multi-account/04-project-binding.md`.
@@ -612,7 +599,6 @@ mod tests {
             avatar: Avatar::Emoji("🪶".into()),
             created_at: "2026-04-21T00:00:00Z".into(),
             last_active_at: None,
-            whitelist: CharacterWhitelist::default(),
             preferred_account_id: None,
             last_worktree_path: None,
             last_start_folder_rel: None,
@@ -722,36 +708,6 @@ mod tests {
     }
 
     #[test]
-    fn character_whitelist_default_serializes() {
-        let w = CharacterWhitelist::Default;
-        let raw = serde_json::to_string(&w).unwrap();
-        assert_eq!(raw, r#"{"mode":"default"}"#);
-        let back: CharacterWhitelist = serde_json::from_str(&raw).unwrap();
-        assert_eq!(w, back);
-    }
-
-    #[test]
-    fn character_whitelist_all_serializes() {
-        let w = CharacterWhitelist::All;
-        let raw = serde_json::to_string(&w).unwrap();
-        assert_eq!(raw, r#"{"mode":"all"}"#);
-        let back: CharacterWhitelist = serde_json::from_str(&raw).unwrap();
-        assert_eq!(w, back);
-    }
-
-    #[test]
-    fn character_whitelist_custom_serializes() {
-        let w = CharacterWhitelist::Custom {
-            games: vec!["heroes-of-the-storm".to_string()],
-            ids: vec!["abathur".to_string()],
-        };
-        let raw = serde_json::to_string(&w).unwrap();
-        assert_eq!(raw, r#"{"mode":"custom","games":["heroes-of-the-storm"],"ids":["abathur"]}"#);
-        let back: CharacterWhitelist = serde_json::from_str(&raw).unwrap();
-        assert_eq!(w, back);
-    }
-
-    #[test]
     fn avatar_serializes_as_tagged_enum() {
         let a = Avatar::Emoji("🦊".into());
         let raw = serde_json::to_string(&a).unwrap();
@@ -761,12 +717,9 @@ mod tests {
     }
 
     #[test]
-    fn avatar_character_serializes_as_tagged_enum() {
-        let a = Avatar::Character("peon".into());
-        let raw = serde_json::to_string(&a).unwrap();
-        assert_eq!(raw, r#"{"kind":"character","value":"peon"}"#);
-        let back: Avatar = serde_json::from_str(&raw).unwrap();
-        assert_eq!(a, back);
+    fn a_retired_avatar_kind_reads_as_none() {
+        let back: Avatar = serde_json::from_str(r#"{"kind":"character","value":"peon"}"#).unwrap();
+        assert_eq!(back, Avatar::None);
     }
 
     #[test]
