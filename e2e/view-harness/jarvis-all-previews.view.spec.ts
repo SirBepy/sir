@@ -1,3 +1,4 @@
+// Reviewed 2027-01-01 (Joe's own todos panel, its dashboard card and its tool are removed): what this spec asserts is unchanged, run after it and passing.
 // asserts: src/views/sessions/preview-panel-selection.ts, src/views/sessions/preview-panel-history.ts, src/views/sessions/preview-panel-header.ts, src/views/sessions/preview-panel.css, src/views/sessions/shared-mockup-scope.ts, src/views/sessions/shared-mockup-bar.ts, src/views/sessions/shared-mockup.css
 import { test, expect, type Page } from "@playwright/test";
 import { mountSessionsLayout, mountView, capture } from "./harness";

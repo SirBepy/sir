@@ -150,10 +150,6 @@ export function itemActions(host: ActionHost, item: CtxItem): MenuItem[] {
       }
       return out;
     }
-    case "todo": {
-      const done = c.doneTodos.has(item.todo.id);
-      return [{ icon: done ? "arrow-counter-clockwise" : "check", label: done ? "Mark not done" : "Mark done", run: () => c.act.toggleTodo(item.todo) }];
-    }
     case "card": {
       const out: MenuItem[] = [{ icon: "arrows-clockwise", label: "Refresh card", run: () => c.act.refreshCard(item.id) }];
       if (!remote) {

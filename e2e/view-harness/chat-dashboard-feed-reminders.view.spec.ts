@@ -1,3 +1,4 @@
+// Reviewed 2027-01-01 (Joe's own todos panel, its dashboard card and its tool are removed): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-30 (the Jarvis preview panel and Feed rows list and open every project's pages (preview-panel-selection.ts, shared-mockup-scope.ts, feed-html.ts)): contract unchanged, run after the change and passing.
 // asserts: src/views/sessions/chat-dashboard/feed-reminder.ts, src/views/sessions/chat-dashboard/feed-reminder.css, src/views/sessions/chat-dashboard/reminder-source.ts, src/shared/chat/dashboard/reminder-model.ts, src/views/sessions/chat-dashboard/feed-card.ts, src/views/sessions/chat-dashboard/feed-html.ts, src/views/sessions/chat-dashboard/chat-dashboard.ts, src/shared/http-transport.ts
 import { test, expect, type Page } from "@playwright/test";

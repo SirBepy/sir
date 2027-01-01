@@ -343,30 +343,6 @@ export class HttpTransport implements Transport {
           path: args.path,
           offset: args.offset ?? null,
         });
-      // Todos panel (todo 1007): the phone's FAB dial mounts it unconditionally
-      // (fab-dial.ts has no isRemote() guard); it reads and edits the same
-      // user-todo board as desktop. Daemon already allowlists these as P
-      // (remote_transport_table.rs) - only these frontend cases were missing.
-      case "list_user_todos":
-        return this.rpc<T>("list_user_todos", { session_id: args.sessionId ?? args.session_id });
-      case "set_user_todo_state":
-        return this.rpc<T>("set_user_todo_state", {
-          session_id: args.sessionId ?? args.session_id,
-          id: args.id,
-          next: args.next,
-        });
-      case "mark_todos_seen":
-        return this.rpc<T>("mark_todos_seen", {
-          session_id: args.sessionId ?? args.session_id,
-          origin_session_id: args.originSessionId ?? args.origin_session_id,
-        });
-      case "set_todo_columns":
-        return this.rpc<T>("set_todo_columns", {
-          session_id: args.sessionId ?? args.session_id,
-          columns: args.columns,
-        });
-      case "clear_archived_todos":
-        return this.rpc<T>("clear_archived_todos", { session_id: args.sessionId ?? args.session_id });
       // Sidebar Hide/Unhide: a daemon-owned list, so phone and desktop agree.
       case "get_hidden_chats":
         return this.rpc<T>("get_hidden_chats", {});
@@ -1050,10 +1026,9 @@ export class HttpTransport implements Transport {
         const ended = await this.rpc<{ held?: boolean } | null>("mark_session_ended", close);
         return (ended?.held === true) as T;
       }
-      // Project dashboards: reads, a card's refresh (it runs the stored config,
-      // it cannot change it) and the dashboard's own todo checkbox (the same
-      // write set_user_todo_state already allows). Every card, group and pin
-      // write stays desktop-only, so none of those are here.
+      // Project dashboards: reads and a card's refresh (it runs the stored
+      // config, it cannot change it). Every card, group and pin write stays
+      // desktop-only, so none of those are here.
       case "dashboard_list_targets":
         return this.rpc<T>("dashboard_list_targets", {});
       case "dashboard_snapshot":
@@ -1064,12 +1039,6 @@ export class HttpTransport implements Transport {
       case "dashboard_gallery_image":
       case "dashboard_card_refresh":
         return this.rpc<T>(command, { id: args.id });
-      case "dashboard_todo_set_state":
-        return this.rpc<T>("dashboard_todo_set_state", {
-          project_id: args.projectId ?? args.project_id,
-          id: args.id,
-          next: args.next,
-        });
       // No remote path: poll_now (a CDP scrape needing Chrome), takeover,
       // editor/window/local-FS commands, and file watchers. Degrade clearly.
       default:

@@ -1,3 +1,4 @@
+// Reviewed 2027-01-01 (Joe's own todos panel, its dashboard card and its tool are removed): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-30 (the Jarvis preview panel and Feed rows list and open every project's pages (preview-panel-selection.ts, shared-mockup-scope.ts, feed-html.ts)): contract unchanged, run after the change and passing (the Jarvis header gained a project picker that chooses the project and its page picker lists that project's pages, a project chat's header is as before; the version trigger shares the name's font).
 // Reviewed 2026-12-18 (the preview menu gained a File group, Open in browser writes a stable file): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-03 (shared message field: every box is one component, Send only sends, attachments sit inside the field): run after the change and it passes.

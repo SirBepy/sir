@@ -1,6 +1,6 @@
 //! Desktop IPC mirror for the daemon-owned draft-message store (todo 666).
 //! Proxies to the daemon over its RPC/pipe connection, same pattern as
-//! `ipc/user_todos.rs` - the daemon is a SEPARATE process from this app's
+//! `ipc/hidden_chats.rs` - the daemon is a SEPARATE process from this app's
 //! `AppState`, so these commands never touch the store directly.
 
 use crate::state::AppState;

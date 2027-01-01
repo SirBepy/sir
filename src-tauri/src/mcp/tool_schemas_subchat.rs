@@ -15,7 +15,7 @@ pub const TOOL_SHARED_MOCKUP: &str = "shared_mockup";
 pub const TOOL_RUN_PLAN: &str = "run_plan";
 
 /// The main chat's side: look up its subs and pass a message to one. Short on
-/// purpose, like `write_user_todo`: it is listed for every chat, so its
+/// purpose, like `remind_me`: it is listed for every chat, so its
 /// description is paid for on every turn of chats that never use the mode.
 pub fn chat_schemas() -> Vec<Value> {
     vec![shared_mockup_schema(), run_plan_schema(), json!({

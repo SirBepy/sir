@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 
 use super::lifecycle::on_session_end;
 use super::stop::on_stop;
-use super::user_todos::on_prompt_submit;
+use super::prompt_submit::on_prompt_submit;
 use super::commit_lock::{commit_lock_decision_with_budget, commit_lock_release, COMMIT_LOCK_POLL_BUDGET, COMMIT_LOCK_POLL_INTERVAL, LEAK_GRACE};
 use super::permission::{permission_decision, PermRequestBody};
 use super::subchat_write_guard;

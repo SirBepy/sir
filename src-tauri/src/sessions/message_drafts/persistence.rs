@@ -13,7 +13,7 @@ const MAX_VERSIONS: usize = 30;
 /// outdated; the user picked a month as how far back the Drafts history reaches.
 pub(super) const EXPIRE_DAYS: i64 = 30;
 
-/// Same rationale as `user_todos::WRITE_LOCK` - cross-process integrity comes
+/// Same rationale as `repo_channel::WRITE_LOCK` - cross-process integrity comes
 /// from the atomic rename, not this lock.
 pub(super) static WRITE_LOCK: Mutex<()> = Mutex::new(());
 

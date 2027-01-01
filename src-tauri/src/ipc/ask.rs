@@ -1,6 +1,6 @@
 //! Desktop IPC mirror for the daemon-owned Ask store, which holds the Answers
 //! card's threads. Proxies over `state.daemon_client`, same pattern as
-//! `ipc/user_todos.rs` - the daemon is a separate process, so this never touches
+//! `ipc/message_drafts.rs` - the daemon is a separate process, so this never touches
 //! the store here.
 
 use crate::ask::AskThread;

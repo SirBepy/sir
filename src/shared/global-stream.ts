@@ -38,7 +38,6 @@ const GLOBAL_EVENT_MAP: Record<string, string> = {
   turn_sound: "turn-sound",
   held_messages_delivered: "held-messages-delivered",
   message_drafts_changed: "message-drafts-changed",
-  user_todos_changed: "user-todos-changed",
   dashboard_changed: "dashboard-changed",
   hidden_chats_changed: "hidden-chats-changed",
   machines_changed: "machines-changed",

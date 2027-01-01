@@ -5,7 +5,7 @@
 //! in a chat's context); what a mode adds is one fixed sentence per flag.
 //!
 //! Delivery is once per change, per chat. A chat is told again after its context
-//! was rewritten (the same compaction epoch + pid key `hooks_server::user_todos`
+//! was rewritten (the same compaction epoch + pid key `hooks_server::prompt_submit`
 //! uses for its riders), and told one line when the mode ends if it had been told
 //! the note. The two hooks that carry it, `UserPromptSubmit` (an idle chat) and
 //! `PostToolBatch` (a busy one), share this memory, so a note given mid-turn is

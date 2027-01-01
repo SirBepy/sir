@@ -1,20 +1,17 @@
-//! "Your Todos" hook routes (todo 692): the `write_user_todo` MCP tool, and the
-//! per-turn `UserPromptSubmit` injection. That event's `additionalContext`
-//! envelope was verified against CLI 2.1.231 in the daemon's own stream-json
-//! spawn shape before this was built; nothing else here registers it.
+//! The per-turn `UserPromptSubmit` injection: one hook that serves every rider
+//! (drafts, subagents, schedule, cap note, people, decisions, mode). That
+//! event's `additionalContext` envelope was verified against CLI 2.1.231 in the
+//! daemon's own stream-json spawn shape before this was built; nothing else
+//! here registers it.
 
-use super::rejected_sends;
-use super::validated_json::ValidatedJson;
 use super::HookCtx;
 use crate::daemon::methods::drafts_store as draft_methods;
 use crate::daemon::methods::people as people_methods;
 use crate::daemon::methods::schedule_mcp as schedule_methods;
-use crate::daemon::methods::user_todos as todo_methods;
 use axum::{
     extract::{Query, State as AxState},
     http::StatusCode,
     response::IntoResponse,
-    Json,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -22,45 +19,6 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, LazyLock, Mutex};
-
-#[derive(Deserialize)]
-pub(super) struct WriteTodoBody {
-    session_id: String,
-    action: String,
-    // Option, not `#[serde(default)] String`: `default` only covers a MISSING
-    // key, an explicit `"id": null` still hits String's visitor and 4xxs.
-    #[serde(default)]
-    id: Option<String>,
-    #[serde(default)]
-    text: Option<String>,
-    #[serde(default)]
-    reason: Option<String>,
-}
-
-const HIDDEN_REPLY: &str = "The user's own todo list is hidden, so nothing was saved. Tell the user directly in your reply instead.";
-
-pub(super) async fn on_write_user_todo(
-    AxState(ctx): AxState<Arc<HookCtx>>,
-    ValidatedJson(body): ValidatedJson<WriteTodoBody>,
-) -> impl IntoResponse {
-    // todo 824 remaining 1: reachable only via the MCP `write_user_todo` tool.
-    super::mark_mcp_tool_used(&ctx, &body.session_id);
-    // A chat started before the list was hidden still lists the tool.
-    if !crate::sessions::user_todos::shown() {
-        return rejected_sends::reply("/todos/write", &body.session_id, HIDDEN_REPLY.to_string());
-    }
-    match todo_methods::write_user_todo(
-        &ctx.state,
-        &body.session_id,
-        &body.action,
-        &body.id.unwrap_or_default(),
-        &body.text.unwrap_or_default(),
-        &body.reason.unwrap_or_default(),
-    ) {
-        Ok(v) => (StatusCode::OK, Json(v)),
-        Err(e) => rejected_sends::reply("/todos/write", &body.session_id, e),
-    }
-}
 
 #[derive(Deserialize)]
 pub(super) struct PromptSubmitQuery {
@@ -71,8 +29,8 @@ pub(super) struct PromptSubmitQuery {
 }
 
 /// What a chat was last sent for a rider whose whole text repeats until
-/// something changes (`[your-todos]` reached 35.6K tokens, 7.7% of one main
-/// chat, because the full open list rode every turn).
+/// something changes (a full list riding every turn once cost 35.6K tokens, 7.7%
+/// of one main chat).
 ///
 /// Remembered per session in memory only, which is what makes three cases send
 /// the rider again on the chat's next turn without any extra bookkeeping:
@@ -119,15 +77,6 @@ pub(super) fn session_epoch(
     (cap.map_or(0, |c| c.epoch), pid)
 }
 
-/// Marks the part of the todos rider that is a one-shot report of Joe's edits.
-/// `methods::user_todos::render_for_injection` writes this exact line; that
-/// report is consumed by `mark_todos_seen` once served, so it must never be
-/// held back.
-///
-/// Only a heading at the start of a line counts, so a todo whose own text
-/// quotes the phrase mid-line is not mistaken for the report.
-const TODOS_CHANGED_HEADING: &str = "Changed by him since your last turn:";
-
 /// Drops a chat's rider memory when it ends, so the map holds one entry per live
 /// chat and not one per chat since the daemon started. A chat resumed later gets
 /// its riders again, as a relaunched process does.
@@ -152,24 +101,6 @@ impl RiderMemory {
             return None;
         }
         Some(text)
-    }
-
-    /// The todos rider. Joe's one-shot report of his edits is never held back,
-    /// and it stays out of what is compared: otherwise the turn after each
-    /// edit, when the report is gone, would differ from the turn that carried
-    /// it and re-send an open list the chat has just been given.
-    fn todos(&self, session_id: &str, text: Option<String>, epoch: Epoch) -> Option<String> {
-        let Some(text) = text else { return self.unseen(session_id, "todos", None, epoch) };
-        let Some(at) = text.find(&format!("\n{TODOS_CHANGED_HEADING}")) else {
-            return self.unseen(session_id, "todos", Some(text), epoch);
-        };
-        // The open part keeps the newline that ends its last line, so it is
-        // byte-identical to the same list rendered without a report.
-        let (open, report) = text.split_at(at + 1);
-        match self.unseen(session_id, "todos", Some(open.to_string()), epoch) {
-            Some(_) => Some(text),
-            None => Some(format!("[your-todos] {report}")),
-        }
     }
 }
 
@@ -198,9 +129,6 @@ pub(super) async fn on_prompt_submit(
     let epoch = session_epoch(&ctx.state, &q.session_id, cap.as_ref());
     let sid = q.session_id.as_str();
     let mut blocks: Vec<String> = [
-        crate::sessions::user_todos::shown()
-            .then(|| RIDERS.todos(sid, todo_methods::render_for_injection(&ctx.state, sid), epoch))
-            .flatten(),
         draft_methods::render_for_injection(&ctx.state, &q.session_id),
         // Third rider on the same event: what a `cancel_turn` killed last turn
         // (`hooks_server::subagents`). Same reason as the drafts block - one
@@ -258,9 +186,6 @@ pub(super) async fn on_prompt_submit(
 ");
     // Consume, then serve: a turn that reads the cards has by definition seen
     // Joe's changes to them.
-    if crate::sessions::user_todos::shown() {
-        let _ = todo_methods::mark_todos_seen(&ctx.state, &q.session_id, &q.session_id);
-    }
     let _ = draft_methods::mark_drafts_seen(&ctx.state, &q.session_id);
     let payload: Value = json!({
         "hookSpecificOutput": {
@@ -308,62 +233,6 @@ mod tests {
         state.registry.mark_ended(gone, crate::types::EndReason::HookSessionEnd, "2026-11-15T00:00:01Z");
         assert!(RIDERS.unseen(gone, "scheduled", Some("one".into()), (1, 1)).is_some(), "a resumed chat is told again");
         assert!(RIDERS.unseen(kept, "scheduled", Some("one".into()), (1, 1)).is_none(), "a live chat keeps its memory");
-    }
-
-    #[tokio::test]
-    async fn write_route_reports_an_unknown_session_without_panicking() {
-        crate::sessions::user_todos::SHOWN_OVERRIDE.set(Some(true));
-        let body = WriteTodoBody {
-            session_id: "ghost".to_string(),
-            action: "add".to_string(),
-            id: None,
-            text: Some("do a thing".to_string()),
-            reason: None,
-        };
-        let resp = on_write_user_todo(AxState(ctx()), ValidatedJson(body)).await.into_response();
-        assert_eq!(resp.status(), StatusCode::OK);
-        let v: Value = serde_json::from_str(&body_text(resp).await).unwrap();
-        assert_eq!(v["ok"], false);
-    }
-
-    #[tokio::test]
-    async fn a_hidden_list_saves_nothing_and_tells_the_chat_to_say_it() {
-        let body: WriteTodoBody = serde_json::from_str(r#"{"session_id":"s","action":"add","text":"t"}"#).unwrap();
-        let resp = on_write_user_todo(AxState(ctx()), ValidatedJson(body)).await.into_response();
-        let v: Value = serde_json::from_str(&body_text(resp).await).unwrap();
-        assert_eq!(v["ok"], false);
-        assert!(v.to_string().contains("Tell the user directly"), "{v}");
-    }
-
-    // Todo 741: an add sent with only `action` + `text` must deserialize, not
-    // 4xx on the missing `id`/`reason` keys.
-    #[test]
-    fn write_todo_body_accepts_an_omitted_id() {
-        let body: WriteTodoBody =
-            serde_json::from_str(r#"{"session_id":"s","action":"add","text":"t"}"#).unwrap();
-        assert_eq!(body.id, None);
-        assert_eq!(body.id.unwrap_or_default(), "");
-    }
-
-    // The actual bug: `#[serde(default)]` alone lets a MISSING key through but
-    // not an explicit `null`, which is what real callers were sending.
-    #[test]
-    fn write_todo_body_accepts_an_explicit_null_id() {
-        let body: WriteTodoBody =
-            serde_json::from_str(r#"{"session_id":"s","action":"add","id":null,"text":"t","reason":null}"#)
-                .unwrap();
-        assert_eq!(body.id, None);
-        assert_eq!(body.reason.unwrap_or_default(), "");
-    }
-
-    #[test]
-    fn write_todo_body_keeps_a_present_id() {
-        let body: WriteTodoBody = serde_json::from_str(
-            r#"{"session_id":"s","action":"drop","id":"todo-1","reason":"done"}"#,
-        )
-        .unwrap();
-        assert_eq!(body.id.unwrap_or_default(), "todo-1");
-        assert_eq!(body.reason.unwrap_or_default(), "done");
     }
 
     #[tokio::test]
@@ -592,60 +461,27 @@ mod tests {
         assert!(m.unseen("s", "todos", Some("A".into()), (0, 0)).is_some());
     }
 
-    #[test]
-    fn edit_reports_are_never_held_back_and_do_not_make_the_open_list_repeat() {
-        let m = RiderMemory::default();
-        let open = "[your-todos] hdr\nOpen (1):\n- [a] x (this chat)\n".to_string();
-        // The real render: the open list's lines each end in a newline and the
-        // heading follows directly.
-        let with_report = format!("{open}{TODOS_CHANGED_HEADING}\n- [a] ticked: x\n");
-        assert_eq!(m.todos("s", Some(open.clone()), (0, 0)).as_deref(), Some(open.as_str()));
-        assert_eq!(m.todos("s", Some(open.clone()), (0, 0)), None);
-        let reported = m.todos("s", Some(with_report.clone()), (0, 0)).expect("the report is served");
-        assert!(reported.contains("ticked: x") && !reported.contains("Open ("), "{reported}");
-        assert_eq!(m.todos("s", Some(open), (0, 0)), None, "the report going away is not a change of the list");
-        // The same report twice (e.g. a failed consume): still served.
-        assert!(m.todos("s", Some(with_report.clone()), (0, 0)).is_some());
-        assert!(m.todos("s", Some(with_report), (0, 0)).is_some());
-    }
-
-    #[test]
-    fn a_todo_that_quotes_the_report_phrase_is_not_split_as_the_report() {
-        let m = RiderMemory::default();
-        let open = "[your-todos] hdr\nOpen (2):\n- [a] Changed by him since your last turn: is a phrase (this chat)\n- [b] y (this chat)\n".to_string();
-        assert_eq!(m.todos("s", Some(open.clone()), (0, 0)).as_deref(), Some(open.as_str()), "the whole list, untruncated");
-        assert_eq!(m.todos("s", Some(open), (0, 0)), None);
-    }
-
+    /// Joe's own todo list is gone: a leftover `user-todos/<project>.json` file from before
+    /// (its open cards used to ride every turn as `[your-todos]`) is never read or injected.
     #[tokio::test]
-    async fn the_todos_rider_rides_the_prompt_only_when_its_content_changed() {
-        let _data = crate::daemon::subchats::TempDataDir::new();
+    async fn a_leftover_user_todos_file_is_never_injected_into_a_prompt() {
+        let data = crate::daemon::subchats::TempDataDir::new();
         let c = ctx();
         c.state.registry.upsert_interactive("rd-main", std::path::Path::new("."), "proj", "2026-11-05T00:00:00Z");
-        let ask = || {
-            let c = c.clone();
-            async move {
-                let q = PromptSubmitQuery { session_id: "rd-main".to_string() };
-                body_text(on_prompt_submit(AxState(c), Query(q), String::new()).await.into_response()).await
-            }
-        };
-        todo_methods::write_user_todo(&c.state, "rd-main", "add", "", "parked", "").unwrap();
-        assert_eq!(ask().await, "", "hidden list, nothing sent");
-        crate::sessions::user_todos::SHOWN_OVERRIDE.set(Some(true));
-        assert!(ask().await.contains("parked"), "back with the switch");
-        for t in crate::sessions::user_todos::list("proj") {
-            todo_methods::write_user_todo(&c.state, "rd-main", "drop", &t.id, "", "test").unwrap();
+        let dir = crate::settings::paths::data_dir().unwrap().join("user-todos");
+        std::fs::create_dir_all(&dir).unwrap();
+        let card = json!([{
+            "id": "abcdef1234", "text": "grab a token", "origin_session_id": "rd-main", "origin_label": "main",
+            "state": "open", "created_at": "2026-08-19T00:00:00Z", "updated_at": "2026-08-19T00:00:00Z",
+            "seen_by_origin": false,
+        }]);
+        // Every name the old store could have used for this project, so the test does not depend on it.
+        for name in ["proj.json", "proj"] {
+            std::fs::write(dir.join(name), card.to_string()).unwrap();
         }
-        let _ = ask().await;
-        assert_eq!(ask().await, "", "nothing open, nothing sent");
-        todo_methods::write_user_todo(&c.state, "rd-main", "add", "", "write the docs", "").unwrap();
-        let first = ask().await;
-        assert!(first.contains("write the docs"), "{first}");
-        assert_eq!(ask().await, "", "same list, nothing re-sent");
-        assert_eq!(ask().await, "");
-        todo_methods::write_user_todo(&c.state, "rd-main", "add", "", "ship it", "").unwrap();
-        let changed = ask().await;
-        assert!(changed.contains("write the docs") && changed.contains("ship it"), "{changed}");
-        assert_eq!(ask().await, "");
+        let q = PromptSubmitQuery { session_id: "rd-main".to_string() };
+        let out = body_text(on_prompt_submit(AxState(c), Query(q), String::new()).await.into_response()).await;
+        assert_eq!(out, "", "an open card on disk adds nothing to the turn: {out}");
+        drop(data);
     }
 }

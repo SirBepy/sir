@@ -601,15 +601,6 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     // against the session's OWN registered cwd at the point the daemon
     // actually opens the file (methods/registry/waiting_tail.rs).
     ("tail_waiting_log", P),
-    // Todos panel: the phone's FAB dial mounts it unconditionally (no
-    // isRemote() guard in fab-dial.ts); read and edit the same user-todo
-    // board as desktop (todo 1007). Backend handlers already existed
-    // (methods/user_todos.rs) - only the allowlist entry was missing.
-    ("list_user_todos", P),
-    ("set_user_todo_state", P),
-    ("mark_todos_seen", P),
-    ("set_todo_columns", P),
-    ("clear_archived_todos", P),
     // Dictation cleanup pass (todo: voice dictation cleanup, 2026-10-18): the
     // phone composer dictates too, so its "clean on finalize" hook needs the
     // same stateless `claude -p` round trip as desktop.
@@ -678,9 +669,6 @@ pub(crate) const TRANSPORT_TABLE: &[(&str, TransportMask)] = &[
     // Runs a card's STORED config by id; the caller cannot supply or change
     // what it runs, only when, the same as tapping its refresh on the desktop.
     ("dashboard_card_refresh", P),
-    // The dashboard's todo checkbox: the same user-todo write as
-    // set_user_todo_state above, keyed by project instead of session.
-    ("dashboard_todo_set_state", P),
     // Write: stores the Android shell's relay handle + secret (length-capped,
     // deduped, at most 20 kept) so blocked-prompt pushes reach that phone. The
     // handle is only a send address into the relay, not a credential for this

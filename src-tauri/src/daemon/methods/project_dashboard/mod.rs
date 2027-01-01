@@ -165,20 +165,6 @@ pub fn register_project_dashboard(router: &mut Router, state: Arc<DaemonState>) 
             }
         });
     }
-    router.register("dashboard_todo_set_state", move |params, _ctx| {
-        let state = state.clone();
-        async move {
-            #[derive(serde::Deserialize)]
-            struct P {
-                project_id: String,
-                id: String,
-                next: String,
-            }
-            let p: P = parse(params)?;
-            super::user_todos::set_user_todo_state_for_project(&state, &p.project_id, &p.id, &p.next)
-                .map_err(RpcError::internal)
-        }
-    });
 }
 
 #[cfg(test)]
@@ -198,12 +184,10 @@ mod tests {
         "dashboard_set_pinned_actions",
     ];
 
-    /// The phone's Projects tab: reads, running a stored card, the todo
-    /// checkbox. Never a paired
+    /// The phone's Projects tab: reads and running a stored card. Never a paired
     /// machine, which mirrors chats, not dashboards.
     const PHONE: &[&str] = &[
         "dashboard_card_refresh",
-        "dashboard_todo_set_state",
         "dashboard_list_targets",
         "dashboard_snapshot",
         "dashboard_history",

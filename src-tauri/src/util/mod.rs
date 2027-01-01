@@ -100,7 +100,7 @@ pub(crate) fn sha256_hex(s: &str) -> String {
     to_hex(&h.finalize())
 }
 
-/// File name for a per-project store (`user_todos`, `message_drafts`,
+/// File name for a per-project store (`message_drafts`,
 /// `repo_channel`). A real project id (uuid) maps unchanged to `"{id}.json"`,
 /// so existing store files keep their names. An `ephemeral:<cwd>` id can
 /// carry `:`, `\` or `/`, which NTFS rejects (os error 123, and the stores

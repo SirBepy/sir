@@ -20,7 +20,7 @@ pub use super::tool_schemas_jarvis::{
 };
 pub use super::tool_schemas_workflow::{
     TOOL_CREATE_PROJECT, TOOL_DASHBOARD_CARD, TOOL_IN_MEETING, TOOL_PERSON, TOOL_PR_PREVIEW, TOOL_PROJECT_MCP, TOOL_REMIND_ME, TOOL_RESPAWN, TOOL_SCHEDULE, TOOL_SHOW_PREVIEW, TOOL_SPAWN_CHAT,
-    TOOL_WRITE_DRAFT, TOOL_WRITE_PLAN, TOOL_WRITE_USER_TODO,
+    TOOL_WRITE_DRAFT, TOOL_WRITE_PLAN,
 };
 
 /// `is_jarvis` gates the four fleet-orchestration tools at the bottom - they're
@@ -60,10 +60,6 @@ pub fn tool_list_response(
     // For every chat: the daemon route resolves the repo, so a chat outside a git repo is refused there.
     tools.extend(super::tool_schemas_todos::todo_schemas());
 
-    // A chat must not park things on a list nobody can see.
-    if !crate::sessions::user_todos::shown() {
-        tools.retain(|t| t["name"] != TOOL_WRITE_USER_TODO);
-    }
     if is_jarvis {
         tools.extend(super::tool_schemas_jarvis::jarvis_schemas());
     }

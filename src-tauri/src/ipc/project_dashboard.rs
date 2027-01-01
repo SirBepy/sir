@@ -1,6 +1,6 @@
 //! Desktop IPC mirror for the daemon-owned project dashboard config (groups and
 //! custom cards). Proxies to the daemon over its RPC pipe, same pattern as
-//! `ipc/user_todos.rs`: the daemon is a separate process, so none of these
+//! `ipc/message_drafts.rs`: the daemon is a separate process, so none of these
 //! touch the store directly. Desktop only - the daemon never exposes these
 //! methods to a phone or a paired machine.
 
@@ -67,18 +67,6 @@ pub async fn dashboard_builtin_set_hidden(
         .dashboard_builtin_set_hidden(scope, &builtin, hidden)
         .await
         .map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-/// Project-keyed todo tick. `next` is `open`/`done`/`archived`.
-#[tauri::command]
-pub async fn dashboard_todo_set_state(
-    project_id: String,
-    id: String,
-    next: String,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
-    client(&state).await?.dashboard_todo_set_state(&project_id, &id, &next).await.map_err(|e| e.to_string())?;
     Ok(())
 }
 

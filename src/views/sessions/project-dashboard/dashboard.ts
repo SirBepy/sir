@@ -19,7 +19,7 @@ import { todoChart } from "./dash-todo-chart";
 import { openContextMenu } from "./dash-menu";
 import { openProjectSettingsModal } from "./project-config";
 import { chats } from "./dash-chats";
-import { dueCard, nextUp, running, shipState, yourTodos } from "./dash-sections";
+import { dueCard, nextUp, running, shipState } from "./dash-sections";
 import { assignColumns, naturalHeight } from "../../../shared/balance";
 import { playEntrance, playRailEntrance, type Entrance } from "./dash-motion";
 import { cardRefreshSecs, staleCardIds } from "./format";
@@ -62,7 +62,7 @@ export interface DashboardHandle {
 
 // Everything that can change what a dashboard shows. instances-changed covers
 // chat status, the other three are the dashboard's own stores.
-const LIVE_EVENTS = ["instances-changed", "user-todos-changed", "dashboard-changed"];
+const LIVE_EVENTS = ["instances-changed", "dashboard-changed"];
 const REFETCH_DEBOUNCE_MS = 400;
 const RESIZE_DEBOUNCE_MS = 100;
 // History mining is the expensive call, so a burst of events never repeats it inside this window.
@@ -95,7 +95,7 @@ export function dashboardTemplate(c: DashCtx): TemplateResult {
   // Running sits last since it is often empty. A draft has no header: the chat
   // header above it already names the project.
   return html`${c.mode === "page" ? header(c) : nothing}${reportsBar(c)}
-    <div class="pd-top">${chats(c)}${yourTodos(c)}</div>
+    <div class="pd-top">${chats(c)}</div>
     <div class="pd-cols"><div class="pd-col">${col(0)}</div><div class="pd-col">${col(1)}</div></div>
     <div class="pd-bottom">${running(c)}</div>`;
 }
@@ -324,14 +324,11 @@ export function mountDashboard(ref: DashboardTargetRef, deps: DashboardDeps): Da
         ctx = {
           mode: deps.mode, todoRange: "30d",
           snap, history: null, tab: "outcomes", images: new Map(), refreshing: new Set(),
-          doneTodos: new Set(), pages: new Map(), columns: new Map(), halfOrder: [], paintHooks: new Set(),
+          pages: new Map(), columns: new Map(), halfOrder: [], paintHooks: new Set(),
           nowMs: Date.now(), act: makeActions(host),
         };
       } else {
         ctx.snap = snap;
-        // Keep a checked-off mark only while the todo is still in the snapshot (write in flight).
-        const open = new Set(snap.your_todos.map((t) => t.id));
-        ctx.doneTodos = new Set([...ctx.doneTodos].filter((id) => open.has(id)));
       }
       paint();
       void refreshStaleCards();

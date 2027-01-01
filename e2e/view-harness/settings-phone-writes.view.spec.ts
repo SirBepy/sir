@@ -1,3 +1,4 @@
+// Reviewed 2027-01-01 (Joe's own todos panel, its dashboard card and its tool are removed): what this spec asserts is unchanged, run after it and passing.
 // asserts: src/shared/setting-write.ts, src/views/settings/subviews/chat-defaults/chat-defaults.ts, src/views/settings/subviews/dashboard/dashboard.ts, src/views/settings/subviews/brain/brain.ts, src/views/settings/subviews/appearance/appearance.ts, src/views/settings/subviews/appearance/theme-picker.ts, src/views/settings/subviews/notifications/notifications.ts, src/views/settings/subviews/voice/voice.ts, src/views/settings/ui.ts, src/views/sessions/chat-dashboard/chat-view-pref.ts, src/shared/http-transport.ts
 import { test, expect, type Page } from "@playwright/test";
 import { ccValue, pickCc } from "./cc-select-pick";

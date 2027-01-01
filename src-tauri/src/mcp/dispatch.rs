@@ -21,7 +21,7 @@ use super::tool_schemas::{
     TOOL_APPROVAL, TOOL_CAPTURE_SECRET, TOOL_CLOSE, TOOL_CREATE_PROJECT, TOOL_DASHBOARD_CARD, TOOL_IN_MEETING, TOOL_LIST_PEERS, TOOL_POST_MESSAGE, TOOL_QUESTION, TOOL_WITHDRAW_QUESTION,
     TOOL_READ_MESSAGES, TOOL_REMIND_ME, TOOL_REPORT_STATUS, TOOL_REQUEST_SECRET, TOOL_RESPAWN, TOOL_SCHEDULE,
     TOOL_PERSON, TOOL_PR_PREVIEW, TOOL_PROJECT_MCP, TOOL_SEND_MESSAGE, TOOL_SHOW_PREVIEW, TOOL_SPAWN_CHAT, TOOL_UPDATE_MESSAGE, TOOL_WRITE_DRAFT,
-    TOOL_WRITE_PLAN, TOOL_WRITE_USER_TODO,
+    TOOL_WRITE_PLAN,
 };
 
 /// Route one `tools/call` to its hooks-server endpoint. `tool_use_id` is the
@@ -452,7 +452,7 @@ const SEND_MESSAGE_FORWARDED: [&str; 18] = [
     "project",
 ];
 
-/// Turn status/title, chat messages, and the Your Todos panel.
+/// Turn status/title and chat messages.
 fn user_facing_tools(ctx: &Ctx, name: &str) -> Option<Value> {
     match name {
         TOOL_REPORT_STATUS => {
@@ -486,19 +486,6 @@ fn user_facing_tools(ctx: &Ctx, name: &str) -> Option<Value> {
                 }
             }
             Some(ctx.relay("/messages/update", body, Some("invalid update"), None))
-        }
-        TOOL_WRITE_USER_TODO => {
-            // Omit absent keys rather than relaying `null`: `#[serde(default)]`
-            // on the receiver only covers a missing key, not an explicit null.
-            let mut body = serde_json::Map::new();
-            body.insert("session_id".to_string(), json!(ctx.session_id));
-            body.insert("action".to_string(), ctx.args["action"].clone());
-            for key in ["id", "text", "reason"] {
-                if let Some(v) = ctx.args.get(key) {
-                    body.insert(key.to_string(), v.clone());
-                }
-            }
-            Some(ctx.relay("/todos/write", Value::Object(body), Some("invalid todo write"), None))
         }
         TOOL_WRITE_DRAFT => {
             Some(ctx.relay("/drafts/write", forward_all_args(ctx.args, ctx.session_id), Some("invalid draft write"), None))

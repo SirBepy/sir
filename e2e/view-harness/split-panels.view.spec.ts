@@ -31,15 +31,12 @@ async function mountPane(
   width = 1280,
   chatsWindow = false,
   view?: string,
-  hisTodos = true,
 ): Promise<void> {
   await page.setViewportSize({ width, height: 800 });
   await mountView(page, { view, invoke: { list_slash_commands: [], list_previews: [], ...invoke } });
   await page.evaluate(
-    async ({ viewer, chatsWindow, hisTodos }) => {
+    async ({ viewer, chatsWindow }) => {
       localStorage.clear();
-      // Joe's own list is switched off; most of this spec still drives its tab.
-      (await import("/shared/user-todos-switch.ts")).userTodosSwitch.shown = hisTodos;
       if (chatsWindow) document.body.classList.add("chats-window-mode");
       const pane = document.createElement("main");
       pane.className = "session-pane";
@@ -52,7 +49,7 @@ async function mountPane(
       fab.setSessionScope(viewer, "/proj");
       (window as any).__fab = fab;
     },
-    { viewer: VIEWER, chatsWindow, hisTodos },
+    { viewer: VIEWER, chatsWindow },
   );
 }
 
@@ -61,7 +58,7 @@ const tab = (page: Page, k: string) => page.locator(`.sp-tab[data-sp-k="${k}"]`)
 const chatWidth = (page: Page) => page.locator("#chat-col").evaluate((el) => el.getBoundingClientRect().width);
 
 test("at rest only the strip shows, Code then Preview / Todos top to bottom with the project's list as Todos, and the chat keeps the rest", async ({ page }) => {
-  await mountPane(page, {}, 1280, false, undefined, false);
+  await mountPane(page);
   await expect(panel(page)).toBeHidden();
   const keys = await page.locator(".sp-tab").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.spK ?? "code"));
   expect(keys).toEqual(["code", "preview", "backlog"]);
@@ -88,19 +85,30 @@ test("a strip icon fills the split beside the chat; the same icon or the X close
   await expect(panel(page)).toBeHidden();
   expect(Math.round(await chatWidth(page))).toBe(1280 - STRIP_W);
 
-  await tab(page, "todos").click();
+  await tab(page, "backlog").click();
   await panel(page).locator('[data-sp-act="close"]').click();
   await expect(panel(page)).toBeHidden();
 });
 
 test("another icon swaps the panel in place, one at a time", async ({ page }) => {
-  await mountPane(page);
+  // A chat with no pages dims the Preview icon, so give it one.
+  await mountPane(page, PREVIEW_MOCKS);
   await tab(page, "backlog").click();
-  await tab(page, "todos").click();
-  await expect(panel(page)).toHaveAttribute("data-active", "todos");
+  await tab(page, "preview").click();
+  await expect(panel(page)).toHaveAttribute("data-active", "preview");
   await expect(page.locator(".sp-pane:visible")).toHaveCount(1);
-  await expect(page.locator('.sp-pane[data-panel="todos"]')).toBeVisible();
+  await expect(page.locator('.sp-pane[data-panel="preview"]')).toBeVisible();
   await expect(tab(page, "backlog")).toHaveAttribute("aria-pressed", "false");
+});
+
+test("a chat left on Joe's own Todos before the panel was removed opens with the split closed and no Todos icon", async ({ page }) => {
+  await mountPane(page);
+  await page.evaluate(() => {
+    localStorage.setItem("cc.split.active", JSON.stringify({ "sess-OLD": { panel: "todos", at: Date.now() } }));
+    (window as any).__fab.setSessionScope("sess-OLD", "/proj");
+  });
+  await expect(panel(page)).toBeHidden();
+  await expect(page.locator('.sp-tab[data-sp-k="todos"]')).toHaveCount(0);
 });
 
 test("dragging the divider resizes the split, and the width holds across a close and reopen", async ({ page }) => {
@@ -182,7 +190,7 @@ test("too narrow for a split, the panel covers the chat instead of squeezing it"
 
 test("Escape closes the split", async ({ page }) => {
   await mountPane(page);
-  await tab(page, "todos").click();
+  await tab(page, "backlog").click();
   await page.mouse.click(200, 400);
   await page.keyboard.press("Escape");
   await expect(panel(page)).toBeHidden();
@@ -242,18 +250,6 @@ test("a Preview pushed behind Backlog stays pending across chat switches", async
     await expect(panel(page)).toHaveAttribute("data-active", "backlog");
     await expect(tab(page, "preview").locator(".sp-dot")).toHaveCount(1);
   }
-});
-
-test("a Preview pushed behind Backlog stays pending after switching to another panel and chat", async ({ page }) => {
-  await mountPane(page, PREVIEW_MOCKS);
-  await tab(page, "backlog").click();
-  await fireEvent(page, "preview", [{ snapshot: { ...PREVIEW_MOCKS.list_previews[0], id: "snap-2", version: 3 } }]);
-  await tab(page, "todos").click();
-  await expect(panel(page)).toHaveAttribute("data-active", "todos");
-
-  await scopeTo(page, "sess-B");
-  await scopeTo(page, VIEWER);
-  await expect(tab(page, "preview").locator(".sp-dot")).toHaveCount(1);
 });
 
 test("a Preview pushed to a background chat is still pending on the second return to it", async ({ page }) => {
@@ -412,14 +408,14 @@ test("a global panel stays open across chat switches and is never written into a
 });
 
 test("a chat tool replaces the global panel, and closing a global panel brings back the chat's own", async ({ page }) => {
-  await mountChatsWindow(page);
+  await mountChatsWindow(page, { ...GLOBAL_MOCKS, ...PREVIEW_MOCKS });
   await tab(page, "backlog").click();
   await openSchedule(page);
   await expect(panel(page)).toHaveAttribute("data-active", "schedule");
   await expect(tab(page, "backlog")).toHaveAttribute("aria-pressed", "false");
 
-  await tab(page, "todos").click();
-  await expect(panel(page)).toHaveAttribute("data-active", "todos");
+  await tab(page, "preview").click();
+  await expect(panel(page)).toHaveAttribute("data-active", "preview");
   await expect(panel(page).locator(".view-schedule")).toHaveCount(0);
 
   await tab(page, "backlog").click();

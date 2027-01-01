@@ -50,12 +50,11 @@ use crate::sessions::message_drafts::{
 };
 use crate::people::Person;
 use crate::project_dashboard::{
-    CardAction, CardConfig, CardDisplay, CardProgress, CardResult, CardSegments, CardSource, CardView, CommitRow, DashChatRow, DashTodo,
+    CardAction, CardConfig, CardDisplay, CardProgress, CardResult, CardSegments, CardSource, CardView, CommitRow, DashChatRow,
     DashboardHistory, DashboardListRow, DashboardSnapshot, DashboardTarget, DashboardTargetRef, DueDay, DueId, DueSummary, FileRow, GalleryItem,
     GroupDef, LabelValue, OutcomeRow, PlanItem, QuickAction, RepoRef, RepoShip, RowValue, Scope,
     ScheduledRow, SegmentItem, ServerRow, StatSpec, TodoDay, TodoStats,
 };
-use crate::sessions::user_todos::{TodoState, UserTodo};
 use crate::sessions::scheduled_items::{
     Recurrence, RecurrenceRule, ScheduledItem, ScheduledKind, ScheduledStatus, SkippedFire,
 };
@@ -266,9 +265,7 @@ fn emit_ipc_types() {
     out.push_str(&decl::<PreviewVersionMeta>());
     out.push_str(&decl::<PreviewMeta>());
 
-    // Your Todos panel
-    out.push_str(&decl::<TodoState>());
-    out.push_str(&decl::<UserTodo>());
+    // Message drafts
     out.push_str(&decl::<DraftState>());
     out.push_str(&decl::<DraftAuthor>());
     out.push_str(&decl::<DraftReceipt>());
@@ -302,7 +299,6 @@ fn emit_ipc_types() {
     out.push_str(&decl::<RepoRef>());
     out.push_str(&decl::<DashboardTarget>());
     out.push_str(&decl::<DashboardListRow>());
-    out.push_str(&decl::<DashTodo>());
     out.push_str(&decl::<DashChatRow>());
     out.push_str(&decl::<PlanItem>());
     out.push_str(&decl::<ScheduledRow>());

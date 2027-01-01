@@ -93,8 +93,8 @@ pub(crate) mod subchat_write_guard;
 mod test_progress;
 mod publish_matcher;
 mod turn_status;
-mod user_todos;
-pub(crate) use user_todos::forget_riders;
+mod prompt_submit;
+pub(crate) use prompt_submit::forget_riders;
 mod validated_json;
 
 use crate::daemon::state::DaemonState;
@@ -273,7 +273,6 @@ pub async fn spawn(state: Arc<DaemonState>) -> Result<u16, HookBindError> {
         .route("/turn/report-status", post(turn_status::on_report_status))
         .route("/messages/send", post(messages::on_send_message))
         .route("/messages/update", post(messages::on_update_message))
-        .route("/todos/write", post(user_todos::on_write_user_todo))
         .route("/dashboard/card", post(dashboard_card::on_dashboard_card))
         .route("/hooks/test-progress", post(test_progress::on_test_progress))
         .route("/plan/write", post(plan::on_write_plan))
@@ -285,7 +284,7 @@ pub async fn spawn(state: Arc<DaemonState>) -> Result<u16, HookBindError> {
         .route("/meeting/status", post(meeting::on_meeting_status))
         .route("/hooks/mode", get(mode::on_mode_get).post(mode::on_mode_set))
         .route("/browser/call", post(browser::on_browser_call))
-        .route("/hooks/prompt-submit", post(user_todos::on_prompt_submit))
+        .route("/hooks/prompt-submit", post(prompt_submit::on_prompt_submit))
         .route("/hooks/tool-batch", post(nudge::on_tool_batch))
         .route(
             "/hooks/provenance",

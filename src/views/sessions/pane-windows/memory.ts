@@ -1,7 +1,8 @@
 // Each chat's window layout (Joe, 2026-10-01): leave a chat with Todos
 // parked top-right and Preview docked, come back, and it is all still there,
-// across chat switches and app restarts. A layout stored while Drafts was a
-// panel still loads: the kit's normalize drops the tab it no longer knows.
+// across chat switches and app restarts. A layout stored while Drafts or
+// Joe's own Todos were panels still loads: the kit's normalize drops the tab
+// it no longer knows.
 
 import { loadOpen as loadPreviewOpen } from "../rail-panel";
 import {
@@ -19,7 +20,6 @@ import type { PanelKey } from "./panels";
  *  wins and this never runs again for that chat. */
 const FRESH_PLACEMENT: Record<PanelKey, Placement> = {
   backlog: { kind: "dock", side: "right" },
-  todos: { kind: "dock", side: "right" },
   preview: { kind: "dock", side: "right" },
 };
 
@@ -38,21 +38,6 @@ function freshLayout(panels: readonly PanelKey[]): PaneLayout<PanelKey> {
 
 /** Oldest chats fall off first past 60; one untouched that long is not coming back. */
 const store = createLayoutStore<PanelKey>({ key: "cc.paneWindows.chats", max: 60 });
-/** The single-card memory this replaced, read once so a chat's open card
- *  survives the upgrade. */
-const LEGACY_CARD_KEY = "cc.fabCard.chats";
-
-function legacyCard(sessionId: string): { panel: PanelKey; open: boolean } | null {
-  try {
-    const all = JSON.parse(localStorage.getItem(LEGACY_CARD_KEY) ?? "{}");
-    const hit = all?.[sessionId];
-    if (hit && hit.panel === "todos") return { panel: hit.panel, open: true };
-  } catch {
-    /* ignore */
-  }
-  return null;
-}
-
 /** This chat's layout, repaired against the panels this pane can host.
  *  Preview's open flag (`cc_preview_panel_open:<id>`) wins over the stored
  *  layout: the pop-out window and a background chat's push both write that
@@ -60,16 +45,7 @@ function legacyCard(sessionId: string): { panel: PanelKey; open: boolean } | nul
 export function recallLayout(sessionId: string, panels: readonly PanelKey[]): PaneLayout<PanelKey> {
   const hit = store.recall(sessionId, panels);
   if (hit) return reconcilePreview(hit, sessionId);
-  const layout = freshLayout(panels);
-  const old = legacyCard(sessionId);
-  if (old) {
-    const main = layout.windows.find((w) => w.tabs.includes(old.panel));
-    if (main) {
-      main.open = true;
-      main.active = old.panel;
-    }
-  }
-  return reconcilePreview(layout, sessionId);
+  return reconcilePreview(freshLayout(panels), sessionId);
 }
 
 function reconcilePreview(layout: PaneLayout<PanelKey>, sessionId: string): PaneLayout<PanelKey> {

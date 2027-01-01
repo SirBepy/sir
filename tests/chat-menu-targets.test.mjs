@@ -239,7 +239,6 @@ describe("surface sweep: every class that draws a chat avatar or name is tagged"
   // lines, so the sweep reads the line. Each is also exercised by its own view spec.
   it.each([
     ["Feed row by-line", "src/views/sessions/chat-dashboard/feed-html.ts", /class="fd-from is-link"[^`]*\$\{chatMenuAttr\(w\.id\)\}/],
-    ["Todos panel from-chat label", "src/views/sessions/todos-panel.ts", /class="td-origin"\$\{chatMenuAttr\(t\.origin_session_id\)\}/],
     ["Shared mockup owner chips", "src/views/sessions/shared-mockup-bar.ts", /data-owner="\$\{escapeHtml\(c\.id\)\}"\$\{chatMenuAttr\(c\.id === SHELL_ID \? null : c\.id\)\}/],
     ["Shared mockup 'Only <sub>' tag", "src/views/sessions/shared-mockup-bar.ts", /markChatMenu\(kind, tag\.id\)/],
     ["Preview history owner line", "src/views/sessions/preview-panel-history.ts", /pv-snap-meta"\$\{chatMenuAttr\(tag\?\.id\)\}/],

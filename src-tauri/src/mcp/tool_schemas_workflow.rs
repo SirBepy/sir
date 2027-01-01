@@ -12,11 +12,6 @@ pub const TOOL_SPAWN_CHAT: &str = "spawn_chat";
 // Hand this chat's work to a fresh context window and stand down. Same spawn
 // as above plus the successor link the sidebar follows, so the user stays put.
 pub const TOOL_RESPAWN: &str = "respawn";
-// "Your Todos" panel (todo 692). Unconditional: any session can hand the user
-// an action item. ONE tool with an `action` enum rather than four, and a
-// deliberately short description - this schema is injected into every turn of
-// every session, so see `project_mcp_tool_def_per_turn_cost`.
-pub const TOOL_WRITE_USER_TODO: &str = "write_user_todo";
 // Draft messages the user sends elsewhere (todo 666). Unconditional: any
 // session can be asked to write one, and the panel is project-scoped.
 pub const TOOL_WRITE_DRAFT: &str = "write_draft";
@@ -44,7 +39,8 @@ pub const TOOL_SCHEDULE: &str = "schedule";
 // A note to the user at a later time, shown as a Reminder card in the Feed when it is due (Joe: "remind
 // me about this tomorrow", said in words; there is no button for it). The app's own clock fires it and
 // no model turn runs, so unlike `schedule` it never wakes a chat or costs tokens. Short description for
-// the per-turn schema cost reason `write_user_todo` documents. Pretrusted: it writes one app-local row.
+// the per-turn schema cost (every tool's schema is injected into every turn of every session, see
+// `project_mcp_tool_def_per_turn_cost`). Pretrusted: it writes one app-local row.
 pub const TOOL_REMIND_ME: &str = "remind_me";
 // The project picker lists only projects the app has registered, never a disk
 // scan, so a folder Claude made from a shell stayed invisible until a chat
@@ -52,16 +48,16 @@ pub const TOOL_REMIND_ME: &str = "remind_me";
 pub const TOOL_CREATE_PROJECT: &str = "create_project";
 // The project's own MCP servers (the Settings list `daemon::project_mcp` writes into
 // every turn's config), so a chat can set one up when asked. One tool with an
-// `action` enum for the per-turn schema cost reason `write_user_todo` documents.
+// `action` enum for the per-turn schema cost reason `remind_me` documents.
 // An `add` always waits on a human-approved card (`hooks_server::project_mcp`).
 pub const TOOL_PROJECT_MCP: &str = "project_mcp";
 // Who the user means by a name, from the people in their Obsidian vault, per
 // client (`methods::people`). One tool with an `action` enum, not two, for the
-// same per-turn schema cost reason as `write_user_todo`.
+// same per-turn schema cost reason as `remind_me`.
 pub const TOOL_PERSON: &str = "person";
 // Custom cards on the project dashboard (Shortcut stories, Clockify hours, a
 // `gh run list`). One tool with an `action` enum and a short description for
-// the same per-turn schema cost reason as `write_user_todo`. NOT pretrusted:
+// the same per-turn schema cost reason as `remind_me`. NOT pretrusted:
 // a card is a stored command or URL, so each write goes through the
 // permission prompt.
 pub const TOOL_DASHBOARD_CARD: &str = "dashboard_card";
@@ -120,20 +116,6 @@ pub fn workflow_schemas() -> Vec<Value> {
                     "name": {"type": "string", "description": "Optional short label for the successor."}
                 },
                 "required": ["cwd", "prompt"]
-            }
-        }),
-        json!({
-            "name": TOOL_WRITE_USER_TODO,
-            "description": "Park an action item only the user can do (a login, a cloud console, hardware, an approval) in this project's durable Todos panel, instead of just mentioning it in a reply where it dies with the turn. His open items are injected into every turn already, so never ask him to recite them. `add` needs text; `rewrite` needs id+text; `done` needs id (use it the moment you learn he did it); `drop` needs id+reason when it stopped being needed. Ids are the short ones shown in the injected list.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "action": {"type": "string", "enum": ["add", "rewrite", "done", "drop"]},
-                    "text": {"type": "string", "description": "The action item, one line, imperative. Inline `code` is fine."},
-                    "id": {"type": "string", "description": "Which card, for rewrite/done/drop."},
-                    "reason": {"type": "string", "description": "Why it is no longer needed. Required for drop, shown on the card."}
-                },
-                "required": ["action"]
             }
         }),
         json!({
@@ -332,7 +314,7 @@ pub fn workflow_schemas() -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "action": {"type": "string", "enum": ["list", "upsert", "delete", "test", "pin", "builtins"]},
-                    "builtins": {"type": "object", "properties": {"hide": {"type": "array", "items": {"type": "string"}}, "show": {"type": "array", "items": {"type": "string"}}}, "description": "builtins: {hide?: [ids], show?: [ids]}. Ids: todo_chart (Todos chart), ship, running, due, next_up, plus your_todos, chats, usage, quick_actions, reports on the old page. Always this chat's own project; to change another project's page, start a sub there. A card never touched stays shown."},
+                    "builtins": {"type": "object", "properties": {"hide": {"type": "array", "items": {"type": "string"}}, "show": {"type": "array", "items": {"type": "string"}}}, "description": "builtins: {hide?: [ids], show?: [ids]}. Ids: todo_chart (Todos chart), ship, running, due, next_up, plus chats, usage, quick_actions, reports on the old page. Always this chat's own project; to change another project's page, start a sub there. A card never touched stays shown."},
                     "card": {"type": "object", "description": "upsert/test. {id?, title, scope?: {kind:project,cwd}|{kind:group,id} (default: this project), source: {kind:http,method,url,headers?,body?} | {kind:command,program,args,cwd?,env?: {NAME: value}}, action?: {label,command: \"/skill\" or a short prompt} (a button: one click starts a chat and sends command plus the card's current data, so give each card the skill or ask that acts on what it shows), display: {kind:stats,items:[{label,path,format}]} | {kind:list,items_path,label_path,value_path,link_path?,limit?} | {kind:html,template} (static HTML+CSS only, max 64KB: it renders in a sandboxed frame with no network, and inline <script> does NOT run in the installed app, so do not rely on window.CARD_DATA or script-drawn charts; for bars and charts use _card.segments or _card.progress with {kind:stats}, or {kind:list}, instead; theme colours are CSS vars like var(--color-text), var(--color-accent); to restyle an existing card upsert it with its id and a new template), refresh_secs?}. url/headers/body/args/env values may use {{secret:NAME}} (read from ~/.claude/.env; never write a secret value; pass it via env, not args), {{cwd}}, {{repo}}, {{today}}, {{week_start}}, {{now_iso}}, {{last_run:/cmd}} (epoch ms of the latest /cmd chat run, 0 if never). JSON output may carry a top-level _card {headline?, headline_tone?: warn|good, progress?: {value,max,label?,behind?}, segments?: {items:[{label,value,text?}],max,marker?,note?,note_tone?: warn|good} (one bar split into labelled slices sized value/max, marker = a pace tick)}; display may then be {kind:stats,items:[]}. Paths: dotted, with [n] and [] (map), sum(...). format: number|text|count|duration_s|duration_ms|duration_iso|relative_time. Omit id to create."},
                     "id": {"type": "string", "description": "delete: which card."},
                     "actions": {"type": "array", "items": {"type": "string"}, "description": "pin: slash commands, max 20, no /close. [] clears."},

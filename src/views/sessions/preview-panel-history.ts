@@ -25,7 +25,7 @@ export interface PvPickerDeps {
 }
 
 /** Past-tense relative time, reusing the shared forward-looking h/m breakdown.
- *  Exported because the Todos panel needs identical formatting on its cards. */
+ *  Exported so other panels format a time the same way. */
 export function agoText(iso: string): string {
   const ms = Date.now() - new Date(iso).getTime();
   if (!Number.isFinite(ms) || ms < 60_000) return "just now";

@@ -1,6 +1,6 @@
 //! Durable store for draft messages Claude writes for the user to send
 //! elsewhere (todo 666). File `<app-data>/message-drafts/<project_id>.json`,
-//! daemon is sole writer, same shape and trust model as `user_todos`.
+//! daemon is sole writer, same shape and trust model as `repo_channel`.
 //! One card is one TOPIC; recipients are variants inside it.
 
 mod api;

@@ -437,7 +437,7 @@ mod tests {
         assert_eq!(list_unread_at(&path, "bob").len(), 1, "the addressee still sees it");
     }
 
-    /// Same rationale as `user_todos`'s equivalent test: an ephemeral-root
+    /// An ephemeral-root
     /// cwd's `ephemeral:<key>` project id must still land a real file on
     /// disk, not silently fail on an illegal `:` in the file name.
     #[test]

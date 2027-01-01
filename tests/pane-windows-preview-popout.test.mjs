@@ -23,7 +23,6 @@ vi.mock("../src/shared/events", () => ({
 }));
 
 const stubPanel = () => ({ setSessionScope() {}, setCwd() {}, refresh() {}, destroy() {} });
-vi.mock("../src/views/sessions/todos-panel", () => ({ mountTodosPanel: stubPanel }));
 vi.mock("../src/views/sessions/backlog-panel/backlog-panel", () => ({ mountBacklogPanel: stubPanel }));
 
 const { PaneWindows } = await import("../src/views/sessions/pane-windows/manager.ts");
@@ -53,7 +52,6 @@ function seedMergedBacklogPreview(sessionId) {
   const layout = {
     windows: [
       { id: "w-shared", tabs: ["backlog", "preview"], active: "backlog", placement: { kind: "float", rect: null }, open: false },
-      { id: "w-todos", tabs: ["todos"], active: "todos", placement: { kind: "dock", side: "right" }, open: false },
     ],
     dockShare: { left: null, right: null },
   };

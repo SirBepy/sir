@@ -1,6 +1,6 @@
 //! Desktop IPC mirror for the daemon-owned hidden-chats and hidden-projects
 //! lists (`sessions::hidden_chats`). Proxies over the daemon pipe, same pattern
-//! as `ipc/user_todos.rs`, so the desktop and the phone read one list.
+//! as `ipc/message_drafts.rs`, so the desktop and the phone read one list.
 
 use crate::state::AppState;
 use serde::{Deserialize, Serialize};

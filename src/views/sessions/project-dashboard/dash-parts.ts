@@ -2,7 +2,7 @@
 import { html, nothing, type TemplateResult } from "lit-html";
 import { ifDefined } from "lit-html/directives/if-defined.js";
 import { sameCwd, type ReportsTab } from "./format";
-import type { DashboardHistory, DashSnapshot, DashTodo, RepoRef } from "./types";
+import type { DashboardHistory, DashSnapshot, RepoRef } from "./types";
 import "./dash-chart.css";
 
 /** How far back a chart card looks. */
@@ -53,7 +53,6 @@ export interface DashActions {
   openHistoryModal(): void;
   /** Clipboard, with a toast naming `what` was copied. */
   copyText(text: string, what: string): void;
-  toggleTodo(todo: DashTodo): void;
   /** Due card: highlights that day's (or the missed) todos in the Backlog panel and opens it; the same cell again clears. */
   toggleDue(selection: string): void;
   refreshCard(id: string): void;
@@ -83,7 +82,6 @@ export interface DashCtx {
   /** Gallery data URLs by image id; "failed" once a load errored. */
   images: Map<string, string>;
   refreshing: Set<string>;
-  doneTodos: Set<string>;
   /** Current page per paged card, keyed by the pager's name. */
   pages: Map<string, number>;
   /** Which of the two columns each half-width section sits in, by section id (balance.ts). */
@@ -128,7 +126,6 @@ export const dot = (kind: DotKind): TemplateResult => html`<span class="pd-dot $
  *  the menu reads the object itself rather than a serialised copy. */
 export type CtxItem =
   | { kind: "chat", sessionId: string, live: boolean }
-  | { kind: "todo", todo: DashTodo }
   | { kind: "card", id: string }
   | { kind: "commit", sha: string }
   | { kind: "file", path: string, exists: boolean }

@@ -54,17 +54,6 @@ pub struct DashboardListRow {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export_to = "../../src/types/ipc.generated.ts")]
-pub struct DashTodo {
-    pub id: String,
-    pub project_id: String,
-    pub text: String,
-    pub origin_session_id: Option<String>,
-    pub repo_cwd: String,
-    pub by_ai: bool,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
-#[ts(export_to = "../../src/types/ipc.generated.ts")]
 pub struct DashChatRow {
     pub session_id: String,
     pub title: String,
@@ -183,7 +172,6 @@ pub struct DueSummary {
 #[ts(export_to = "../../src/types/ipc.generated.ts")]
 pub struct DashboardSnapshot {
     pub target: DashboardTarget,
-    pub your_todos: Vec<DashTodo>,
     pub chats_running: Vec<DashChatRow>,
     pub chats_recent: Vec<DashChatRow>,
     pub plan: Vec<PlanItem>,

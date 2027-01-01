@@ -35,7 +35,7 @@ pub use types::{
     SegmentItem, StatSpec, BUILTIN_CARDS,
 };
 pub use snapshot_types::{
-    CommitRow, DashChatRow, DashTodo, DashboardHistory, DashboardListRow, DashboardSnapshot,
+    CommitRow, DashChatRow, DashboardHistory, DashboardListRow, DashboardSnapshot,
     DashboardTarget, DashboardTargetRef, DueDay, DueId, DueSummary, FileRow, GalleryItem, OutcomeRow, PlanItem, QuickAction,
     RepoRef, RepoShip, ScheduledRow, ServerRow, TodoDay, TodoStats,
 };

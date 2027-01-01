@@ -21,7 +21,7 @@ const FILE_NAME: &str = "hidden-chats.json";
 /// Oldest ids go first once past this; they belong to long-ended chats.
 const MAX_HIDDEN: usize = 500;
 
-/// Same rationale as `user_todos::WRITE_LOCK` - serializes the daemon's own
+/// Same rationale as `message_drafts::persistence::WRITE_LOCK` - serializes the daemon's own
 /// read-modify-write; cross-process integrity comes from the atomic rename.
 static WRITE_LOCK: Mutex<()> = Mutex::new(());
 

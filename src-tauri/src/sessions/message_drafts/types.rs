@@ -144,7 +144,7 @@ pub struct MessageDraft {
     #[serde(default)]
     pub state: DraftState,
     pub origin_session_id: String,
-    /// Registry `name` at write time, same rule as `UserTodo::origin_label`:
+    /// Registry `name` at write time, same rule as `ChannelMessage::author`:
     /// a renamed session keeps the label its cards were written under.
     pub origin_label: String,
     /// The main chat of the sub that wrote this draft (`write_draft` from a sub);
@@ -165,7 +165,7 @@ pub struct MessageDraft {
     pub created_at: String,
     pub updated_at: String,
     /// False after a user-side edit, true once a turn from the authoring
-    /// session has been served the change. Same contract as `UserTodo`.
+    /// session has been served the change.
     #[serde(default)]
     pub seen_by_origin: bool,
 }

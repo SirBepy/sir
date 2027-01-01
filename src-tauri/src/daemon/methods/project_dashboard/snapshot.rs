@@ -12,11 +12,10 @@ use crate::project_dashboard::plan::{rank, read_plan};
 use crate::project_dashboard::snapshot_parts::{scheduled_row, soonest_scheduled};
 use crate::project_dashboard::targets::{chat_in_repo, resolve_target};
 use crate::project_dashboard::{
-    store, CommitRow, DashChatRow, DashTodo, DashboardSnapshot, DashboardTarget, DashboardTargetRef,
+    store, CommitRow, DashChatRow, DashboardSnapshot, DashboardTarget, DashboardTargetRef,
     DueSummary, PlanItem, RepoRef, RepoShip, Scope, ScheduledRow, ServerRow, TodoStats,
 };
-use crate::sessions::user_todos::TodoState;
-use crate::sessions::{scheduled_items, user_todos};
+use crate::sessions::scheduled_items;
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
@@ -61,7 +60,6 @@ fn live_rows(repos: &[RepoRef], live: &[LiveChat]) -> Vec<DashChatRow> {
 /// The stored, file-backed rows. Plain blocking reads, so the caller runs this
 /// on the blocking pool.
 struct StoredRows {
-    todos: Vec<DashTodo>,
     plan: Vec<PlanItem>,
     todo_stats: TodoStats,
     due: DueSummary,
@@ -70,21 +68,9 @@ struct StoredRows {
 }
 
 fn read_stored(repos: &[RepoRef], live_ids: &HashSet<String>, live_in_target: usize) -> StoredRows {
-    let mut todos = Vec::new();
     let mut plan = Vec::new();
     for repo in repos {
         plan.extend(read_plan(&repo.cwd));
-        let Some(pid) = &repo.project_id else { continue };
-        for t in user_todos::list(pid).into_iter().filter(|t| t.state == TodoState::Open) {
-            todos.push(DashTodo {
-                id: t.id,
-                project_id: pid.clone(),
-                text: t.text,
-                origin_session_id: Some(t.origin_session_id).filter(|s| !s.is_empty()),
-                repo_cwd: repo.cwd.clone(),
-                by_ai: t.by_ai,
-            });
-        }
     }
     rank(&mut plan);
     let scheduled = soonest_scheduled(
@@ -92,7 +78,6 @@ fn read_stored(repos: &[RepoRef], live_ids: &HashSet<String>, live_in_target: us
     );
     let cwds: Vec<String> = repos.iter().map(|r| r.cwd.clone()).collect();
     StoredRows {
-        todos,
         plan,
         todo_stats: crate::project_dashboard::todo_stats::read_stats(&cwds),
         due: crate::project_dashboard::todo_due::read_due(&cwds),
@@ -253,7 +238,6 @@ pub(super) async fn snapshot(state: &Arc<DaemonState>, target_ref: DashboardTarg
 
     let st = store::load();
     Ok(DashboardSnapshot {
-        your_todos: stored.todos,
         chats_running,
         chats_recent: stored.recent,
         plan: stored.plan,

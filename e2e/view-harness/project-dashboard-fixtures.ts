@@ -86,9 +86,6 @@ const PINNED_ZIRTUE = [
 export function conductorSnapshot(): DashSnapshot {
   return {
     target: CONDUCTOR,
-    your_todos: [
-      { id: "t1", project_id: "p-conductor", text: "Check Console for the 21:45 UTC haiku call on key test2", origin_session_id: "s-q", repo_cwd: CONDUCTOR_CWD, by_ai: true },
-    ],
     chats_running: [
       { session_id: "s-w", title: "Loop todos: cycle 3", status: "working", repo_cwd: CONDUCTOR_CWD, at_ms: min(12) },
       { session_id: "s-q", title: "Projects dashboard brainstorm", status: "question", repo_cwd: CONDUCTOR_CWD, at_ms: min(2) },
@@ -135,7 +132,6 @@ export function zirtueSnapshot(): DashSnapshot {
   const withAction = (c: CardConfigX, label: string, command: string): CardConfigX => ({ ...c, action: { label, command } });
   return {
     target: ZIRTUE,
-    your_todos: [],
     chats_running: [
       { session_id: "z-q", title: "Release 2.14 notes", status: "question", repo_cwd: app, at_ms: min(4) },
       { session_id: "z-w", title: "ACH retry backoff", status: "working", repo_cwd: biller, at_ms: min(3) },

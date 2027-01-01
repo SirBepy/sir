@@ -19,8 +19,7 @@ pub(crate) const BASH_OUTPUT_CAP_CHARS: u64 = 12_000;
 pub(crate) const LOCKED_GUARD_UNREACHABLE: &str = "The tool guard could not be reached, so this call is refused.";
 
 /// Write a per-session settings.json that registers: a `UserPromptSubmit` hook
-/// injecting this project's open "Your Todos" cards into every turn (todo 692,
-/// `hooks_server::user_todos`), a `PreToolUse` hook for
+/// serving the per-turn riders (`hooks_server::prompt_submit`), a `PreToolUse` hook for
 /// the builtin `AskUserQuestion` tool, a `PreToolUse`/`PostToolUse` pair on
 /// `Bash` enforcing the cross-session commit mutex (`hooks_server::commit_lock`
 /// - two concurrent sessions in the same project must never `git commit` at

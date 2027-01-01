@@ -1,5 +1,5 @@
 //! The `write_draft` MCP tool's HTTP route (todo 666). The per-turn injection
-//! for drafts is served by `user_todos::on_prompt_submit`, which owns the one
+//! for drafts is served by `prompt_submit::on_prompt_submit`, which owns the one
 //! `UserPromptSubmit` hook both features share.
 
 use super::rejected_sends;

@@ -327,12 +327,6 @@ async fn handle_daemon_notification(app: &tauri::AppHandle, method: &str, params
         "machines_changed" => {
             let _ = app.emit("machines-changed", params);
         }
-        // "Your Todos" FAB list changed (`methods::user_todos::publish_changed`).
-        // Pure forward: the panel also refetches on open and on window focus, so
-        // this is just the fast live-update nudge (todo 952).
-        "user_todos_changed" => {
-            let _ = app.emit("user-todos-changed", params);
-        }
         // Project dashboard config changed (`methods::project_dashboard`): a
         // card, group or hidden builtin. Pure forward; the dashboard refetches.
         "dashboard_changed" => {

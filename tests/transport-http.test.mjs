@@ -554,31 +554,11 @@ describe("HttpTransport.call mapping", () => {
     expect(body()).toEqual({ method: "create_project_folder", params: { name: "side-quest" } });
   });
 
-  // Todos panel (todo 1007): the daemon already allowlists these as P
-  // (remote_transport_table.rs); these cases were the only missing piece.
-  it("forwards list_user_todos and set_user_todo_state to the rpc", async () => {
-    await new HttpTransport().call("list_user_todos", { sessionId: "s1" });
-    expect(body()).toEqual({ method: "list_user_todos", params: { session_id: "s1" } });
-    await new HttpTransport().call("set_user_todo_state", { sessionId: "s1", id: "t1", next: "done" });
-    expect(body(1)).toEqual({
-      method: "set_user_todo_state",
-      params: { session_id: "s1", id: "t1", next: "done" },
-    });
-  });
-
-  it("forwards mark_todos_seen, set_todo_columns and clear_archived_todos to the rpc", async () => {
-    await new HttpTransport().call("mark_todos_seen", { sessionId: "s1", originSessionId: "s2" });
-    expect(body()).toEqual({
-      method: "mark_todos_seen",
-      params: { session_id: "s1", origin_session_id: "s2" },
-    });
-    await new HttpTransport().call("set_todo_columns", { sessionId: "s1", columns: ["open", "done"] });
-    expect(body(1)).toEqual({
-      method: "set_todo_columns",
-      params: { session_id: "s1", columns: ["open", "done"] },
-    });
-    await new HttpTransport().call("clear_archived_todos", { sessionId: "s1" });
-    expect(body(2)).toEqual({ method: "clear_archived_todos", params: { session_id: "s1" } });
+  // Joe's own todo list is gone (the daemon dropped its methods), so the phone has no path to them.
+  it("has no remote path for the removed user-todo commands", async () => {
+    for (const cmd of ["list_user_todos", "set_user_todo_state", "mark_todos_seen", "set_todo_columns", "clear_archived_todos", "dashboard_todo_set_state"]) {
+      await expect(new HttpTransport().call(cmd, { sessionId: "s1" })).rejects.toBeInstanceOf(RemoteUnavailableError);
+    }
   });
 
   // Drafts panel (todo 1007): same fab-dial reachability as Todos above. A

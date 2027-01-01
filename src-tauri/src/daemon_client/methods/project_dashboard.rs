@@ -37,11 +37,6 @@ impl PersistentClient {
             .await
     }
 
-    /// Project-keyed todo tick: the dashboard has no session to resolve a project from.
-    pub async fn dashboard_todo_set_state(&self, project_id: &str, id: &str, next: &str) -> Result<Value, ClientError> {
-        self.call("dashboard_todo_set_state", json!({"project_id": project_id, "id": id, "next": next})).await
-    }
-
     pub async fn dashboard_list_targets(&self) -> Result<Value, ClientError> {
         self.call("dashboard_list_targets", json!({})).await
     }

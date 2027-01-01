@@ -9,7 +9,7 @@ use crate::sessions::scheduled_items::{self, RecurrenceRule, ScheduledItem, Sche
 use chrono::{DateTime, Local};
 use std::sync::Arc;
 
-/// Cap on injected rows, mirroring `user_todos::MAX_INJECTED`.
+/// Cap on injected rows: the text rides every turn, so it stays small.
 const MAX_INJECTED: usize = 10;
 
 /// Pending items this session can act on: anything firing into this session,

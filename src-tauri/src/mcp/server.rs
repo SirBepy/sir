@@ -240,7 +240,7 @@ mod tests {
         TOOL_CAPTURE_SECRET, TOOL_QUESTION, TOOL_WITHDRAW_QUESTION, TOOL_READ_MESSAGES, TOOL_REPORT_STATUS, TOOL_REQUEST_SECRET, TOOL_RESPAWN,
         TOOL_REMIND_ME, TOOL_RESPOND_WORKER_PROMPT, TOOL_SCHEDULE, TOOL_SEND_MESSAGE, TOOL_SEND_TO_SESSION,
         TOOL_SHOW_PREVIEW, TOOL_SPAWN_CHAT, TOOL_SPAWN_WORKER, TOOL_UPDATE_MESSAGE,
-        TOOL_DASHBOARD_CARD, TOOL_IN_MEETING, TOOL_PR_PREVIEW, TOOL_PROJECT_MCP, TOOL_WRITE_PLAN, TOOL_WRITE_USER_TODO,
+        TOOL_DASHBOARD_CARD, TOOL_IN_MEETING, TOOL_PR_PREVIEW, TOOL_PROJECT_MCP, TOOL_WRITE_PLAN,
     };
     use super::super::tool_schemas_retro::TOOL_MAIN_CHAT_RETRO;
     use super::super::tool_schemas_subchat::{TOOL_RUN_PLAN, TOOL_SHARED_MOCKUP, TOOL_SUBCHAT};
@@ -392,7 +392,7 @@ mod tests {
         assert!(!names.contains(&"job_defaults"), "Jarvis-only: a normal chat is never shown it");
         assert!(!names.contains(&"jarvis_note"), "Jarvis-only: a normal chat is never shown it");
         assert!(!names.contains(&"hand_off"), "Jarvis-only: a normal chat is never shown it");
-        assert!(!names.contains(&"write_user_todo"), "his list is hidden, so no chat is offered it");
+        assert!(!names.contains(&"write_user_todo"), "his own todo list is removed, so no chat is offered the tool");
         assert!(names.contains(&"subchat"), "listed for every chat: the tool list is fixed at process start");
         assert!(names.contains(&"main_chat_retro"), "listed for every chat for the same reason");
         assert!(names.contains(&"run_plan"), "listed for every chat: the daemon route refuses a sub and a chat with the mode off");
@@ -787,7 +787,6 @@ mod tests {
             (TOOL_REPORT_STATUS, "/turn/report-status"),
             (TOOL_SEND_MESSAGE, "/messages/send"),
             (TOOL_UPDATE_MESSAGE, "/messages/update"),
-            (TOOL_WRITE_USER_TODO, "/todos/write"),
             (TOOL_DASHBOARD_CARD, "/dashboard/card"),
             (TOOL_WRITE_PLAN, "/plan/write"),
             (TOOL_SCHEDULE, "/schedule/write"),

@@ -151,11 +151,6 @@
 .pd-dot.ok { background: var(--color-success, var(--st-done)); }
 .pd-dot.idle { background: var(--color-text-muted); opacity: 0.6; }
 
-.pd-todo { cursor: pointer; }
-.pd-todo:hover { background: var(--color-surface-alt); }
-.pd-todo input { flex: none; width: 14px; height: 14px; margin: 0 1px; accent-color: var(--color-primary); }
-.pd-todo.is-done .pd-t { text-decoration: line-through; color: var(--sb-muted, var(--color-text-muted)); }
-
 .pd-kv { display: flex; align-items: center; gap: 10px; padding: 3px 0; }
 .pd-kv .k { color: var(--sb-muted, var(--color-text-muted)); width: 110px; flex: none; }
 .pd-kv .warn { color: var(--color-warning); }

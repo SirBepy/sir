@@ -1,4 +1,4 @@
-// The built-in dashboard cards: Your todos, Due, Next up, Ship state, Running
+// The built-in dashboard cards: Due, Next up, Ship state, Running
 // (Chats and Reports have their own files). Each returns nothing when its builtin id is hidden.
 // Due, Next up and Running are built from `*Parts` functions that take plain figures, so the merged project page
 // (chat-dashboard/project-list-cards.ts) draws the same rows and cells in its own card frames.
@@ -11,23 +11,7 @@ import {
 import type { CommitRow, DueSummary, PlanItem, RepoShip, ScheduledRow, ServerRow } from "./types";
 import { dayLabel, doAllIds, doAllIdsIn, dueTotal, dueVisible, MISSED_SELECTION } from "./due-model";
 import { state } from "../state";
-import { userTodosSwitch } from "../../../shared/user-todos-switch";
 import { dueSelection } from "../backlog-panel/due-highlight";
-
-export function yourTodos(c: DashCtx): TemplateResult | typeof nothing {
-  if (!userTodosSwitch.shown || hidden(c, "your_todos")) return nothing;
-  if (c.snap.your_todos.length === 0) return nothing;
-  const { slice, pager } = pageSlice(c, "your_todos", c.snap.your_todos);
-  const rows = slice.map((t) => {
-    const done = c.doneTodos.has(t.id);
-    return html`<label class="pd-row pd-todo ${done ? "is-done" : ""}" .pdCtx=${{ kind: "todo", todo: t }}>
-      <input type="checkbox" .checked=${done} @change=${() => c.act.toggleTodo(t)}>
-      <span class="pd-t">${t.text}</span>${repoTag(c, t.repo_cwd)}
-      ${t.by_ai ? html`<span class="pd-m">from a chat</span>` : nothing}
-    </label>`;
-  });
-  return card("Your todos", rows, { id: "your_todos", trailing: pager });
-}
 
 /** What a card's frame needs from its body: the rows, what sits at the heading's right, and the number beside the title. */
 export interface CardParts {

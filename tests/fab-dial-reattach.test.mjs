@@ -2,7 +2,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
 vi.mock("../src/views/sessions/fab-dial.css", () => ({}));
-vi.mock("../src/views/sessions/todos-panel", () => ({ mountTodosPanel: () => ({ setSessionScope() {}, destroy() {} }) }));
 const backlogRoots = vi.hoisted(() => []);
 vi.mock("../src/views/sessions/backlog-panel/backlog-panel", () => ({
   mountBacklogPanel: (root) => {

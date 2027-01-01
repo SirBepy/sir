@@ -52,8 +52,6 @@
             "set_auq_draft", "clear_auq_draft", "add_held_message",
             "update_held_message", "remove_held_message", "clear_held_messages",
             "tail_waiting_log",
-            "list_user_todos", "set_user_todo_state", "mark_todos_seen",
-            "set_todo_columns", "clear_archived_todos",
             "voice_clean_transcript",
             "list_message_drafts", "set_draft_body", "set_draft_version",
             "set_draft_state",

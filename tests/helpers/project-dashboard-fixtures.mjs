@@ -38,7 +38,6 @@ const ship = (cwd, name, branch, ahead, dirty) => ({
 export function projectSnapshot(over = {}) {
   return {
     target: projectRow().target,
-    your_todos: [{ id: "t1", project_id: "p1", text: "Check Console for the haiku call", origin_session_id: null, repo_cwd: CONDUCTOR.cwd, by_ai: true }],
     chats_running: [{ session_id: "s-w", title: "Loop todos cycle 3", status: "working", repo_cwd: CONDUCTOR.cwd, at_ms: min(12) }],
     chats_recent: [{ session_id: "s-old", title: "Phone question sheet peek", status: "ended", repo_cwd: CONDUCTOR.cwd, at_ms: min(40) }],
     plan: [
@@ -93,7 +92,6 @@ export function groupSnapshot(over = {}) {
   const [app, admin, biller, api] = ZIRTUE_REPOS;
   return {
     target: groupRow().target,
-    your_todos: [],
     chats_running: [
       { session_id: "z-q", title: "Release 2.14 notes", status: "your_turn", repo_cwd: app.cwd, at_ms: min(4) },
       { session_id: "z-w", title: "ACH retry backoff", status: "working", repo_cwd: biller.cwd, at_ms: min(3) },

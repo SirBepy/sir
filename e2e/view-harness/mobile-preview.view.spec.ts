@@ -39,8 +39,6 @@ const ONE_PAGE = {
 
 async function mountPhone(page: Page, opts: { fab?: boolean; onePage?: boolean } = {}): Promise<void> {
   await mountView(page, { invoke: opts.onePage ? ONE_PAGE : { list_previews: [] } });
-  // Joe's own list is switched off for now; the shared-window test below opens it.
-  await page.evaluate(async () => { (await import("/shared/user-todos-switch.ts")).userTodosSwitch.shown = true; });
   await mountSessionsLayout(page, { header: true, fab: opts.fab });
 }
 
@@ -159,9 +157,9 @@ test("a non-preview panel also opens as a full cover with its bar at the bottom"
   await page.setViewportSize(PHONE);
   await mountPhone(page, { fab: true });
   await page.locator(".fab-dial-fab").click();
-  await page.locator('[data-dial="todos"]').click();
+  await page.locator('[data-dial="backlog"]').click();
 
-  const win = page.locator('.pw-window[data-active="todos"]');
+  const win = page.locator('.pw-window[data-active="backlog"]');
   await expect(win).toBeVisible();
   const box = (await win.boundingBox())!;
   const pane = (await page.locator(".session-pane").boundingBox())!;

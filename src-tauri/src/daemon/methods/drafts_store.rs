@@ -1,4 +1,4 @@
-//! Draft-message RPCs (todo 666). Same trust model as `methods::user_todos`:
+//! Draft-message RPCs (todo 666). Same trust model as `methods::channel`:
 //! the project comes from the CALLER'S OWN registry entry, never an argument.
 //! Named `drafts_store` because `methods::drafts` is the composer/AUQ/held
 //! draft-SYNC module and is a different concept entirely.

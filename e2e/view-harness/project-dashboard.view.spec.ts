@@ -114,8 +114,6 @@ async function mountWithDashboard(page: Page, invoke: Record<string, unknown> = 
     load_history_page: { events: [], oldest_seq: 0, newest_seq: 0, has_more: false },
     ...invoke,
   });
-  // His own list is switched off for now; this spec covers its card while on.
-  await page.evaluate(async () => { (await import("/shared/user-todos-switch.ts")).userTodosSwitch.shown = true; });
 }
 
 const card = (page: Page, id: string) => page.locator(`.pd-root [data-pd-card="${id}"]`);
@@ -207,7 +205,7 @@ test.describe("view-harness / project dashboard", () => {
     await expect(root.locator(".pd-head h3")).toHaveText("claude_usage_in_taskbar");
     await expect(root.locator(".pd-branch")).toHaveText("master ↑2");
     await expect(root.locator(".pd-head + .pd-reports")).toBeVisible();
-    for (const id of ["your_todos", "chats", "next_up", "ship", "todo_chart", "running", "reports"]) {
+    for (const id of ["chats", "next_up", "ship", "todo_chart", "running", "reports"]) {
       await expect(card(page, id)).toBeVisible();
     }
     // The Usage card is the token tracker, hidden while its numbers are inaccurate.
@@ -288,7 +286,6 @@ test.describe("view-harness / project dashboard", () => {
     await expect(card(page, "card:c-sc").locator(".pd-headline")).toContainText("12 updates since /shortcut-priorities ran 2d ago");
     await expect(card(page, "card:c-ck").locator(".pd-prog-label")).toHaveText("14h 30m of 20h this week");
     await expect(card(page, "card:c-ck").locator(".pd-hl-t.warn")).toContainText("3 workdays not logged");
-    await expect(card(page, "your_todos")).toHaveCount(0);
     // None of the group's repos has a todos folder, so there is no chart.
     await expect(card(page, "todo_chart")).toHaveCount(0);
     await page.waitForTimeout(250);
@@ -517,7 +514,7 @@ test.describe("view-harness / project dashboard", () => {
     await expect(modal).toBeVisible();
     await expect(modal.locator(".pd-msec")).toHaveText(["Quick actions", "Sections", "Custom cards"]);
     await expect(modal.locator("[data-pd-pin]")).toHaveCount(9);
-    await expect(modal.locator(".pd-mrow")).toHaveCount(9 + 1 + 9 + 2); // 10 sections since the Due card, minus the hidden Usage one
+    await expect(modal.locator(".pd-mrow")).toHaveCount(9 + 1 + 8 + 2); // the builtin sections (Usage and Your todos are gone) plus the pins, and two custom cards
     await expect(modal).toContainText("Ask Claude in a chat here to add a card");
     await expect(modal).not.toHaveClass(/modal-card-morph-hidden/);
     await page.waitForTimeout(350); // open morph

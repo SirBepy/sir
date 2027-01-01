@@ -27,7 +27,7 @@ import { dueSelection, setDueHighlight } from "../backlog-panel/due-highlight";
 import { openReportsModal, showImageOverlay } from "./dash-reports";
 import { openHistoryModal } from "./dash-history-modal";
 import { copy, openProjectMenu } from "./dash-menu";
-import type { CardResult, DashTodo, RepoRef } from "./types";
+import type { CardResult, RepoRef } from "./types";
 
 /** The slice of the controller the actions need. */
 export interface ActionHost {
@@ -241,15 +241,6 @@ export function makeActions(host: ActionHost): DashActions {
     openUrl: (url) => { void api.openExternal(url).catch((err) => showToast(`Could not open the link: ${String(err)}`)); },
     openHistoryModal: () => openHistoryModal(host),
     copyText: (text, what) => copy(text, what),
-    toggleTodo: (todo: DashTodo) => {
-      const wasDone = host.ctx().doneTodos.has(todo.id);
-      host.patch((c) => { if (wasDone) c.doneTodos.delete(todo.id); else c.doneTodos.add(todo.id); });
-      void invoke<void>("dashboard_todo_set_state", { projectId: todo.project_id, id: todo.id, next: wasDone ? "open" : "done" })
-        .catch((err) => {
-          host.patch((c) => { if (wasDone) c.doneTodos.add(todo.id); else c.doneTodos.delete(todo.id); });
-          showToast(`Could not update the todo: ${String(err)}`);
-        });
-    },
     toggleDue: (sel) => {
       const next = toggleSelection(dueSelection(), sel);
       setDueHighlight(next, selectionIds(host.ctx().snap.due, next));

@@ -2,7 +2,7 @@
 // a time fills a split beside the chat, behind a draggable divider, and a
 // narrow icon strip on the far right swaps which one. This replaced the
 // floating / snapped / docked pane windows as the desktop home of Preview,
-// Todos and Backlog; the phone keeps those as full-screen covers
+// and the project's Todos (the Backlog panel); the phone keeps those as full-screen covers
 // (pane-windows/manager.ts), picked once in fab-dial.ts.
 //
 // Everything here lives in the FAB host, which is absolutely positioned over
@@ -30,7 +30,7 @@ import { showToast } from "../../../shared/toast";
 import "./split.css";
 
 /** Top to bottom, as Joe picked it in the split mockup. */
-const STRIP_ORDER: readonly PanelKey[] = ["preview", "todos", "backlog"];
+const STRIP_ORDER: readonly PanelKey[] = ["preview", "backlog"];
 const STRIP_W = 44;
 const DIVIDER_W = 6;
 /** Below these the split cannot keep both sides usable, so the panel covers

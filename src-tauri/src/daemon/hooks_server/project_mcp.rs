@@ -28,7 +28,7 @@ pub(super) struct ProjectMcpBody {
     session_id: String,
     action: String,
     // Option rather than `#[serde(default)]` throughout: `default` covers a missing
-    // key, not an explicit null (see `user_todos::WriteTodoBody`).
+    // key, not an explicit null.
     #[serde(default)]
     name: Option<String>,
     #[serde(default)]

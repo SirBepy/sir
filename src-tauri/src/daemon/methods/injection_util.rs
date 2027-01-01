@@ -1,4 +1,4 @@
-//! Shape shared by every per-turn injected list (`user_todos`, `drafts_store`,
+//! Shape shared by every per-turn injected list (`drafts_store`,
 //! `schedule_mcp`): each caps its own list of cards, truncates each card's id
 //! to a short form the model can echo back, and prints an "...and N more."
 //! line once the cap is hit. The short-id length is a contract between the

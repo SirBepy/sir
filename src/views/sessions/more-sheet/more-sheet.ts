@@ -14,7 +14,6 @@ import type { ChatMenuCtx } from "../chat-menu-items";
 import { cachedHasDeployWorkflow } from "../deploy-workflow-gate";
 import { currentChatDashboard } from "../chat-dashboard/chat-dashboard";
 import { PANEL_META, type PanelKey } from "../pane-windows/panels";
-import { userTodosSwitch } from "../../../shared/user-todos-switch";
 import { enterCodeMode } from "../code-mode/entry";
 import { createSheetShell, type SheetShell } from "./sheet-shell";
 import { settlesOpen, type Drag } from "./sheet-drag";
@@ -74,7 +73,7 @@ function sheetTiles(ctx: ChatMenuCtx): Tile[] {
   // Only a main chat keeps a history of its own: its finished features.
   if (dash) tiles.push({ id: "history", icon: "clock-counter-clockwise", label: "History", run: () => dash.openHistory() });
   // Jarvis's folder is jarvis-home, so a backlog there would be no project's.
-  if (dial && !ctx.isJarvis) tiles.push(panel(userTodosSwitch.shown ? "todos" : "backlog"));
+  if (dial && !ctx.isJarvis) tiles.push(panel("backlog"));
   return tiles;
 }
 

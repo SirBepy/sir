@@ -10,7 +10,6 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 vi.mock("../src/shared/ipc", () => ({ invoke: () => Promise.resolve() }));
 vi.mock("../src/shared/events", () => ({ listen: () => Promise.resolve(() => {}) }));
 const stubPanel = () => ({ setSessionScope() {}, setCwd() {}, refresh() {}, destroy() {} });
-vi.mock("../src/views/sessions/todos-panel", () => ({ mountTodosPanel: stubPanel }));
 vi.mock("../src/views/sessions/backlog-panel/backlog-panel", () => ({ mountBacklogPanel: stubPanel }));
 
 const { PaneWindows } = await import("../src/views/sessions/pane-windows/manager.ts");
@@ -67,5 +66,20 @@ describe("a layout stored while Drafts was a panel", () => {
     const { layer, windows } = mountPane();
     windows.setSessionScope("old", "/repo");
     expect([...layer.querySelectorAll(".pw-window")].filter((w) => !w.hidden)).toHaveLength(0);
+  });
+});
+
+describe("a layout stored while Joe's own Todos was a panel", () => {
+  it("loads without a Todos tab, keeps the other tab of its window, and drops a window that held only Todos", () => {
+    seedLayout("old", [
+      win("w-shared", ["todos", "backlog"], "todos", true),
+      win("w-todos", ["todos"], "todos", true),
+    ]);
+    const { layer, windows } = mountPane();
+    expect(() => windows.setSessionScope("old", "/repo")).not.toThrow();
+    expect(layer.querySelector('[data-spine="todos"], [data-panel="todos"]')).toBeNull();
+    const open = [...layer.querySelectorAll(".pw-window")].filter((w) => !w.hidden);
+    expect(open).toHaveLength(1);
+    expect(open[0].dataset.active).toBe("backlog");
   });
 });

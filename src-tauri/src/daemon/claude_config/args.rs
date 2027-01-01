@@ -141,10 +141,10 @@ pub(crate) const TURN_STATUS_PROMPT: &str ="Call the report_turn_status tool as 
 /// `in_meeting` is here too: it takes no arguments, writes nothing, and only
 /// reports whether a call is live.
 ///
-/// Todo 1034 (Joe's decision, 2026-10-02): all seven display-only/app-local
+/// Todo 1034 (Joe's decision, 2026-10-02): the display-only/app-local
 /// writers join `ask_user_question`/`show_preview` here - `write_plan`,
 /// `send_message`, `report_turn_status`, `update_message`, `write_draft`,
-/// `write_user_todo`, `schedule`. None of them reach outside this app's own
+/// `schedule`. None of them reach outside this app's own
 /// state (unlike `spawn_chat`/`respawn`/`close_session`/`post_message`, which
 /// stay gated behind the ordinary permission relay), with one carve-out:
 /// `schedule`'s new_chat target starts a real `claude` process when it fires,
@@ -211,7 +211,6 @@ pub(crate) const PRETRUSTED_TOOLS: &str = "mcp__cc_conductor__ask_user_question 
      mcp__cc_conductor__report_turn_status \
      mcp__cc_conductor__update_message \
      mcp__cc_conductor__write_draft \
-     mcp__cc_conductor__write_user_todo \
      mcp__cc_conductor__schedule \
      mcp__cc_conductor__remind_me \
      mcp__cc_conductor__project_mcp \
@@ -315,7 +314,7 @@ pub(crate) fn base_claude_args(resume_id: Option<&str>, session_id: &str, model:
     // frame, so a card per session bought nothing. Todo 1034 (Joe's decision,
     // 2026-10-02) adds the remaining display-only/app-local writers -
     // write_plan/send_message/report_turn_status/update_message/write_draft/
-    // write_user_todo/schedule - see PRETRUSTED_TOOLS's own doc comment.
+    // schedule - see PRETRUSTED_TOOLS's own doc comment.
     // Space-separated per the format ask/sidecar.rs already proves works.
     args.push("--allowedTools".to_string());
     args.push(PRETRUSTED_TOOLS.to_string());
@@ -355,7 +354,6 @@ mod tests {
             "mcp__cc_conductor__report_turn_status",
             "mcp__cc_conductor__update_message",
             "mcp__cc_conductor__write_draft",
-            "mcp__cc_conductor__write_user_todo",
             "mcp__cc_conductor__schedule",
             "mcp__cc_conductor__remind_me",
             "mcp__cc_conductor__project_mcp",
@@ -376,7 +374,8 @@ mod tests {
         ] {
             assert!(tools.contains(&name), "PRETRUSTED_TOOLS missing {name}: {tools:?}");
         }
-        assert_eq!(tools.len(), 29, "unexpected extra/missing entry: {tools:?}");
+        assert!(!tools.contains(&"mcp__cc_conductor__write_user_todo"), "Joe's own todo tool is removed");
+        assert_eq!(tools.len(), 28,"unexpected extra/missing entry: {tools:?}");
     }
 
     /// The old wording had every chat announce its edits to its peers, in own

@@ -1,5 +1,5 @@
 //! The `find_person` and `remember_person` MCP tools' HTTP routes. The
-//! per-turn people block rides `user_todos::on_prompt_submit`, which owns the
+//! per-turn people block rides `prompt_submit::on_prompt_submit`, which owns the
 //! one `UserPromptSubmit` hook every rider shares.
 
 use super::rejected_sends;

@@ -26,7 +26,7 @@ pub(crate) mod drafts;
 // handlers directly - same non-RPC shape as `channel` above.
 pub(crate) mod drafts_store;
 // The one "is this chat a group's main chat, and which repos merge" rule that
-// `drafts_store` and `user_todos` share.
+// `drafts_store` shares.
 mod group_repos;
 // Phone mirror of `ipc::drain::chat_drains` (todo 1022): named `drain` to
 // match `ipc/drain.rs`, distinct from the unrelated `tokens::drain` module.
@@ -42,7 +42,7 @@ mod cli_permissions;
 mod gaming_mode;
 mod modes;
 /// Shared mechanism (short-id truncation, capped-list overflow line) behind
-/// `user_todos`, `drafts_store::inject`, and `schedule_mcp`'s injected blocks.
+/// `drafts_store::inject`, and `schedule_mcp`'s injected blocks.
 pub(crate) mod injection_util;
 // pub(crate): `hooks_server::jarvis` (the fleet-tool HTTP routes, todo 272
 // chunk 2b) calls this module's `spawn_worker`/`send_to_session`/
@@ -119,10 +119,6 @@ mod worktrees;
 // same non-RPC shape as `channel` above.
 pub(crate) mod turn_status;
 mod usage;
-// pub(crate): `hooks_server::user_todos` (the `write_user_todo` MCP tool route
-// and the per-turn injection hook, todo 692) calls this module's handlers
-// directly - same non-RPC shape as `channel` above.
-pub(crate) mod user_todos;
 mod voice;
 
 pub use claude_ai_publish::register_claude_ai_publish;
@@ -170,7 +166,6 @@ pub use skill_scope::register_skill_scope;
 pub use statusbar::register_statusbar;
 pub use step_comments::register_step_comments;
 pub use usage::register_usage;
-pub use user_todos::register_user_todos;
 pub use voice::register_voice;
 pub use worktrees::register_worktrees;
 

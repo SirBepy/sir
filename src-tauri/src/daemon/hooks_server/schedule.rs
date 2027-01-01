@@ -18,9 +18,8 @@ use std::sync::Arc;
 pub(super) struct WriteScheduleBody {
     session_id: String,
     action: String,
-    // Option rather than `#[serde(default)] String` throughout, for the reason
-    // spelled out in `user_todos::WriteTodoBody`: `default` covers a missing
-    // key, not an explicit null.
+    // Option rather than `#[serde(default)] String` throughout: `default` covers
+    // a missing key, not an explicit null.
     #[serde(default)]
     prompt: Option<String>,
     #[serde(default)]

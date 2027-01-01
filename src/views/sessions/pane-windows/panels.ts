@@ -1,33 +1,26 @@
 // The chat pane's panel registry for the kit's pane windows
-// (vendor/tauri_kit/frontend/pane-windows/): Todos / Backlog / Preview,
+// (vendor/tauri_kit/frontend/pane-windows/): Backlog / Preview,
 // and what each tab mounts. Panels are mounted once per pane and kept alive
 // while their window is closed or the tab is hidden, so Preview keeps listening
 // for pushes. Drafts is no panel: a draft is a card in the chat's Feed.
 
-import { mountTodosPanel } from "../todos-panel";
 import { mountBacklogPanel } from "../backlog-panel/backlog-panel";
 import type { RailTabDeps, RailTabHandle } from "../rail-panel";
 import type { PreviewController } from "../preview-panel";
-import { userTodosSwitch } from "../../../shared/user-todos-switch";
 import type { PanelMeta } from "../../../../vendor/tauri_kit/frontend/pane-windows/layout";
 
-export type PanelKey = "todos" | "backlog" | "preview";
+export type PanelKey = "backlog" | "preview";
 
-export const PANEL_KEYS: readonly PanelKey[] = ["todos", "backlog", "preview"];
+export const PANEL_KEYS: readonly PanelKey[] = ["backlog", "preview"];
 
-/** The panels a pane can host right now: not Joe's own list while it is hidden,
- *  and Preview only where the pane can mount it. */
+/** The panels a pane can host right now: Preview only where the pane can mount it. */
 export function availablePanels(hasPreview: boolean): PanelKey[] {
-  return PANEL_KEYS.filter((p) => (p !== "preview" || hasPreview) && (p !== "todos" || userTodosSwitch.shown));
+  return PANEL_KEYS.filter((p) => p !== "preview" || hasPreview);
 }
 
 export const PANEL_META: Record<PanelKey, PanelMeta> = {
-  todos: { label: "Todos", icon: "ph-list-checks" },
-  // The project's todos take the "Todos" name and icon while his list is hidden.
-  backlog: {
-    get label() { return userTodosSwitch.shown ? "Backlog" : "Todos"; },
-    get icon() { return userTodosSwitch.shown ? "ph-stack" : "ph-list-checks"; },
-  },
+  // The project's todos (.claude/todos) are the only todos list, so the tab is just "Todos".
+  backlog: { label: "Todos", icon: "ph-list-checks" },
   preview: { label: "Preview", icon: "ph-monitor-play" },
 };
 
@@ -74,10 +67,6 @@ export interface MountedPanels {
 
 export function mountPanel(key: PanelKey, root: HTMLElement, deps: PanelDeps, out: MountedPanels): PanelHandle {
   switch (key) {
-    case "todos": {
-      const todos = mountTodosPanel(root);
-      return { setSessionScope: (sid) => todos.setSessionScope(sid), destroy: () => todos.destroy() };
-    }
     case "backlog": {
       const backlog = mountBacklogPanel(root, deps.onBacklogCount);
       return { setSessionScope: (sid, cwd) => backlog.setSessionScope(sid, cwd), destroy: () => backlog.destroy() };

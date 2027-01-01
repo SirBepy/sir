@@ -1,3 +1,4 @@
+// Reviewed 2027-01-01 (Joe's own todos panel, its dashboard card and its tool are removed): what this spec asserts is unchanged, run after it and passing.
 // Reviewed 2026-12-16 (http-transport.ts sends session_id with Done, Snooze and undo of a reminder, so a mirrored chat's call reaches its host): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-12 (http-transport.ts gained the respond_tiny_question case for a tiny yes/no): nothing this spec asserts changed, and it passes.
 // Reviewed 2026-12-10 (a question card draws a linked page only from that question's own preview_slug, never a card-wide guess, and the reply slide draws none): nothing this spec asserts changed, and it passes.

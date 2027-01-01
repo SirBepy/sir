@@ -45,8 +45,6 @@ vi.mock("../src/views/sessions/active-session.ts", () => ({ dismountActivePane: 
 vi.mock("../src/views/sessions/new-chat-config.ts", () => ({ resolveNewChatConfig: vi.fn(), accountPickNeeded: vi.fn(async () => false) }));
 
 const { mountDashboard } = await import("../src/views/sessions/project-dashboard/dashboard.ts");
-// His own list is switched off for now; these cover its card while on.
-(await import("../src/shared/user-todos-switch.ts")).userTodosSwitch.shown = true;
 
 const deps = () => ({ mode: "page", pane: document.body, leave: vi.fn(), back: vi.fn(), deselect: vi.fn() });
 const cardIds = (root) => [...root.querySelectorAll("[data-pd-card]")].map((c) => c.dataset.pdCard);
@@ -82,7 +80,7 @@ describe("single project", () => {
     // Past results' links lead, then Chats; Running closes the page. Unmeasured
     // (jsdom has no layout), the half-width cards alternate columns.
     // The Usage card is the token tracker, hidden while its numbers are inaccurate.
-    expect(cardIds(root)).toEqual(["reports", "chats", "your_todos", "next_up", "ship", "running"]);
+    expect(cardIds(root)).toEqual(["reports", "chats", "next_up", "ship", "running"]);
     expect(root.querySelector('[data-pd-card="usage"]')).toBeNull();
     expect(root.querySelector(".pd-reports").dataset.pdCard).toBe("reports");
     expect(root.querySelector('[data-pd-card="reports"] .pd-out')).toBeNull();
@@ -94,10 +92,9 @@ describe("single project", () => {
     expect(root.querySelector('[data-pd-card="running"]').textContent).not.toContain("holding commit on chat-renderer.ts");
   });
 
-  it("hides Your todos entirely when there are none, and shows quiet empty states elsewhere", async () => {
-    snapshot = projectSnapshot({ your_todos: [], chats_running: [], chats_recent: [], plan: [], scheduled: [], servers: [] });
+  it("shows quiet empty states when there is nothing to list", async () => {
+    snapshot = projectSnapshot({ chats_running: [], chats_recent: [], plan: [], scheduled: [], servers: [] });
     const { root } = await mount({ kind: "project", id: "p1" });
-    expect(root.querySelector('[data-pd-card="your_todos"]')).toBeNull();
     expect(root.querySelector('[data-pd-card="chats"]').textContent).toContain("No chats yet");
     expect(root.querySelector('[data-pd-card="next_up"]').textContent).toContain("Nothing queued");
     expect(root.querySelector('[data-pd-card="running"]').textContent).toContain("Nothing running");
@@ -153,14 +150,6 @@ describe("single project", () => {
     expect(calls.map((c) => c.cmd).indexOf("dashboard_snapshot")).toBeLessThan(calls.map((c) => c.cmd).indexOf("dashboard_history"));
   });
 
-  it("checking a todo writes done through dashboard_todo_set_state", async () => {
-    const { root } = await mount({ kind: "project", id: "p1" });
-    const box = root.querySelector(".pd-todo input");
-    box.checked = true;
-    box.dispatchEvent(new Event("change"));
-    expect(calls.find((c) => c.cmd === "dashboard_todo_set_state").args).toEqual({ projectId: "p1", id: "t1", next: "done" });
-    await vi.waitFor(() => expect(root.querySelector(".pd-todo").classList.contains("is-done")).toBe(true));
-  });
 });
 
 describe("group", () => {
@@ -219,10 +208,10 @@ describe("live updates", () => {
     await vi.waitFor(() => expect(n()).toBe(start + 1));
 
     root.remove();
-    for (const cb of listeners.get("user-todos-changed") ?? []) cb({});
+    for (const cb of listeners.get("instances-changed") ?? []) cb({});
     await new Promise((r) => setTimeout(r, 600));
     expect(n()).toBe(start + 1);
-    expect(listeners.get("user-todos-changed")?.size ?? 0).toBe(0);
+    expect(listeners.get("instances-changed")?.size ?? 0).toBe(0);
     h.destroy();
   });
 });

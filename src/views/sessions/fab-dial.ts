@@ -1,4 +1,4 @@
-// The chat pane's panels, and the FAB that fans out Todos / Backlog /
+// The chat pane's panels, and the FAB that fans out Todos /
 // Code / Preview on a narrow desktop window. A wide desktop opens them in a split
 // beside the chat with an icon strip on the far right (split-panels/); the phone
 // and a narrow window get full-screen covers (pane-windows/). The phone draws no
@@ -34,7 +34,7 @@ export interface FabDialHandle {
   destroy(): void;
 }
 
-const DIAL: PanelKey[] = ["todos", "backlog"];
+const DIAL: PanelKey[] = ["backlog"];
 
 class FabDial implements FabDialHandle {
   private pane: HTMLElement;

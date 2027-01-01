@@ -266,7 +266,7 @@ pub(super) async fn on_tool_batch(
         // cannot mark the note told without delivering it.
         if crate::daemon::modes::rider::may_owe_text(&q.session_id) {
             let cap = super::context_cap::view(&ctx.state, &q.session_id);
-            let epoch = super::user_todos::session_epoch(&ctx.state, &q.session_id, cap.as_ref());
+            let epoch = super::prompt_submit::session_epoch(&ctx.state, &q.session_id, cap.as_ref());
             if let Some(note) = crate::daemon::modes::rider::next_for_current(&q.session_id, epoch) {
                 let payload = json!({
                     "hookSpecificOutput": {
