@@ -327,6 +327,10 @@ test("when the hold ends the daemon is asked once, with the draft id and the dig
   expect(await sendsOf(page)).toEqual([]);
   await page.clock.fastForward(2_000);
   await expect.poll(() => sendsOf(page)).toEqual([{ id: REPLY_ID, digest: "d".repeat(64) }]);
+  // A row never leaves under the pointer (feed-card.ts draw, `held`): the click on Send left it there, so it goes once the pointer does.
+  // Its exit then runs on a timer (feed-card-nodes.ts `leave`), which the installed fake clock holds until it moves.
+  await page.mouse.move(0, 0);
+  await page.clock.fastForward(1_000);
   await expect(cards(page)).toHaveCount(1);
   await page.clock.fastForward(60_000);
   expect(await sendsOf(page)).toHaveLength(1);

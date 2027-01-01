@@ -288,7 +288,8 @@ test.describe("chat dashboard Feed blockers", () => {
   // card with a "your move" or "not done" row, and its do_this and correction, never reached the Feed.
   // The finish below is a real record (research-summary-2's, minus its file list and facts).
   test("a sub's do_this and finish rows reach the Feed, its correction waits in History, and a finish with nothing to act on does not", async ({ page }) => {
-    const T = WRITTEN * 1000;
+    // Recent, not WRITTEN: a finish that waits on nobody leaves the Feed for History after two days (topic-model.ts, d1abcdfee 2026-12-30).
+    const T = Date.now() - 2 * 3_600_000;
     const card = (id: string, ts: number, kind: string, over: Record<string, unknown>) => ({
       id, ts, parent_id: SESSION.session_id, kind, sub_id: `sub-${id}`, sub_name: `Sub ${id}`, round: 1, tone: null, points: [],
       done: [], not_done: [], waiting_on: [], your_move: [], facts: null, sum: null, set_key: null, ...over,
