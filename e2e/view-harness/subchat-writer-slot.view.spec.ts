@@ -7,7 +7,7 @@
 // Reviewed 2026-11-20 (V2 priority badge): the head's ring and per-head count became one top-right badge by priority and the daemon keeps a viewed mark; nothing this spec asserts changed. It passes.
 // Reviewed 2026-11-17 (chat heads replace the sidemenu, pc-1769): what this spec asserts holds with the heads in place of the chat list (at most it clicks a chat to open it), and it passes in the full view-harness run after the change.
 // Reviewed 2026-11-13 (project-settings.css gained `.view-project-settings .ps-group[hidden] { display: none }` so a hidden group stays hidden): nothing this spec asserts changed. It passes.
-// Reviewed 2026-11-12 (release gate): the project settings tests waited on #subchatWritersSelect, which no source file renders since the Subs changing files toggle went (ProjectConfig.subchat_writers is parsed and ignored); they now cover the Check a sub's work row alone, and the queued-sub tests are unchanged.
+// Reviewed 2026-11-12 (release gate): the project settings tests waited on #subchatWritersSelect, which no source file renders since the Subs changing files toggle went; they now cover the Check a sub's work row alone, and the queued-sub tests are unchanged.
 // Reviewed 2026-11-12 (the /close quick-reply chip and the close-failed state are removed from the sessions list, hover card and chat chrome): nothing this spec asserts changed.
 // Reviewed 2026-11-10 (dash lane 3, code-check fixes): comment rewording, a transport case split and a deleted unused getter; nothing this spec asserts changed.
 // Reviewed 2026-11-05: sub-list.ts's row button now opens the sub in a new window (data-popout) and the queued row still has none; this spec's contract is unchanged and it passes.

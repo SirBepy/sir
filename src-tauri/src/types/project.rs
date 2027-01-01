@@ -112,10 +112,6 @@ pub struct ProjectConfig {
     /// What a sub of a "Use subchats" chat must show before it can finish.
     #[serde(default)]
     pub subchat_check: SubchatCheck,
-    /// Retired "Subs changing files" setting: still parsed so an old settings file
-    /// loads, never read (every writing sub gets its own worktree).
-    #[serde(default)]
-    pub subchat_writers: SubchatWriters,
     /// A main chat in this project may not open a plain chat (`spawn_chat` with `plain: true`),
     /// whatever the target project: a plain chat never wakes the main chat, so hub work parked on
     /// one has no wake path (pc-1989). Set in the settings file only, no Settings UI. Default off.
@@ -173,17 +169,6 @@ pub enum SubchatCheck {
     #[default]
     FactsAndReviewer,
     FactsOnly,
-}
-
-/// Retired project setting "Subs changing files", kept so old settings files
-/// still parse. Nothing reads it: every writing sub gets its own worktree.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, ts_rs::TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export_to = "../../src/types/ipc.generated.ts")]
-pub enum SubchatWriters {
-    #[default]
-    OneAtATime,
-    WorktreeEach,
 }
 
 /// Which paired peer machine an `Instance` row is mirrored from, and
@@ -628,7 +613,6 @@ mod tests {
             default_model: Some("sonnet".into()),
             default_effort: Some("high".into()),
             subchat_check: SubchatCheck::FactsOnly,
-            subchat_writers: SubchatWriters::WorktreeEach,
             subs_only: false,
             main_chat_id: Some("main-1".into()),
             broker_services: Some(vec!["figma".into(), "trello".into()]),
@@ -639,7 +623,8 @@ mod tests {
             sub_tree_cap: None,
         };
         let raw = serde_json::to_string(&p).unwrap();
-        assert!(raw.contains(r#""subchat_check":"facts_only""#) && raw.contains(r#""subchat_writers":"worktree_each""#));
+        assert!(raw.contains(r#""subchat_check":"facts_only""#));
+        assert!(!raw.contains("subchat_writers"));
         let back: ProjectConfig = serde_json::from_str(&raw).unwrap();
         assert_eq!(p, back);
     }
@@ -651,7 +636,6 @@ mod tests {
         let raw = r#"{"id":"abc","path":"C:/x/y","name":"Y","created_at":"2026-04-21T00:00:00Z"}"#;
         let p: ProjectConfig = serde_json::from_str(raw).unwrap();
         assert_eq!(p.subchat_check, SubchatCheck::FactsAndReviewer);
-        assert_eq!(p.subchat_writers, SubchatWriters::OneAtATime);
         assert_eq!(p.main_chat_id, None, "a settings.json from before the pointer keeps loading");
     }
 
@@ -725,6 +709,17 @@ mod tests {
         assert_eq!(s.projects.len(), 1);
         assert_eq!(s.projects[0].default_model.as_deref(), Some("sonnet"), "the sibling fields survive");
         assert!(!serde_json::to_string(&s).unwrap().contains("keep_running_in_gaming_mode"), "the dead key is not written back");
+    }
+
+    // The "Subs changing files" project setting is gone; a settings.json saved while it
+    // existed carries the key and must still load, whole, without writing it back.
+    #[test]
+    fn a_settings_file_carrying_the_removed_subchat_writers_key_still_loads() {
+        let raw = r#"{"projects":[{"id":"abc","path":"C:/x/y","name":"Y","created_at":"2026-04-21T00:00:00Z","subchat_writers":"worktree_each","default_model":"sonnet"}]}"#;
+        let s: crate::types::Settings = serde_json::from_str(raw).unwrap();
+        assert_eq!(s.projects.len(), 1);
+        assert_eq!(s.projects[0].default_model.as_deref(), Some("sonnet"), "the sibling fields survive");
+        assert!(!serde_json::to_string(&s).unwrap().contains("subchat_writers"), "the dead key is not written back");
     }
 
     #[test]

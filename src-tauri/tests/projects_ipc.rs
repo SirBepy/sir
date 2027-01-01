@@ -25,7 +25,6 @@ fn sample_project(id: &str, path: &str) -> ProjectConfig {
         default_model: None,
         default_effort: None,
         subchat_check: Default::default(),
-        subchat_writers: Default::default(),
         subs_only: false,
         main_chat_id: None,
         broker_services: None,

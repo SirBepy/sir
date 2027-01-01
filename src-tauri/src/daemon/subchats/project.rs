@@ -63,7 +63,7 @@ mod tests {
     }
 
     /// A stored `check_mode` is read back for a path inside the project. The row
-    /// also carries the retired `subchat_writers` value, which must still parse.
+    /// also carries the removed `subchat_writers` key, which must still parse.
     #[test]
     fn a_stored_choice_is_read_back_for_a_path_inside_the_project() {
         let dir = tempfile::tempdir().unwrap();

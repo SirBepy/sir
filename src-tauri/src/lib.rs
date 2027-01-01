@@ -19,7 +19,6 @@ pub mod people;
 pub mod project_dashboard;
 pub mod routing;
 pub mod notifications;
-pub mod history;
 pub mod ipc;
 pub mod logging;
 pub mod meeting;

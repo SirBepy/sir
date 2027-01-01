@@ -99,7 +99,6 @@ fn emit_ipc_types() {
     // project
     out.push_str(&decl::<Avatar>());
     out.push_str(&decl::<SubchatCheck>());
-    out.push_str(&decl::<SubchatWriters>());
     out.push_str(&decl::<ProjectMcpServer>());
     // repo groups (Settings.repo_groups)
     out.push_str(&decl::<GroupDefaults>());
