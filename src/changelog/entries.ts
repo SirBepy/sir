@@ -18,6 +18,8 @@
 // split reads only `image`, so a change nobody can see in the UI (a fix, a
 // "not there yet" list) is simply a card without one.
 
+import feedPermissionSecret from "./img/0.2.190/feed-permission-secret.png";
+import hashProjectPicker from "./img/0.2.190/hash-project-picker.png";
 import projectPageCards from "./img/0.2.189/project-page-cards.png";
 import previewProjectPicker from "./img/0.2.189/preview-project-picker.png";
 import feedAnswerInPlace from "./img/0.2.189/feed-answer-in-place.png";
@@ -187,6 +189,85 @@ export interface ChangelogEntry {
 }
 
 export const ENTRIES: ChangelogEntry[] = [
+  {
+    version: "0.2.190",
+    date: "2027-01-01",
+    items: [
+      {
+        icon: "ph-shield-check",
+        title: "Allow and secrets from the Feed",
+        caption: "Another project's permission card and its secret request answer right in Jarvis's Feed.",
+        image: feedPermissionSecret,
+        alt: "Jarvis's Feed with another project's secret request, a masked field with Save and Cancel, and its Bash permission with Allow and Deny",
+        details: [
+          "A permission shows its tool and whole input with Allow and Deny, and waits a moment so you can undo it.",
+          "A tool only you may allow, or an input too long to show whole, keeps Reply instead.",
+          "A secret request is a masked field with Save and Cancel on the PC; the phone says to enter it on the PC.",
+          "Jarvis stops redrawing every 15 seconds while a question waits.",
+        ],
+      },
+      {
+        icon: "ph-hash",
+        title: "# names a project",
+        caption: "Typing # in Jarvis's box lists your projects, and a pick writes #name.",
+        image: hashProjectPicker,
+        alt: "Jarvis's message box with a # typed and a list of three projects with their faces above it",
+        details: [
+          "@ stays on files.",
+          "Jarvis and a project's main chat see each other's decisions about that project.",
+        ],
+      },
+      {
+        icon: "ph-paper-plane-tilt",
+        title: "Jarvis hands your message on",
+        caption: "Name a project in Jarvis and it passes your message word for word to that project's main chat.",
+        details: [
+          "Only what you typed is handed on, once per message, and only to a project you named.",
+          "The project's main chat must be open and idle.",
+        ],
+      },
+      {
+        icon: "ph-note-pencil",
+        title: "Jarvis's notes need your Approve",
+        caption: "Jarvis adds a note to its memory at once, but changing or removing one asks you first.",
+        details: [
+          "A skipped card keeps the note as it was.",
+          "Jarvis can no longer edit its notes file directly.",
+          "You can ask Jarvis to hide or show a card on a project's page.",
+        ],
+      },
+      {
+        icon: "ph-signpost",
+        title: "Route chats to Google or ChatGPT",
+        caption: "A routing rule can put main chats and new chats on a Google or ChatGPT account, not only helpers.",
+        details: [
+          "Such a chat runs on that account's own default model and an effort it offers.",
+          "If the account has no usable model, the chat says so instead of starting on the wrong one.",
+          "The push gate stays on Claude.",
+        ],
+      },
+      {
+        icon: "ph-user-circle-minus",
+        title: "Characters are gone",
+        caption: "Per-chat characters, their sounds, voices and avatars, and their settings pages are removed.",
+        details: [
+          "Pin to sidemenu is gone from the chat menu too.",
+        ],
+      },
+      {
+        icon: "ph-wrench",
+        title: "Fixes",
+        caption: "Keep-awake, helper wake-ups and leftover cleanup.",
+        details: [
+          "The PC stays awake again when the helper that held it awake ended on its own.",
+          "A main chat is no longer woken for a helper that already reported and is waiting for it.",
+          "Leftover helper folders and copy files from a stopped run are cleaned up at start.",
+          "An answered card shows clean option labels after a reload.",
+          "A moved window snaps only on a flick, the same rule everywhere.",
+        ],
+      },
+    ],
+  },
   {
     version: "0.2.189",
     date: "2026-12-30",

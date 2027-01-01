@@ -3322,3 +3322,56 @@ test.describe("0.2.189 @changelog-assets", () => {
 });
 // 0.2.189 entry added to src/changelog/entries.ts: contract unchanged (reviewed).
 // Reviewed 2026-12-31 (pc-2062: Jarvis's box lists projects on # instead of @, @ stays on files): what this spec asserts is unchanged, run after the change and passing (changelog-assets not run: the project-page.ts edit there is a comment).
+
+// 0.2.190: capture-only, gated like the earlier blocks (these write PNGs into src/changelog/img/0.2.190/).
+const V190 = "0.2.190";
+test.describe("0.2.190 @changelog-assets", () => {
+  test.skip(!process.env.CC_CHANGELOG_SHOTS, "capture-only, run it with CC_CHANGELOG_SHOTS=1");
+
+  test("0.2.190 Another project's permission and masked-entry cards on the Feed", async ({ page }) => {
+    const now = Date.now();
+    const ask = (id: string, kind: string, title: string, rank: number) => ({
+      id: `rg1/${id}`, chat_id: "rg1", project_id: "p-rodge", kind, title, text: "", age_ms: 60_000, rank, topic: id, at_ms: now - 60_000,
+      writer: "rg1", source: { source: "card", id }, rank_reason: "ask", focus: null,
+    });
+    const pending = [
+      { id: "q2", event: "permission-requested", ts: 0, durable: true, payload: { id: "q2", session_id: "rg1", seq: 1, tool_name: "Bash", input: { command: "pnpm run triage-import --mail 14", description: "Write 14 mail ids to the vault" } } },
+      { id: "s1", event: "secret-requested", ts: 0, durable: true, payload: { id: "s1", session_id: "rg1", label: "Mail token", file: "C:/rodge/.env", key: "MAIL_TOKEN" } },
+    ];
+    await openJarvis(page, "desktop", {
+      inChats: true, icons: true,
+      invoke: {
+        attention_queue: { items: [ask("q2", "permission", "Permission: Bash", 1), ask("s1", "secret", "Secret: Mail token", 2)] },
+        list_pending_prompts: pending, respond_permission: true, respond_secret: true, send_message: null,
+        get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null }, confirm_question_rendered: null,
+      },
+    });
+    const perm = page.locator('#session-pane [data-fd-item="ask:rg1/q2"]');
+    const sec = page.locator('#session-pane [data-fd-item="ask:rg1/s1"]');
+    await perm.locator(".fd-yn-b").first().waitFor();
+    await sec.locator("input.fd-secret-in").waitFor();
+    await page.waitForTimeout(800);
+    await hideBanner(page);
+    const boxes = [await perm.boundingBox(), await sec.boundingBox()].filter((b): b is NonNullable<typeof b> => !!b);
+    await shootUnion(page, boxes, V190, "feed-permission-secret", 16);
+  });
+
+  test("0.2.190 # in Jarvis's box lists projects", async ({ page }) => {
+    const projects = [
+      { id: "p-cc", path: "C:/Projects/conductor", name: "claude_conductor" },
+      { id: "p-rg", path: "C:/Projects/rodge", name: "sir_rodge" },
+      { id: "p-st", path: "C:/Projects/site", name: "sirbepy_site" },
+    ];
+    await openJarvis(page, "desktop", { inChats: true, icons: true, invoke: { list_projects: projects } });
+    await page.evaluate(async () => { await (await import("/views/sessions/project-main-chats.ts")).loadProjectMainChats(); });
+    const box = page.locator("#session-pane .composer-textarea").first();
+    await box.click();
+    await box.pressSequentially("the phone shows a blank screen, #");
+    const popup = page.locator("#session-pane .caret-popup:not([hidden])").filter({ has: page.locator(".row--project") });
+    await popup.locator(".row--project").first().waitFor();
+    await page.waitForTimeout(600);
+    await hideBanner(page);
+    const boxes = [await popup.boundingBox(), await page.locator("#session-pane .composer-textarea").first().boundingBox()].filter((b): b is NonNullable<typeof b> => !!b);
+    await shootUnion(page, boxes, V190, "hash-project-picker", 24);
+  });
+});
