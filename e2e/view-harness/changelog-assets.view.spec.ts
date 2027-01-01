@@ -3309,3 +3309,85 @@ test.describe("0.2.190 @changelog-assets", () => {
     await shootUnion(page, boxes, V190, "hash-project-picker", 24);
   });
 });
+
+// 0.2.191: capture-only, gated like the earlier blocks (these write PNGs into src/changelog/img/0.2.191/).
+const V191 = "0.2.191";
+test.describe("0.2.191 @changelog-assets", () => {
+  test.skip(!process.env.CC_CHANGELOG_SHOTS, "capture-only, run it with CC_CHANGELOG_SHOTS=1");
+
+  const CWD = "C:/Projects/conductor";
+  const MAIN = sessionInstance({ session_id: "main", name: "Conductor", pid: 201, cwd: CWD, project_id: "p-cc" });
+  const SUB = sessionInstance({ session_id: "sub-1", name: "Footer sub", pid: 203, cwd: CWD, project_id: "p-cc", subchat_of: "main", busy: false, awaiting: null });
+  let n = 0;
+  const tool = (tool_name: string, input: Record<string, unknown>, isError = false, id = `t${++n}`) => [
+    { type: "tool_use", tool_name, input, id, timestamp: 0, parent_tool_use_id: null },
+    { type: "tool_result", tool_use_id: id, output: { type: "text", text: isError ? "exit 1" : "ok" }, is_error: isError, timestamp: 0 },
+  ];
+  const HISTORY = [
+    { type: "user_message", content: [{ type: "text", text: "Build the footer" }], timestamp: 0, remote_echo: false, is_meta: false },
+    ...tool("Edit", { file_path: `${CWD}/src/footer.ts`, old_string: "a\nb", new_string: "a\nb\nc\nd\ne" }),
+    ...tool("Write", { file_path: `${CWD}/src/footer.css`, content: "one\ntwo\nthree" }),
+    ...tool("Bash", { command: "pnpm run typecheck" }),
+    ...tool("Bash", { command: "pnpm vitest run tests/footer.test.mjs" }, true),
+  ];
+  const INVOKE = {
+    ...SESSIONS_BASE_INVOKE,
+    list_instances: [MAIN, SUB], get_active_sessions: [MAIN, SUB],
+    list_subchats_on: ["main"],
+    get_project_icon: null, get_project_tech: null,
+    load_history_page: { events: HISTORY, oldest_seq: 0, newest_seq: HISTORY.length, has_more: false },
+    load_dashboard_digest: { events: [] },
+    list_subchat_cards: [], list_session_images: { images: [] }, list_chat_questions: { questions: [] },
+    list_done_history: { subs: [], total: 0 }, list_previews: [],
+    get_sub_brief: { brief: { task: "Build the footer with a links row", goal: "The footer matches the mock.", done_when: "Tests pass and it is committed.", kind: "build" } },
+    get_session_drafts: { composer: null, auq: null, held: [], held_updated_at: null },
+  };
+
+  test("0.2.191 A sub's own dashboard holds its Brief, Changes and Checks", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await mountView(page, { view: "sessions", chatView: "dashboard", invoke: INVOKE });
+    await openChat(page, "sub-1");
+    const right = page.locator("#session-pane .cdash-right");
+    await right.locator(".cdash-check").first().waitFor();
+    await page.waitForTimeout(1200);
+    await hideBanner(page);
+    const top = (await right.locator(".cdash-brief").boundingBox())!;
+    const last = (await right.locator(".cdash-check").last().boundingBox())!;
+    await shootUnion(page, [{ x: top.x, y: top.y, width: top.width, height: last.y + last.height - top.y }], V191, "sub-dashboard", 24);
+  });
+
+  test.describe("phone", () => {
+    test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
+
+    test("0.2.191 The phone's main chat is three tabs with no bottom bar", async ({ page }) => {
+      const send = (input: Record<string, unknown>, id: string) => [
+        { type: "tool_use", tool_name: "mcp__cc_conductor__send_message", input, id, timestamp: 0, parent_tool_use_id: null },
+        { type: "tool_result", tool_use_id: id, output: { type: "text", text: "{\"ok\":true}" }, is_error: false, timestamp: 0 },
+      ];
+      const mainHistory = [
+        { type: "user_message", content: [{ type: "text", text: "do it, and tell me what you need" }], timestamp: 0 },
+        ...send({ kind: "blocker", verdict: "Needs a pairing code", tone: "bad", text: "The test phone is not paired yet." }, "m1"),
+      ];
+      await mountViewPhone(page, { view: "sessions", invoke: { ...INVOKE, load_history_page: { events: mainHistory, oldest_seq: 0, newest_seq: mainHistory.length, has_more: false } } });
+      await openChat(page, "main");
+      await page.locator("#session-pane .session-composer").waitFor();
+      await page.locator("#session-pane .cdash-left .fd-row").first().waitFor().catch(() => {});
+      await expect(page.locator("#session-pane .cdp-tab")).toHaveCount(3);
+      await page.waitForTimeout(800);
+      await hideBanner(page);
+      await page.screenshot({ path: path.join(IMG, V191, "phone-tabs.png"), clip: { x: 0, y: 0, width: 390, height: 244 } });
+    });
+
+    test("0.2.191 A phone setting can be changed from the phone", async ({ page }) => {
+      await mountViewPhone(page, {
+        view: "settings-appearance",
+        invoke: { get_settings: { theme: "void" }, set_setting: (p?: Record<string, unknown>) => ({ ok: true, value: p?.["value"] }), save_settings: null },
+      });
+      await page.locator(".view-settings-appearance .tp-option").first().waitFor();
+      await page.waitForTimeout(800);
+      await hideBanner(page);
+      await page.screenshot({ path: path.join(IMG, V191, "phone-settings.png"), clip: { x: 0, y: 338, width: 390, height: 244 } });
+    });
+  });
+});
+// 0.2.191 entry added to src/changelog/entries.ts: contract unchanged (reviewed).

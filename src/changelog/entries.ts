@@ -18,6 +18,9 @@
 // split reads only `image`, so a change nobody can see in the UI (a fix, a
 // "not there yet" list) is simply a card without one.
 
+import phoneTabs from "./img/0.2.191/phone-tabs.png";
+import phoneSettings from "./img/0.2.191/phone-settings.png";
+import subDashboard from "./img/0.2.191/sub-dashboard.png";
 import feedPermissionSecret from "./img/0.2.190/feed-permission-secret.png";
 import hashProjectPicker from "./img/0.2.190/hash-project-picker.png";
 import projectPageCards from "./img/0.2.189/project-page-cards.png";
@@ -189,6 +192,68 @@ export interface ChangelogEntry {
 }
 
 export const ENTRIES: ChangelogEntry[] = [
+  {
+    version: "0.2.191",
+    date: "2027-01-01",
+    items: [
+      {
+        icon: "ph-device-mobile",
+        title: "Phone chats have tabs",
+        caption: "Every main chat on the phone is Dashboard, Feed and Progress, with no bar at the bottom.",
+        image: phoneTabs,
+        alt: "A phone chat header with Dashboard, Feed and Progress tabs, Feed selected with a count of 1, above a Feed card",
+        details: [
+          "Swipe or tap between the three tabs.",
+          "The bottom bar and the usage dials in the header are gone.",
+          "The Android app opens on a loading screen that says how long connecting usually takes.",
+        ],
+      },
+      {
+        icon: "ph-sliders-horizontal",
+        title: "Change settings from the phone",
+        caption: "Theme, default model and effort and more now change right from the phone.",
+        image: phoneSettings,
+        alt: "The phone's Appearance page with the list of themes, Void selected",
+        details: [
+          "Models & effort on the phone lets you pick a job's model and effort; its account stays a PC choice.",
+          "Sounds, notifications, chat view and the dashboard's cards can be set from the phone too.",
+          "A setting the phone cannot change says it is only on the PC.",
+        ],
+      },
+      {
+        icon: "ph-squares-four",
+        title: "A sub has its own dashboard",
+        caption: "Opening a sub shows its brief, the files it changed and the checks it ran.",
+        image: subDashboard,
+        alt: "A sub's dashboard with its Brief, Plan, Changes with +6 and -0 over 2 files, and Checks with one failed and one passed",
+        details: [
+          "Changes lists each file with its added and removed lines.",
+          "Checks shows each test, typecheck or build the sub ran, newest first, failed or passed.",
+          "On the phone a sub opens on its Progress tab, beside its Feed.",
+        ],
+      },
+      {
+        icon: "ph-camera",
+        title: "Phone fixes",
+        caption: "Take a photo opens the camera, and wide card pictures scroll sideways by touch.",
+        details: [
+          "Take a photo on the phone opens the camera instead of the file picker.",
+          "A question card's picture row that is wider than the screen scrolls left and right with a finger.",
+        ],
+      },
+      {
+        icon: "ph-broom",
+        title: "Less clutter",
+        caption: "Old screens nobody used are gone, so Chats is where the app opens.",
+        details: [
+          "The old Dashboard screen, the token tracker and the Skills list are removed.",
+          "Your own todos panel and its dashboard card are removed; project todos stay.",
+          "The Autopilot picks card is removed.",
+          "Gaming mode is switched from Modes, the mode popup and the tray, no longer from Power & startup.",
+        ],
+      },
+    ],
+  },
   {
     version: "0.2.190",
     date: "2027-01-01",
