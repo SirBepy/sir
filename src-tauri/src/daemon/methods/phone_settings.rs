@@ -55,7 +55,8 @@ const MAX_ID_LEN: usize = 80;
 const MAX_COMPACT_TOKENS: u64 = 10_000_000_000;
 
 fn is_id(s: &str) -> bool {
-    !s.is_empty() && s.len() <= MAX_ID_LEN && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '/' | '-' | '[' | ']'))
+    // A leading letter or digit keeps a model id from ever reading as a command-line flag.
+    s.chars().next().is_some_and(|c| c.is_ascii_alphanumeric()) && s.len() <= MAX_ID_LEN && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '/' | '-' | '[' | ']'))
 }
 
 fn bad(msg: &str) -> String {
@@ -196,6 +197,7 @@ mod tests {
             json!({ "key": "defaultEffort", "value": "ludicrous" }),
             json!({ "key": "defaultModel", "value": "opus; rm -rf" }),
             json!({ "key": "defaultModel", "value": "" }),
+            json!({ "key": "defaultModel", "value": "--dangerously-skip-permissions" }),
             json!({ "key": "defaultModel", "value": 3 }),
         ] {
             assert!(call(&r, "set_setting", bad.clone()).await.error.is_some(), "{bad} must be refused");
