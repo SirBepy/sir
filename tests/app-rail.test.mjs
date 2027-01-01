@@ -35,12 +35,12 @@ beforeEach(() => {
 
 describe("railActiveFor", () => {
   it("lights the matching global entry", () => {
-    expect(rail.railActiveFor("dashboard")).toBe("dashboard");
+    expect(rail.railActiveFor("dashboard")).toBeNull();
     expect(rail.railActiveFor("schedule")).toBe("schedule");
   });
 
   it("files every settings page, and the detail pages Settings links to, under Settings", () => {
-    for (const v of ["settings", "settings-accounts", "skills", "skill-detail"]) {
+    for (const v of ["settings", "settings-accounts", "skill-detail"]) {
       expect(rail.railActiveFor(v), v).toBe("settings");
     }
   });

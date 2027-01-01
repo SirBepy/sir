@@ -11,7 +11,7 @@ import { openJarvis } from "./visual-review-scenes";
 
 // Usage lives on Jarvis (docs/design/jarvis-home/ pictures 1, 4, 5, 6, 8 and 10; .for_bepy/jarvis-home-build/plan.md
 // round R6): on a desktop a Usage card above Projects with the tray's dials, one per subscription, grouped by provider
-// with names, the reset popup on hover and a chart button to the Dashboard; on the phone the same card is the only thing on
+// with names, the reset popup on hover (no chart button: the old Dashboard screen is gone); on the phone the same card is the only thing on
 // Jarvis's left-hand Dashboard page (docs/design/phone-tabs/) and no header carries dials. Before the first figures both
 // draw three round placeholders, never an empty card or a gap.
 
@@ -106,14 +106,11 @@ test.describe("desktop", () => {
     expect(clippedBy, "no parent cuts the popup").toBeNull();    expect(await Promise.all([card, ...await card.locator(".oc-cell").all()].map(box))).toEqual(rest);
   });
 
-  test("the chart button opens the Dashboard", async ({ page }) => {
+  test("the card has no chart button: the old Dashboard screen is gone", async ({ page }) => {
     await openJarvis(page, "desktop", { inChats: true, invoke: USAGE });
-    const open = page.locator('#session-pane [data-zone="usage"] .ug-open');
-    await open.waitFor();
-    await expect(open).toHaveAccessibleName("Open the usage dashboard");
-    await expect(page.locator(".view-dashboard")).toHaveCount(0);
-    await open.click();
-    await expect(page.locator(".view-dashboard").first()).toBeVisible();
+    const card = page.locator('#session-pane [data-zone="usage"] .cdash-usage');
+    await card.locator(".oc-cell").first().waitFor();
+    await expect(card.locator(".ug-open, .cdash-head button")).toHaveCount(0);
   });
 
   test("before the first figures the card shows three round dial places, and keeps its height when the dials land", async ({ page }) => {

@@ -1,6 +1,6 @@
-// The Dashboard / Schedule half of the split (shared/global-panel.ts): mounts
+// The Schedule half of the split (shared/global-panel.ts): mounts
 // the real view into a root inside the split body, serialises mounts and
-// teardowns, and owns the width those panels keep apart from the chat panels'
+// teardowns, and owns the width that panel keeps apart from the chat panels'
 // shared fraction. SplitPanels only decides which global panel is open.
 
 import { loadGlobalWidth, saveGlobalWidth } from "./memory";
@@ -10,7 +10,7 @@ export class GlobalPanelMount {
   private root: HTMLElement | null = null;
   private teardown: (() => void) | null = null;
   private seq = 0;
-  /** The dashboard module keeps one mounted instance in module state, so mounts
+  /** A view module may keep one mounted instance in module state, so mounts
    *  and their teardowns run strictly one after another. */
   private load: Promise<void> = Promise.resolve();
   private px = loadGlobalWidth();
@@ -34,10 +34,7 @@ export class GlobalPanelMount {
       .then(async () => {
         // Closed again before its turn came up.
         if (seq !== this.seq) return;
-        const teardown =
-          view === "dashboard"
-            ? await (await import("../../dashboard/dashboard")).renderDashboard(root)
-            : await (await import("../../schedule/schedule")).renderScheduleView(root);
+        const teardown = await (await import("../../schedule/schedule")).renderScheduleView(root);
         // unmount() bumps seq, so a mount that finishes after the split was
         // destroyed also lands here and tears itself down.
         if (seq !== this.seq) teardown();

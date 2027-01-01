@@ -1,6 +1,6 @@
 // Reviewed 2026-12-25 (Settings redesign S2): Settings > Accounts draws a Google or ChatGPT row's 5h and weekly windows as the row's two meters (docs/design/settings-redesign/desktop-accounts.png), not a line under it, and the mocks store the icon the daemon stamps (harness.rs), since a stored look now wins.
 // Reviewed 2026-12-21 (pc-2014: a swipe that throws lets go of both boxes, a slide ending inside another keeps its direction, the dashboard cache drops an account-less read, the release card names the newest version): what this spec asserts is unchanged, run after it and passing.
-// asserts: src/views/overlay/overlay.ts, src/views/overlay/overlay-logic.ts, src/views/overlay/overlay.css, src/shared/usage-dial.ts, src/shared/google-usage.ts, src/views/dashboard/dashboard.ts, src/views/dashboard/dashboard.css, src/views/dashboard/account-selector.ts, src/views/sessions/usage-dials.ts, src/views/sessions/sessions.css, src/views/settings/subviews/models-providers/provider-usage-rows.ts
+// asserts: src/views/overlay/overlay.ts, src/views/overlay/overlay-logic.ts, src/views/overlay/overlay.css, src/shared/usage-dial.ts, src/shared/google-usage.ts, src/views/dashboard/dashboard.css, src/views/dashboard/account-selector.ts, src/views/sessions/usage-dials.ts, src/views/sessions/sessions.css, src/views/settings/subviews/models-providers/provider-usage-rows.ts
 import { test, expect } from "@playwright/test";
 import { capture, invokeCalls, mountView } from "./harness";
 import { openJarvis } from "./visual-review-scenes";
@@ -70,58 +70,6 @@ test.describe("view-harness / Gemini limits: tray", () => {
     await expect(page.locator(".oc-cell")).toHaveCount(1);
     await expect(page.locator(".oc-prov, .oc-prov-rule")).toHaveCount(0);
     expect((await invokeCalls(page)).some((c) => c.cmd === "get_provider_usage")).toBe(false);
-  });
-});
-
-test.describe("view-harness / Gemini limits: dashboard", () => {
-  const INVOKE = {
-    get_accounts_setup_prompt_state: { shouldShow: false },
-    list_accounts: [PERSONAL, GOOGLE],
-    get_usage_map: { "acc-personal": usage(0, 15) },
-    get_auth_state_map: {},
-    get_skill_usage_week: { entries: [], total_sessions: 0 },
-    list_instances: [],
-    poll_now: null,
-    schedule_list: [],
-    schedule_list_external: [],
-    get_provider_usage: PROVIDER_USAGE,
-  };
-
-  test("a Claude and a Gemini heading, the Gemini card holding both groups with no ring left unfinished", async ({ page }) => {
-    await page.setViewportSize({ width: 900, height: 800 });
-    await mountView(page, { view: "dashboard", invoke: INVOKE });
-    await expect(page.locator(".dash-gcard .dash-ring").first()).toBeVisible();
-    await expect(page.locator(".dash-prov-h")).toHaveText(["Claude", "Gemini"]);
-    await expect(page.locator(".dash-gname")).toHaveText(["Gemini Models", "Claude and GPT models"]);
-    const card = page.locator(".dash-gcard");
-    await expect(card.locator(".dash-ring-col")).toHaveCount(4);
-    // The untouched group has no reset time: 0%, no safe-pace line, never `--`.
-    await expect(card).not.toContainText("--");
-    await expect(card.locator(".dash-ring-row").nth(1).locator(".dash-ring-cur")).toHaveText(["0%", "0%"]);
-    await expect(card.locator(".dash-ring-row").nth(1).locator(".dash-ring-safe")).toHaveCount(0);
-    // No ring leaves its card.
-    const overflow = await card.evaluate((el) => {
-      const c = el.getBoundingClientRect();
-      return Math.max(...[...el.querySelectorAll(".dash-ring")].map((r) => r.getBoundingClientRect().right - c.right));
-    });
-    expect(overflow).toBeLessThanOrEqual(0);
-    await capture(page.locator(".dash-prov-row"), "gemini-usage-dashboard-cards");
-  });
-
-  test("clicking the Gemini card re-reads the limits and does not change the selected Claude card", async ({ page }) => {
-    await mountView(page, { view: "dashboard", invoke: INVOKE });
-    const plan = page.locator(".dash-acard");
-    await expect(plan).toHaveClass(/active/);
-    const before = (await invokeCalls(page)).filter((c) => c.cmd === "get_provider_usage").length;
-    await page.locator(".dash-gcard").click();
-    await expect.poll(async () => (await invokeCalls(page)).filter((c) => c.cmd === "get_provider_usage").length).toBeGreaterThan(before);
-    await expect(plan).toHaveClass(/active/);
-  });
-
-  test("a Claude-only dashboard keeps its plain row with no heading", async ({ page }) => {
-    await mountView(page, { view: "dashboard", invoke: { ...INVOKE, list_accounts: [PERSONAL] } });
-    await expect(page.locator(".dash-acard")).toHaveCount(1);
-    await expect(page.locator(".dash-prov-row, .dash-prov-h, .dash-gcard")).toHaveCount(0);
   });
 });
 

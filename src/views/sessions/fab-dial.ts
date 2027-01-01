@@ -120,7 +120,7 @@ class FabDial implements FabDialHandle {
     this.dialOpen = false;
     // No chat mounted means no transcript to ask about, so the FAB goes away
     // rather than floating over an empty pane. The desktop split can ask to
-    // stay (a Dashboard panel open beside the empty pane), which syncHost()
+    // stay (a Schedule panel open beside the empty pane), which syncHost()
     // decides from inside this call, through onChange.
     if (!sessionId) {
       this.windows.setSessionScope(null, null);

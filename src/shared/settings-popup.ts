@@ -21,20 +21,15 @@ import "./settings-popup.css";
 type RenderFn = (root: HTMLElement) => void | Promise<void> | (() => void) | Promise<() => void>;
 
 /** Router views that live inside the page: Settings, every subpage, and the
- *  skill pages that hang off it (app-rail.ts's railActiveFor). */
+ *  skill detail page that hangs off it (app-rail.ts's railActiveFor). */
 export function opensInSettingsPopup(view: string): boolean {
   if (isRemote() || !isChatsWindow()) return false;
   return (
     view === "settings" ||
     view.startsWith("settings-") ||
-    view === "skills" ||
     view === "skill-detail"
   );
 }
-
-/** Skills heads its page with a burger, which opens a side
- *  menu the Chats window does not have; the page swaps it for a way back. */
-const BURGER_PAGES = new Set(["skills"]);
 
 /** The Settings root is the sidebar here, so asking for it opens a section instead:
  *  the one open last (in memory only, a fresh app starts on the first), else the first. */
@@ -46,14 +41,12 @@ const CLOSE_MS = 160;
 
 let host: HTMLElement | null = null;
 let viewRoot: HTMLElement | null = null;
-let backBtn: HTMLButtonElement | null = null;
 let loading: HTMLElement | null = null;
 let loadingWatch: MutationObserver | null = null;
 let nav: SettingsNav | null = null;
 let teardown: (() => void) | null = null;
 let seq = 0;
 let returnFocus: HTMLElement | null = null;
-let navigateBack: (() => void) | null = null;
 let unlockInput: (() => void) | null = null;
 let focusKeeper: MutationObserver | null = null;
 const listeners = new Set<() => void>();
@@ -111,8 +104,6 @@ export async function showInSettingsPopup(
   main.insertBefore(root, loading);
   viewRoot = root;
   card()!.dataset.view = view;
-  backBtn!.hidden = !BURGER_PAGES.has(view);
-  navigateBack = () => goTo("settings");
   if (SETTINGS_PAGES.some((p) => p.route === view)) lastSection = view;
   nav?.setActive(view);
   showLoading(root, view);
@@ -197,9 +188,7 @@ export function closeSettingsPopup(): void {
   setTimeout(() => leaving.remove(), CLOSE_MS);
   host = null;
   viewRoot = null;
-  backBtn = null;
   loading = null;
-  navigateBack = null;
   const back = returnFocus;
   returnFocus = null;
   if (back?.isConnected) back.focus({ preventScroll: true });
@@ -307,16 +296,12 @@ function open(goTo: (view: string) => void): void {
     `<div class="sp-card settings-page" role="dialog" aria-modal="true" aria-label="Settings" tabindex="-1">` +
     `<aside class="sp-nav"></aside>` +
     `<main class="sp-main">` +
-    `<button type="button" class="icon-btn settings-popup-back" title="Back" aria-label="Back" hidden>` +
-    `<i class="ph ph-arrow-left"></i></button>` +
     `<button type="button" class="icon-btn settings-popup-close" title="Close settings" aria-label="Close settings">` +
     `<i class="ph ph-x"></i></button>` +
     `<div class="sp-loading" aria-hidden="true"><div class="view-header"><h2>Settings</h2></div>` +
     `<div class="sp-loading-rows"><span class="v-skeleton"></span><span class="v-skeleton"></span><span class="v-skeleton"></span></div></div>` +
     `</main>` +
     `</div>`;
-  backBtn = bd.querySelector<HTMLButtonElement>(".settings-popup-back")!;
-  backBtn.addEventListener("click", () => navigateBack?.());
   bd.querySelector(".settings-popup-close")!.addEventListener("click", () => closeSettingsPopup());
   loading = bd.querySelector<HTMLElement>(".sp-loading");
   nav = mountSettingsNav(bd.querySelector<HTMLElement>(".sp-nav")!, { pages: SETTINGS_PAGES, go: goTo });

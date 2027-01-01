@@ -56,7 +56,7 @@ test.describe("view-harness / overflow menu remount", () => {
 
     const navigateTo = (n: string) =>
       page.evaluate((name) => (window as unknown as { navigateTo: (n: string) => Promise<void> }).navigateTo(name), n);
-    await navigateTo("dashboard");
+    await navigateTo("history");
     await navigateTo("sessions");
     await openChat(page);
 

@@ -39,42 +39,6 @@ import { openNewChatPicker } from "../helpers/new-chat.js";
 
 const PROJECT_NAME = path.basename(process.cwd());
 
-describe("Dashboard account selector (multi-account milestone 05)", () => {
-  it("renders selector cards with a populated registry, legacy stat cards with an empty one", async () => {
-    await browser.execute(() => window.showView("dashboard"));
-
-    const content = await $("#stats-content");
-    await content.waitForExist({ timeout: 15000 });
-
-    // Registry-aware (the harness drives the REAL app-data dir, which may or
-    // may not have accounts registered): `renderShell`'s `cardsHtml` ternary
-    // picks `.dash-sel-row` account cards when `accountsCache.length > 0`,
-    // else the legacy stat cards (dashboard.ts).
-    const accounts = await browser.execute(() => window.__TAURI__.core.invoke("list_accounts"));
-    const selectorRow = await $(".dash-sel-row");
-    if (accounts.length > 0) {
-      await selectorRow.waitForExist({ timeout: 15000 });
-    } else {
-      await expect(selectorRow).not.toExist();
-    }
-  });
-
-  it("surfaces the one-time 'set up your accounts' banner only when a legacy session exists", async () => {
-    // Harness-dependent: the banner needs BOTH an empty registry (NOT the case
-    // here - this instance holds one account) AND a legacy `session.txt` on
-    // disk (`should_show_setup_prompt`). The
-    // wdio harness's app-data dir may or may not have one depending on
-    // whether a prior manual login ever ran against it - so this assertion
-    // is a structural existence check, not a hard true/false expectation.
-    const banner = await $("#dashSetupBanner");
-    const exists = await banner.isExisting();
-    if (exists) {
-      await expect($(".dash-setup-banner-cta")).toExist();
-      await expect($(".dash-setup-banner-dismiss")).toExist();
-    }
-  });
-});
-
 describe("New-chat account resolution (multi-account milestone 04)", () => {
   // Tear down even on failure: a modal left up covers the Anthropic section's Add button.
   afterEach(async () => {

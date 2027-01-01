@@ -32,7 +32,6 @@ function open(over = {}) {
   p.open(anchor(), {
     counts: { prompts: 12, turns: 8 },
     startedAt: new Date(Date.now() - 41 * 60 * 1000).toISOString(),
-    drain: { sessionId: "s1", tokens: 34n, fiveHourPct: 50, weeklyPct: 12, messages: [] },
     toolTally: TALLY,
     ...over,
   });
@@ -62,8 +61,8 @@ describe("overflow panel", () => {
     p.close();
   });
 
-  // The drain meters are the token tracker, hidden while its numbers are inaccurate.
-  it("draws no drain meters while the token tracker is hidden", () => {
+  // The drain meters belonged to the token tracker UI, which is gone.
+  it("draws no drain meters", () => {
     const p = open();
     expect(panel().querySelectorAll(".ov-meter-fill")).toHaveLength(0);
     expect(panel().querySelectorAll(".ov-meter-label")).toHaveLength(0);

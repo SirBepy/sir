@@ -11,30 +11,25 @@ function deps() {
   return {
     calls,
     navigateTo: vi.fn(async (view) => { calls.push(`go:${view}`); }),
-    focusAccount: vi.fn(async (id) => { calls.push(`focus:${id}`); }),
+    openJarvis: vi.fn(async () => { calls.push("jarvis"); }),
   };
 }
 
 describe("applyPendingNav", () => {
-  it("routes dashboard and settings-accounts straight to navigateTo", async () => {
-    for (const target of ["dashboard", "settings-accounts"]) {
+  it("routes settings-accounts straight to navigateTo", async () => {
+    const d = deps();
+    await applyPendingNav("settings-accounts", d);
+    expect(d.calls).toEqual(["go:settings-accounts"]);
+    expect(d.openJarvis).not.toHaveBeenCalled();
+  });
+
+  it("opens Jarvis for the removed dashboard target and for an account target", async () => {
+    for (const target of ["dashboard", "account:acct-42", "account:a:b"]) {
       const d = deps();
       await applyPendingNav(target, d);
-      expect(d.calls, target).toEqual([`go:${target}`]);
-      expect(d.focusAccount).not.toHaveBeenCalled();
+      expect(d.calls, target).toEqual(["jarvis"]);
+      expect(d.navigateTo, target).not.toHaveBeenCalled();
     }
-  });
-
-  it("focuses the account first, then shows the dashboard", async () => {
-    const d = deps();
-    await applyPendingNav("account:acct-42", d);
-    expect(d.calls).toEqual(["focus:acct-42", "go:dashboard"]);
-  });
-
-  it("keeps everything after the first colon as the account id", async () => {
-    const d = deps();
-    await applyPendingNav("account:a:b", d);
-    expect(d.focusAccount).toHaveBeenCalledWith("a:b");
   });
 
   it("drops an unknown target", async () => {

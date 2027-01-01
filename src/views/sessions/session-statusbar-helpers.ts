@@ -2,7 +2,7 @@ import { invoke } from "../../shared/ipc";
 import { updateSettings } from "../../shared/settings-update";
 import { isRemote } from "../../shared/transport";
 import type { SessionMeta } from "../../shared/chat/chat-renderer";
-import type { GitInfo, ContextStatus, ChatDrain } from "../../types/ipc.generated";
+import type { GitInfo, ContextStatus } from "../../types/ipc.generated";
 import type { GroupGitSpec } from "./group-git";
 import { modelLabel } from "../../shared/model-name";
 import {
@@ -268,9 +268,6 @@ export function wantsContext(rows: ChipType[][]): boolean {
 export function wantsTimer(rows: ChipType[][]): boolean {
   return hasChip(rows, "duration") || hasChip(rows, "clock");
 }
-export function wantsDrain(rows: ChipType[][]): boolean {
-  return hasChip(rows, "drain") || hasChip(rows, "overflow");
-}
 /** True when any git-section chip is present, so it's worth resolving the
  *  live git cwd and fetching git info. */
 export function wantsGit(rows: ChipType[][]): boolean {
@@ -312,12 +309,6 @@ export function ctxPctOf(c: ContextStatus | null | undefined): number | null {
 export function windowKnown(c: ContextStatus): boolean {
   return c.window_known !== false;
 }
-
-/** Last known per-chat token-drain breakdown (this chat's share of a 5h session
- *  + weekly, plus the per-message rundown), fetched via the `chat_drain` IPC.
- *  Cached so a re-mounted statusbar shows the last value instead of flashing the
- *  placeholder while the async refetch is in flight. */
-export const drainCache = new Map<string, ChatDrain>();
 
 /** `sessionId` is sent alongside `cwd` so a chat mirrored from a paired peer
  *  machine resolves against the OWNING peer's disk (G10 in

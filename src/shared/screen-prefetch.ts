@@ -1,8 +1,8 @@
 // Phone only: warm the sibling screens (the bar's other roots) before they are opened, so a switch
-// finds its code parsed and its data in the view cache instead of a skeleton. A pass runs once the
-// app is idle after boot, again whenever the recorder is opened, and again when the page returns
-// to view. Chunks load first (no RPC at all), then each screen's reads go through the view cache
-// flagged `background`, so a slow link never raises the "Waiting for your PC" strip.
+// finds its code parsed instead of a skeleton. A pass runs once the app is idle after boot, again
+// whenever the recorder is opened, and again when the page returns to view. Chunks only (no RPC at
+// all); a step that reads data would go through the view cache flagged `background`, so a slow link
+// never raises the "Waiting for your PC" strip.
 //
 // A pass is one step at a time with a pause between steps and stops the moment the page is hidden,
 // the link reports offline, the user asked the browser to save data, or the battery is low and
@@ -12,13 +12,9 @@
 // phone's own power signals are the ones listened to here.
 
 import { isRemote } from "./transport";
-import { loadView } from "./view-cache";
-import { DASH_DATA_KEY, keepDashReads, readDashboard } from "../views/dashboard/dashboard-reads";
 
 /** Pause between two steps so the link is never saturated by this alone. */
 export const STEP_GAP_MS = 300;
-/** A data read younger than this is not read again by a later pass. */
-export const DATA_FRESH_MS = 30_000;
 /** Battery fraction under which a discharging phone is left alone. */
 export const LOW_BATTERY = 0.2;
 
@@ -92,23 +88,10 @@ export async function warmSiblingScreens(): Promise<void> {
   }
 }
 
-/** The data steps: each screen's reads, held by the view cache. */
-export function dataSteps(): PrefetchStep[] {
-  return [
-    {
-      id: "data:dashboard",
-      run: async () => { await loadView(DASH_DATA_KEY, () => readDashboard(true), { freshMs: DATA_FRESH_MS, keep: keepDashReads }).settled; },
-    },
-  ];
-}
-
 /** Install the passes for the phone: `chunks` are the sibling screens' lazy imports. Returns an undo for tests. */
 export function installScreenPrefetch(chunks: ReadonlyArray<{ id: string; load: () => Promise<unknown> }>): () => void {
   if (!isRemote()) return () => {};
-  steps = [
-    ...chunks.map((c) => ({ id: `chunk:${c.id}`, run: c.load })),
-    ...dataSteps(),
-  ];
+  steps = chunks.map((c) => ({ id: `chunk:${c.id}`, run: c.load }));
   watchBattery();
   const onVisible = (): void => { if (env.visible()) void warmSiblingScreens(); };
   document.addEventListener("visibilitychange", onVisible);

@@ -53,7 +53,6 @@ export interface ChipRenderCtx {
   animatedKeys: Set<string>;
   renderToolChip: (tool: string, count: number, hideZero: boolean) => string;
   renderAiTodosChip: (cwd: string | null, animClass: (key: string) => string) => string;
-  renderDrainChip: (animClass: (key: string) => string) => string;
   renderServersChip: (cwd: string | null, animClass: (key: string) => string) => string;
   renderImagesChip: (animClass: (key: string) => string) => string;
 }
@@ -159,7 +158,7 @@ export function renderChip(type: ChipType, ctx: ChipRenderCtx): string {
       return ctx.meta.hasThinking ? `<span class="sb-chip sb-thinking active${ac("thinking")}"><i class="ph ph-brain"></i>thinking</span>` : "";
     case "git": return ctx.groupGit ? renderGroupGitChip(ctx.groupGit, ctx) : renderGitChip(ctx);
     case "overflow":
-      return `<span class="sb-chip sb-overflow sb-overflow-btn${ac("overflow")}" role="button" tabindex="0" title="Session stats, drain and tool mix"><i class="ph ph-chart-bar"></i></span>`;
+      return `<span class="sb-chip sb-overflow sb-overflow-btn${ac("overflow")}" role="button" tabindex="0" title="Session stats and tool mix"><i class="ph ph-chart-bar"></i></span>`;
     case "branch": {
       if (ctx.gitInfo.branch) return `<span class="sb-chip sb-branch sb-branch-btn${ac("branch")}" role="button" tabindex="0"><i class="ph ph-git-branch"></i>${escapeHtml(ctx.gitInfo.branch)}</span>`;
       if (!ctx.gitInfoLoaded) return skeletonChip("branch", "sb-branch", "ph-git-branch", "60px");
@@ -212,7 +211,8 @@ export function renderChip(type: ChipType, ctx: ChipRenderCtx): string {
     case "clock":
       return `<span class="sb-chip sb-clock${ac("clock")}"><i class="ph ph-clock"></i><span class="sb-clock-text">${clockText()}</span></span>`;
     case "ai_todos": return ctx.renderAiTodosChip(ctx.cwd, ac);
-    case "drain": return ctx.renderDrainChip(ac);
+    // A layout saved while the drain chip existed may still list it; it draws nothing.
+    case "drain": return "";
     case "servers": return ctx.renderServersChip(ctx.cwd, ac);
     case "images": return ctx.renderImagesChip(ac);
     case "separator":

@@ -39,7 +39,6 @@ const draftModule = await import("../src/views/sessions/project-dashboard/draft-
 const { mountDraftDashboard, unmountDraftDashboard } = draftModule;
 const motionModule = await import("../src/views/sessions/project-dashboard/dash-motion.ts");
 const { withCommand } = await import("../src/views/sessions/project-dashboard/format.ts");
-const { usageByDay } = await import("../src/views/sessions/project-dashboard/dash-usage.ts");
 const { state } = await import("../src/views/sessions/state.ts");
 
 /** The draft pane shape pending-pane-mount.ts builds, minus the header. */
@@ -383,81 +382,5 @@ describe("right-click menu", () => {
     await opened();
     expect(items()[0]).toBe("Rename project...");
     expect(document.querySelector(".session-more-menu .smore-sep")).toBeNull();
-  });
-});
-
-describe("usageByDay", () => {
-  const rec = (cwd, date, inputTokens) => ({ cwd, date, inputTokens, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0 });
-  const now = new Date(2026, 9, 25, 12);
-
-  it("sums each day across the dashboard's repos and the folders merged into them, oldest first", () => {
-    const records = [
-      rec("C:/Projects/zng-app", "2026-10-24", 100),
-      rec("c:\\projects\\zng-admin", "2026-10-24", 50),
-      rec("C:/old/zng-app-v1", "2026-10-23", 7),
-      rec("C:/Projects/other", "2026-10-24", 999),
-    ];
-    const aliases = { "C:/Projects/zng-app": { mergedPaths: ["C:/old/zng-app-v1"] } };
-    expect(usageByDay(records, ["C:/Projects/zng-app", "C:/Projects/zng-admin"], aliases, "7d", now)).toEqual([
-      { date: "2026-10-19", tokens: 0 },
-      { date: "2026-10-20", tokens: 0 },
-      { date: "2026-10-21", tokens: 0 },
-      { date: "2026-10-22", tokens: 0 },
-      { date: "2026-10-23", tokens: 7 },
-      { date: "2026-10-24", tokens: 150 },
-      { date: "2026-10-25", tokens: 0 },
-    ]);
-  });
-
-  it("covers every day of the range, quiet ones at 0, and All starts on the first active day", () => {
-    const records = [rec("C:/p", "2026-09-20", 5), rec("C:/p", "2026-10-24", 1)];
-    const month = usageByDay(records, ["C:/p"], {}, "30d", now);
-    expect(month).toHaveLength(30);
-    expect(month[0].date).toBe("2026-09-26");
-    expect(month.at(-1)).toEqual({ date: "2026-10-25", tokens: 0 });
-    const all = usageByDay(records, ["C:/p"], {}, "all", now);
-    expect(all[0]).toEqual({ date: "2026-09-20", tokens: 5 });
-    expect(all).toHaveLength(36);
-    expect(usageByDay([], ["C:/p"], {}, "all", now)).toEqual([]);
-    // A malformed date is skipped rather than starting All on an Invalid Date.
-    expect(usageByDay([rec("C:/p", "1/2/2026", 9), ...records], ["C:/p"], {}, "all", now)).toEqual(all);
-  });
-});
-
-describe("Do all due in a draft", () => {
-  const [app, , , api] = ZIRTUE_REPOS;
-  const due = { days: [{ date: "2026-11-10", count: 3, ids: [{ id: "pc-1", repo_cwd: app.cwd }, { id: "pc-1", repo_cwd: api.cwd }, { id: "pc-2", repo_cwd: api.cwd }] }], missed_ids: [] };
-
-  it("sends only the ids of the repo the draft will start in", async () => {
-    snapshot = groupSnapshot({ due });
-    const sendText = vi.fn();
-    state.composer = { sendText, isDraftEmpty: () => true };
-    state.pendingNewSession = { projectPath: api.cwd };
-    const pane = await mountDraft(api.cwd);
-    pane.querySelector("[data-pd-due-all]").click();
-    expect(sendText).toHaveBeenCalledWith("/auto-do-todos pc-1,pc-2");
-    // Third-party text never lands in the project's main chat: the draft goes plain first.
-    expect(forceDraftPlain).toHaveBeenCalledTimes(1);
-    expect(forceDraftPlain.mock.invocationCallOrder[0]).toBeLessThan(sendText.mock.invocationCallOrder[0]);
-    state.pendingNewSession = null;
-  });
-
-  it("labels the button with the draft repo's own count, the ids it will send", async () => {
-    snapshot = groupSnapshot({ due });
-    state.composer = { sendText: vi.fn(), isDraftEmpty: () => true };
-    state.pendingNewSession = { projectPath: api.cwd };
-    const pane = await mountDraft(api.cwd);
-    expect(pane.querySelector("[data-pd-due-all]").textContent).toBe("Do all due (2)");
-    state.pendingNewSession = null;
-  });
-
-  it("offers no button when none of the due todos belong to the draft's repo", async () => {
-    snapshot = groupSnapshot({ due });
-    state.composer = { sendText: vi.fn(), isDraftEmpty: () => true };
-    state.pendingNewSession = { projectPath: ZIRTUE_REPOS[1].cwd };
-    const pane = await mountDraft(ZIRTUE_REPOS[1].cwd);
-    expect(pane.querySelector("[data-pd-due-day]")).not.toBeNull();
-    expect(pane.querySelector("[data-pd-due-all]")).toBeNull();
-    state.pendingNewSession = null;
   });
 });

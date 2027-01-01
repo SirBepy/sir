@@ -1,4 +1,4 @@
-// Dashboard and Schedule as a panel beside the chat (Joe, 2026-11-02), instead
+// Schedule as a panel beside the chat (Joe, 2026-11-02), instead
 // of a full-screen view. Only the Chats window does this: it is the app's one
 // desktop window, and its split (views/sessions/split-panels/) is the home for
 // side panels. The phone and the pop-out windows keep the router views.
@@ -10,10 +10,9 @@
 
 import { isChatsWindow } from "./window-roles";
 
-export type GlobalPanelView = "dashboard" | "schedule";
+export type GlobalPanelView = "schedule";
 
 export const GLOBAL_PANEL_META: Record<GlobalPanelView, { label: string; icon: string }> = {
-  dashboard: { label: "Dashboard", icon: "ph-squares-four" },
   schedule: { label: "Schedule", icon: "ph-alarm" },
 };
 
@@ -73,7 +72,7 @@ export function registerPaneWindowsHost(): () => void {
  *  full-screen view opens whatever the width now is. With no chat view at all,
  *  the width decides, since the chat view that mounts next will match it. */
 export function opensInGlobalPanel(view: string): view is GlobalPanelView {
-  if (view !== "dashboard" && view !== "schedule") return false;
+  if (view !== "schedule") return false;
   if (!isChatsWindow()) return false;
   if (hosts > 0) return true;
   if (paneWindowHosts > 0) return false;

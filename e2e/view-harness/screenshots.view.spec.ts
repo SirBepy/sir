@@ -8,27 +8,8 @@ import { capture, mountSessionsLayout, mountView, openChat } from "./harness";
 const DESKTOP = { width: 1400, height: 900 };
 const PHONE = { width: 390, height: 780 };
 
-const DASHBOARD_MOCKS = {
-  get_accounts_setup_prompt_state: { shouldShow: false },
-  list_accounts: [
-    { id: "acc-1", label: "Personal", icon: "user", colour: "#8b5cf6" },
-    { id: "acc-2", label: "Work", icon: "briefcase", colour: "#57b894" },
-  ],
-  get_usage_map: {},
-  get_auth_state_map: {},
-  get_skill_usage_week: { entries: [], total_sessions: 0 },
-  list_instances: [],
-  poll_now: null,
-};
-
 test.describe("@shot", () => {
   test.skip(!process.env.CC_SHOTS, "capture-only, run it with CC_SHOTS=1");
-
-  test("dashboard", async ({ page }) => {
-    await page.setViewportSize(DESKTOP);
-    await mountView(page, { view: "dashboard", invoke: DASHBOARD_MOCKS });
-    await capture(page, "dashboard");
-  });
 
   test("sessions desktop, preview panel docked open", async ({ page }) => {
     await page.setViewportSize(DESKTOP);

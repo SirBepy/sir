@@ -9,7 +9,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { capture, invokeCalls, mountView, SESSIONS_BASE_INVOKE } from "./harness";
 import { pickCc } from "./cc-select-pick";
 
-// asserts: src/views/settings/subviews/accounts/accounts.ts, src/views/settings/subviews/accounts/account-list-rows.ts, src/views/settings/subviews/accounts/add-account-modal.ts, src/views/settings/subviews/accounts/api-credit-rows.ts, src/views/dashboard/dashboard.ts, src/shared/change-account-modal.ts, src/views/sessions/account-picker-logic.ts
+// asserts: src/views/settings/subviews/accounts/accounts.ts, src/views/settings/subviews/accounts/account-list-rows.ts, src/views/settings/subviews/accounts/add-account-modal.ts, src/views/settings/subviews/accounts/api-credit-rows.ts, src/shared/change-account-modal.ts, src/views/sessions/account-picker-logic.ts
 
 // The API-credit account kind in the browser harness: Settings row, dashboard
 // meter, and the draft chat's account picker (chip shown, never preselected).
@@ -201,28 +201,6 @@ test.describe("view-harness / API-credit accounts", () => {
     await page.locator(".rapk-save-btn").click();
     await expect(page.locator(".aikm-error")).toBeVisible();
     await expect(page.locator("#rapk-key")).toBeVisible();
-  });
-
-  test("dashboard keeps the credit account out of the plan cards and draws its meter line", async ({ page }) => {
-    await mountView(page, {
-      view: "dashboard",
-      invoke: {
-        get_accounts_setup_prompt_state: { shouldShow: false },
-        list_accounts: [SUB, CREDIT],
-        get_usage_map: {},
-        get_auth_state_map: {},
-        get_skill_usage_week: { entries: [], total_sessions: 0 },
-        list_instances: [],
-        poll_now: null,
-        get_api_credit_status: { "acct-credit": STATUS },
-      },
-    });
-    await expect(page.locator('.dash-acard[data-acc-id="acct-sub"]')).toBeVisible();
-    await expect(page.locator('.dash-acard[data-acc-id="acct-credit"]')).toHaveCount(0);
-    await expect(page.locator('.dash-credit[data-acc-id="acct-credit"]')).toContainText("$178.71 left");
-    await expect(page.locator('.dash-credit[data-acc-id="acct-credit"] .dash-credit-name')).toHaveText("API credit · Personal");
-    await expect(page.locator('.dash-credit[data-acc-id="acct-credit"] .oc-dial')).toBeVisible();
-    await capture(page.locator(".dash-credits"), "pc-1749-dashboard-credit-meter");
   });
 
   test("draft account picker lists the API-credit chip unselected beside the auto-picked subscription", async ({ page }) => {

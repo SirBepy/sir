@@ -21,19 +21,16 @@ describe("sidemenu markup", () => {
   });
 
   it("has the top-level nav items with data-view attributes", () => {
-    // Statistics was absorbed into the dashboard's widget registry and its
-    // nav entry deleted (multi-account milestone 05) - see
-    // src/views/dashboard/widget-registry.ts.
     for (const view of ["schedule", "settings"]) {
       expect(html).toMatch(new RegExp(`data-view="${view}"`));
     }
-    // The menu names Jarvis, Schedule and Settings (Jarvis home R4): the Usage card's chart opens
-    // the Dashboard, and Jarvis is the way into the chats.
+    // The menu names Jarvis, Schedule and Settings (Jarvis home R4): Jarvis is the way into the chats,
+    // and the old Dashboard screen is gone.
     for (const view of ["dashboard", "sessions"]) {
       expect(html).not.toMatch(new RegExp(`data-view="${view}"`));
     }
-    // News is retired and Skills is reached by clicking
-    // a skill (a mention, a slash-menu row, a Home widget), so none of them has a nav entry.
+    // News is retired and the Skills list page is gone (a skill opens from a mention or a
+    // slash-menu row), so none of them has a nav entry.
     for (const view of ["news", "skills"]) {
       expect(html).not.toMatch(new RegExp(`data-view="${view}"`));
     }
@@ -42,11 +39,11 @@ describe("sidemenu markup", () => {
     expect(html).not.toMatch(/data-view="projects"/);
   });
 
-  it("home view draws its burger through menuLead, which the phone skips", () => {
+  it("a top-level view draws its burger through menuLead, which the phone skips", () => {
     // The desktop's burger lives in shared/menu-lead.ts so the phone, whose bottom bar
     // is the navigation, can draw none.
-    const dashTs = readFileSync(join(distDir, "views", "dashboard", "dashboard.ts"), "utf8");
-    expect(dashTs).toMatch(/\$\{menuLead\(\)\}/);
+    const scheduleTs = readFileSync(join(distDir, "views", "schedule", "schedule.ts"), "utf8");
+    expect(scheduleTs).toMatch(/\$\{menuLead\(\)\}/);
     const lead = readFileSync(join(distDir, "shared", "menu-lead.ts"), "utf8");
     expect(lead).toMatch(/class="icon-btn burger"/);
     expect(lead).toMatch(/data-burger="true"/);

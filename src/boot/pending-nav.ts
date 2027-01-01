@@ -1,14 +1,15 @@
 // The Chats window's queued navigation. A jump requested while the window was
 // still being built (the overlay's account card on a cold start) is stashed on
 // the backend as a string and drained once at boot; this maps that string onto
-// the same navigation the live `navigate-to-*` events perform. When nothing was
-// queued, boot lands on Jarvis (landOnJarvis).
+// the same navigation the live `navigate-to-*` events perform. The old Dashboard
+// screen is gone, so a "dashboard" or account target opens Jarvis, which carries
+// the usage dials. When nothing was queued, boot lands on Jarvis (landOnJarvis).
 
 export interface PendingNavDeps {
   /** The router's `window.navigateTo`. */
   navigateTo: (view: string) => Promise<void>;
-  /** Marks an account as the dashboard's focused one; must run before the dashboard shows. */
-  focusAccount: (accountId: string) => Promise<void>;
+  /** Opens Jarvis, the home that shows the usage dials. */
+  openJarvis: () => Promise<void>;
 }
 
 const ACCOUNT_PREFIX = "account:";
@@ -17,11 +18,10 @@ const ACCOUNT_PREFIX = "account:";
  *  build does not know is dropped, since a stale stash must not strand the window. */
 export async function applyPendingNav(nav: string | null | undefined, deps: PendingNavDeps): Promise<void> {
   if (!nav) return;
-  if (nav === "dashboard" || nav === "settings-accounts") {
+  if (nav === "settings-accounts") {
     await deps.navigateTo(nav);
-  } else if (nav.startsWith(ACCOUNT_PREFIX)) {
-    await deps.focusAccount(nav.slice(ACCOUNT_PREFIX.length));
-    await deps.navigateTo("dashboard");
+  } else if (nav === "dashboard" || nav.startsWith(ACCOUNT_PREFIX)) {
+    await deps.openJarvis();
   }
 }
 

@@ -145,7 +145,7 @@ export function initBackButton(): void {
   if (viewStack.length === 0) {
     const initial =
       (typeof location !== "undefined" && location.hash.replace(/^#/, "")) ||
-      "dashboard";
+      "sessions";
     viewStack.push(initial);
   }
 

@@ -9,13 +9,6 @@
   --oc-pop-headroom: 40px;
 }
 
-/* The chart button sits at the title row's end, a full-size icon button (hover and press from .icon-btn) as in the
-   agreed picture. */
-.cdash-usage .ug-open { margin-left: auto; }
-.cdash-usage .ug-open:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 1px;
-}
 
 .ug-dials {
   position: relative;

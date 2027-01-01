@@ -179,9 +179,9 @@ test.describe("view-harness / swiping between the phone's bar screens", () => {
     await touchDown(cdp, 330);
     await dragTo(cdp, page, 330, -150, SLOW);
     await expect.poll(() => paging(page)).toBe(2);
-    await page.evaluate(() => (window as unknown as { navigateTo: (n: string) => Promise<void> }).navigateTo("dashboard"));
+    await page.evaluate(() => (window as unknown as { navigateTo: (n: string) => Promise<void> }).navigateTo("history"));
     await touchUp(cdp, page, 160);
-    await atRest(page, "dashboard");
+    await atRest(page, "history");
     await expect(page.locator('#app > .view-slot[data-slot="voice"]')).toHaveAttribute("data-hidden", "");
     await expect(page.locator('#app > .view-slot[data-slot="sessions"]')).toHaveAttribute("data-hidden", "");
   });

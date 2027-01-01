@@ -1,3 +1,4 @@
+// Reviewed 2027-01-01 (old Dashboard screen, Skills list, token tracker UI and Usage card chart button removed; router default is Chats, harness default route is a blank view): what this spec asserts is unchanged, run after it and passing except the cases red on untouched HEAD (feed-blockers, chat-dashboard, feed-rodge, continue-plan doors).
 // asserts: src/styles/tokens.css, src/styles/base.css, src/views/sessions/session-statusbar.css, src/shared/chat/composer.css, src/views/sessions/chat-dashboard/feed-card.css, src/views/sessions/chat-dashboard/feed-draft-card.css, src/views/sessions/chat-dashboard/feed-history.css, src/views/sessions/chat-dashboard/feed-yesno.css, src/views/sessions/chat-dashboard/feed-menu.css, src/shared/chat/caret-popup/popup.css, src/views/sessions/sessions.css
 import { expect, test, type Page } from "@playwright/test";
 import { openNarrow, VIEWPORTS } from "./visual-review-scenes";

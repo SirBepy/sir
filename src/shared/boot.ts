@@ -3,7 +3,7 @@
  *
  * Owns:
  *  - initial data fetch (usage history, token history with live merge, settings)
- *  - refreshDashboardView + dead-path check once all three land
+ *  - dead-path check once all three land
  *  - live subscriptions (onHistoryUpdated, onTokenHistoryUpdated, onInstancesChanged)
  *  - hook-registration consent modal wiring
  *  - legacy obsidian_claude_remote import banner wiring
@@ -27,7 +27,6 @@ import { api } from "./api";
 import { updateSettings } from "./settings-update";
 import type { HookRegistrationState } from "./api";
 import { curateLatestPerFamily, setApiModels } from "./effort-presets";
-import { refreshDashboardView } from "../views/dashboard/dashboard";
 import * as shortcuts from "./shortcuts";
 import { triggerNewSessionGlobal, triggerNewSessionFavoriteGlobal, triggerOpenMainChatGlobal } from "../views/sessions/sessions";
 import { toggleCommandPalette } from "../views/command-palette";
@@ -114,7 +113,6 @@ async function runDeadPathCheck(): Promise<void> {
     } catch (e) {
       console.error("[boot] failed to persist merged project aliases", e);
     }
-    refreshDashboardView();
   }
 }
 
@@ -257,13 +255,12 @@ export function applySettingsToDocument(s: SettingsShape): SettingsShape {
 }
 
 /** Starts the usage-history load without holding the boot gate on it. Resolves
- *  null so the gate settles at once; a failed load is retried by the dashboard,
- *  which fetches whenever it finds no history in state. */
+ *  null so the gate settles at once; a failed load leaves the
+ *  history empty until the next `history-updated` push. */
 function publishUsageAfterBoot(): Promise<null> {
   void api.getUsageHistory()
     .then((h) => {
       setUsageHistory(h);
-      refreshDashboardView();
     })
     .catch(() => {});
   return Promise.resolve(null);
@@ -313,7 +310,6 @@ export function initBoot(): void {
     },
     onReady: () => {
       bootProgress.done();
-      refreshDashboardView();
       void runDeadPathCheck();
     },
   });
@@ -323,7 +319,6 @@ export function initBoot(): void {
   followAppearanceChanges();
   api.onHistoryUpdated((h) => {
     setUsageHistory(h);
-    refreshDashboardView();
   });
   api.onTokenHistoryUpdated(async (th) => {
     let active: TokenRecord[] = [];
@@ -334,7 +329,6 @@ export function initBoot(): void {
     }
     const merged = mergeLiveSessions(th, active);
     setTokenHistory(merged);
-    refreshDashboardView();
   });
   // daemon-status-changed is an app-wide event, so one window owns its toasts
   // (see ownsAppToasts) or a single reconnect would toast over and over.

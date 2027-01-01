@@ -56,7 +56,7 @@ async function previewsByMode(page: Page): Promise<void> {
 }
 
 async function open(page: Page, stored: unknown = { mode: null, flags: [] }): Promise<void> {
-  await mountView(page, { view: "dashboard", invoke: { get_mode: stored, set_mode: { mode: "sleep", flags: [] } } });
+  await mountView(page, { view: "sessions", invoke: { get_mode: stored, set_mode: { mode: "sleep", flags: [] } } });
   await previewsByMode(page);
   await runPaletteCommand(page, "Mode");
   await page.locator(".mode-popup").waitFor();
@@ -204,7 +204,7 @@ test.describe("view-harness / the mode popup", () => {
 
   test("a preview that cannot be read says so and still lets Joe switch", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await mountView(page, { view: "dashboard", invoke: { get_mode: { mode: null, flags: [] }, set_mode: { mode: "sleep", flags: [] } } });
+    await mountView(page, { view: "sessions", invoke: { get_mode: { mode: null, flags: [] }, set_mode: { mode: "sleep", flags: [] } } });
     await failing(page, "mode_preview");
     await runPaletteCommand(page, "Mode");
     await page.locator(".mode-popup").waitFor();
@@ -215,7 +215,7 @@ test.describe("view-harness / the mode popup", () => {
 
   test("a mode that cannot be read is unknown, not Normal: Normal can be applied", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await mountView(page, { view: "dashboard", invoke: { set_mode: { mode: "normal", flags: [] } } });
+    await mountView(page, { view: "sessions", invoke: { set_mode: { mode: "normal", flags: [] } } });
     await failing(page, "get_mode");
     await runPaletteCommand(page, "Mode");
     await page.locator(".mode-popup").waitFor();

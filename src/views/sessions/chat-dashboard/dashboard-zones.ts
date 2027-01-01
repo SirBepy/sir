@@ -361,10 +361,9 @@ function renderListCard(): string {
 }
 
 /** A fixed host like the Feed's: the Usage card (usage-card.ts) draws its dials inside `.ug-host` and patches them in
- *  place, so a re-derive never rebuilds a dial under the pointer. The chart button opens the Dashboard view. */
+ *  place, so a re-derive never rebuilds a dial under the pointer. */
 function renderUsage(): string {
-  return `<section class="cdash-zone cdash-card cdash-usage">${head("ph-gauge", "Usage",
-    `<button type="button" class="icon-btn ug-open" title="Usage charts, skills and schedule" aria-label="Open the usage dashboard"><i class="ph ph-chart-line-up"></i></button>`)}`
+  return `<section class="cdash-zone cdash-card cdash-usage">${head("ph-gauge", "Usage")}`
     + `<div class="ug-host"></div></section>`;
 }
 

@@ -72,7 +72,7 @@ test("phone: every icon-only button has its glyph centred", async ({ page }) => 
 // The other top-level routes, booted on the shared seed: no per-view data, so
 // this covers each view's chrome (headers, toolbars, empty states).
 const ROUTES = [
-  "dashboard", "schedule", "skills",
+  "schedule",
   "settings", "settings-accounts", "settings-models", "settings-api-keys", "settings-appearance", "settings-permissions",
   "settings-power", "settings-remote-access", "settings-shortcuts",
 ];

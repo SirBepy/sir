@@ -38,8 +38,8 @@ describe("which screens carry the bar", () => {
     expect(at("voice")).toBe(true);
   });
 
-  it("is absent on Settings, every screen that hangs off a top-level one, and the Dashboard", () => {
-    for (const view of ["settings", "settings-voice", "settings-appearance", "skills", "skill-detail", "history", "schedule", "dashboard"]) {
+  it("is absent on Settings, every screen that hangs off a top-level one, and the Schedule", () => {
+    for (const view of ["settings", "settings-voice", "settings-appearance", "skill-detail", "history", "schedule"]) {
       expect(at(view), view).toBe(false);
     }
   });
@@ -54,8 +54,6 @@ describe("which screens carry the bar", () => {
     expect(phoneNavOn("sessions")).toBe("jarvis");
     expect(phoneNavOn("voice")).toBe("voice");
     expect(phoneNavOn("settings")).toBeNull();
-    expect(phoneNavOn("dashboard")).toBeNull();
-    expect(phoneNavOn("skills")).toBeNull();
   });
 });
 

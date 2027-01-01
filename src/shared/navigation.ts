@@ -2,9 +2,9 @@
  * View-navigation helpers. Ported from the legacy src/dashboard.js + the stats
  * module helpers (showMergeModal).
  *
- * Every top-level view is migrated — the router owns DOM swapping. For the
- * remaining legacy `.view` divs in index.html (graph-detail, settings-sync)
- * we still toggle the `.hidden` class when the router isn't present.
+ * Every top-level view is migrated: the router owns DOM swapping. Where
+ * the router isn't present we still toggle the `.hidden` class on a legacy
+ * `.view` div in index.html, if one exists.
  *
  * Each helper is also assigned to `window.<name>` at module bottom for
  * back-compat with any lingering legacy callers.
@@ -19,8 +19,6 @@ const LEGACY_VIEWS = [
   "settings",
   "settings-notifications",
   "settings-permissions",
-  "settings-sync",
-  "graph-detail",
 ];
 
 interface RouterWindow {
@@ -31,10 +29,10 @@ function routerWin(): RouterWindow {
   return window as unknown as RouterWindow;
 }
 
-let activeView = "dashboard";
+let activeView = "sessions";
 
 export function showView(name: string): void {
-  // Dashboard and Schedule are a side panel of the Chats window, not a screen:
+  // Schedule is a side panel of the Chats window, not a screen:
   // open it, after stepping back to Chats from any other full view (History,
   // Settings), whose split is what hosts the panel.
   if (opensInGlobalPanel(name)) {

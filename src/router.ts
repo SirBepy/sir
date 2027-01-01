@@ -28,11 +28,14 @@ export function isMigrated(name: string): boolean {
 let currentRoot: HTMLElement | null = null;
 
 // Every screen mounts into its own slot inside the root, so a screen can stay mounted while
-// another one shows. Bar screens (the phone's bottom bar: Chats, Recorder and Dashboard) stay mounted but
+// another one shows. Bar screens (the phone's bottom bar: Chats and Recorder) stay mounted but
 // hidden when left, so returning is an unhide: no teardown, no remount, no loading skeleton and
 // no fade-in. Phone only: the desktop's Chats window is too heavy to keep a second screen's
 // listeners and timers alive beside it, and has no bar to switch between.
-const KEEP_ALIVE = new Set(["sessions", "voice", "dashboard"]);
+/** The view a window with no location hash lands on. */
+export const DEFAULT_VIEW = "sessions";
+
+const KEEP_ALIVE = new Set(["sessions", "voice"]);
 
 interface Slot {
   el: HTMLElement;
@@ -293,9 +296,9 @@ export function mountRouter(root: HTMLElement): void {
   (window as unknown as {
     isMigratedView: (name: string) => boolean;
   }).isMigratedView = isMigrated;
-  // Chats is the only screen phone users open regularly, so the remote/phone
-  // PWA lands there directly instead of the desktop's Dashboard default.
-  const initial = window.location.hash.replace(/^#/, "") || (isRemote() ? "sessions" : "dashboard");
+  // Jarvis, the home, lives in the Chats view, so every window with no hash lands there
+  // (boot then opens Jarvis itself, see bootOntoJarvis).
+  const initial = window.location.hash.replace(/^#/, "") || DEFAULT_VIEW;
   // The popup sits over a view, so a reload that lands on Settings needs Chats under it.
   if (opensInSettingsPopup(initial)) void navigateTo("sessions").then(() => navigateTo(initial));
   else void navigateTo(initial);

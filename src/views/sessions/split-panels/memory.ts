@@ -1,8 +1,8 @@
 // What the split remembers in localStorage: which panel each chat had in the
 // split (leave a chat on Backlog, come back, Backlog is still there, across
 // restarts too; a stored "drafts" is dropped by split.ts's `panels.includes`), and the divider's position, which is one width for every
-// chat the way the pane windows' size was. The global panels (Dashboard,
-// Schedule) are deliberately absent from the per-chat map: they follow him
+// chat the way the pane windows' size was. The global panel (Schedule)
+// is deliberately absent from the per-chat map: they follow him
 // across chats and only their width is remembered.
 
 import type { PanelKey } from "../pane-windows/panels";
@@ -79,7 +79,7 @@ export function saveFraction(fraction: number): void {
   }
 }
 
-/** A Dashboard / Schedule panel opens narrower than the chat tools, so it keeps
+/** The Schedule panel opens narrower than the chat tools, so it keeps
  *  its own pixel width instead of borrowing their shared fraction. */
 export function loadGlobalWidth(): number {
   try {

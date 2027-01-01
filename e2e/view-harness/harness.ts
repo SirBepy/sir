@@ -114,7 +114,8 @@ function installMockTauri(seed: { invokeMap: InvokeMap }): void {
 }
 
 export interface MountOptions {
-  /** Route hash to open (e.g. "dashboard", "schedule"). Omit for the default. */
+  /** Route hash to open (e.g. "sessions", "schedule"). Omit for a blank router view: the app's own default is
+   *  Chats, whose real pane would sit beside the one a spec builds for itself. */
   view?: string;
   /** Which HTML entry to load. Default "index" (main.ts + full router). */
   entry?: Entry;
@@ -150,7 +151,7 @@ export async function mountView(page: Page, opts: MountOptions = {}): Promise<vo
 
   await page.addInitScript(installMockTauri, { invokeMap });
 
-  const hash = opts.view ? `#${opts.view}` : "";
+  const hash = opts.view ? `#${opts.view}` : entry === "index" ? "#blank" : "";
   await page.goto(`${HARNESS_ORIGIN}/${entry}.html${hash}`);
 }
 

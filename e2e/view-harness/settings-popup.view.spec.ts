@@ -131,19 +131,6 @@ test("search finds a section by a row inside it, Enter opens it, and nothing fou
   await expect(popup(page).locator(".sp-empty")).toBeVisible();
 });
 
-test("Skills, whose header has a burger, gets a back arrow in the page that returns to Settings", async ({ page }) => {
-  await mountChats(page);
-  await openFromRail(page);
-  // No Settings row leads to Skills any more: a skill chip opens a skill, and its Back arrow lands here.
-  await page.evaluate(async () => (await import("/shared/navigation.ts")).showView("skills"));
-  await expect(popup(page).locator(".view-skills")).toHaveCount(1);
-  await expect(popup(page).locator(".view-header .burger")).toBeHidden();
-
-  await popup(page).locator(".settings-popup-back").click();
-  await expect(popup(page).locator(".view-settings-appearance")).toHaveCount(1);
-  await expect(popup(page).locator(".settings-popup-back")).toBeHidden();
-});
-
 test("the X and Escape each close it; a click on the page does not", async ({ page }) => {
   await mountChats(page);
   await openFromRail(page);
@@ -667,11 +654,11 @@ test("the role sheet is a side panel at the page's right; Escape and a click bes
   await expect(popup(page)).toBeVisible();
 });
 
-test("opening it leaves an open Dashboard panel as it is; navigating to another screen closes it", async ({ page }) => {
+test("opening it leaves an open Schedule panel as it is; navigating to another screen closes it", async ({ page }) => {
   await mountChats(page);
-  await page.evaluate(async () => (await import("/shared/global-panel.ts")).setGlobalPanel("dashboard"));
+  await page.evaluate(async () => (await import("/shared/global-panel.ts")).setGlobalPanel("schedule"));
   await openFromRail(page);
-  expect(await page.evaluate(async () => (await import("/shared/global-panel.ts")).getGlobalPanel())).toBe("dashboard");
+  expect(await page.evaluate(async () => (await import("/shared/global-panel.ts")).getGlobalPanel())).toBe("schedule");
 
   await page.evaluate(async () => (await import("/shared/navigation.ts")).showView("sessions"));
   await expect(popup(page)).toHaveCount(0);

@@ -26,7 +26,7 @@ async function primeViewStack(page: import("@playwright/test").Page): Promise<vo
     (window as unknown as { navigateTo: (n: string) => void }).navigateTo = (n: string) => {
       window.__backNavCalls!.push(n);
     };
-    backButton.noteNavigation("dashboard");
+    backButton.noteNavigation("schedule");
     backButton.noteNavigation("sessions");
   });
 }
@@ -47,7 +47,7 @@ test.describe("view-harness / phone back button closes an overlay before the vie
 
     // Second press now falls through to the view stack.
     await page.evaluate(async () => (await import("/shared/back-button.ts")).handleBack());
-    expect(await page.evaluate(() => window.__backNavCalls)).toEqual(["dashboard"]);
+    expect(await page.evaluate(() => window.__backNavCalls)).toEqual(["schedule"]);
   });
 
   test("chat image gallery: first press closes it, view stack untouched", async ({ page }) => {

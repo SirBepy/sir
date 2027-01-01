@@ -24,12 +24,6 @@ describe("Claude Companion UI smoke", () => {
     );
   });
 
-  it("opens the Dashboard in the Chats window's side panel", async () => {
-    await browser.execute(() => window.showView("dashboard"));
-    const dash = await $(".sp-global-pane .view-dashboard");
-    await dash.waitForDisplayed({ timeout: 15000 });
-  });
-
   it("renders the Sessions view sidebar (daemon connected)", async () => {
     // window.showView is exposed globally by src/shared/navigation.ts.
     await browser.execute(() => window.showView("sessions"));

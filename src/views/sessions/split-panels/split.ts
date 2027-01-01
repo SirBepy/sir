@@ -53,7 +53,7 @@ export class SplitPanels implements PanelHost {
   private readonly head: HTMLElement;
   private readonly body: HTMLElement;
   private fraction = loadFraction();
-  /** Dashboard or Schedule in the split (shared/global-panel.ts). It covers
+  /** Schedule in the split (shared/global-panel.ts). It covers
    *  `active` without replacing it, so closing it brings back this chat's own
    *  panel, and it follows him across chats instead of being remembered per chat. */
   private global: GlobalPanelView | null = null;
@@ -227,7 +227,7 @@ export class SplitPanels implements PanelHost {
 
   private show(panel: PanelKey): void {
     if (!this.panels.includes(panel)) return;
-    // One panel at a time: a chat tool replaces a Dashboard / Schedule panel.
+    // One panel at a time: a chat tool replaces the Schedule panel.
     if (this.global) setGlobalPanel(null);
     this.ensureMounted(panel);
     this.active = panel;
@@ -246,7 +246,7 @@ export class SplitPanels implements PanelHost {
     this.apply(false);
   }
 
-  // ── Global panels (Dashboard, Schedule) ──────────────────────────────────
+  // ── Global panel (Schedule) ──────────────────────────────────
 
   private syncGlobal(): void {
     const next = getGlobalPanel();

@@ -24,7 +24,6 @@ import type {
   RetentionPolicy,
   Account,
   AccountIdentity,
-  AccountsSetupPromptState,
   AddAccountSession,
   LoginCheckOutcome,
   OauthAccountInfo,
@@ -601,10 +600,6 @@ export const api = {
     }),
 
   // --- Skill usage ---
-  getSkillUsageWeek: async (): Promise<import("../types/ipc.generated").SkillUsageWeek> => {
-    try { return await invoke<import("../types/ipc.generated").SkillUsageWeek>("get_skill_usage_week"); }
-    catch (e) { console.error("get_skill_usage_week failed", e); return { entries: [], total_sessions: 0 }; }
-  },
   getSkillUsageDetail: async (
     skill: string,
   ): Promise<import("../types/ipc.generated").SkillDetail> => {
@@ -614,13 +609,8 @@ export const api = {
       return { skill, invocations: { total: 0, manual: 0, skill: 0, auto: 0 }, events: [] };
     }
   },
-  /** Per-local-day run counts summed over the given skills, one read. Throws on
-   * failure so the Home chart reads it as a failed load, not zero runs. */
-  getSkillRunsPerDay: (skills: string[]): Promise<import("../types/ipc.generated").DayRuns[]> =>
-    invoke("get_skill_runs_per_day", { skills }),
   // Throws on backend failure (no call site swallowed this yet) so a list view
-  // can render a distinct error/retry state instead of a false empty list -
-  // see src/views/skills/skills.ts.
+  // can render a distinct error/retry state instead of a false empty list.
   listInstalledSkills: (): Promise<import("../types/ipc.generated").InstalledSkill[]> =>
     invoke("list_installed_skills"),
   onSkillUsageChanged: (cb: () => void): Unlisten =>
@@ -787,14 +777,6 @@ export const api = {
       .catch((e) => console.error("ram-warning listen failed", e));
     return () => { stopped = true; unlisten?.(); };
   },
-
-  // --- Accounts (multi-account milestone 08: legacy migration prompt) ---
-  getAccountsSetupPromptState: async (): Promise<AccountsSetupPromptState> => {
-    try { return await invoke<AccountsSetupPromptState>("get_accounts_setup_prompt_state"); }
-    catch (e) { console.error("get_accounts_setup_prompt_state failed", e); return { shouldShow: false }; }
-  },
-  dismissAccountsSetupPrompt: (): Promise<void> =>
-    invoke("dismiss_accounts_setup_prompt"),
 };
 
 export type Api = typeof api;

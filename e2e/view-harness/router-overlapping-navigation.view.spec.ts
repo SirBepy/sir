@@ -12,19 +12,19 @@
 // Reviewed 2026-11-17 (chat heads replace the sidemenu, pc-1769): what this spec asserts holds with the heads in place of the chat list (at most it clicks a chat to open it), and it passes in the full view-harness run after the change.
 // Reviewed 2026-11-14 (pc-1740, the sidebar project filter rail and the phone Filter by project submenu are removed): nothing this spec asserts changed; run after the change and it passes.
 // Reviewed 2026-11-10 (question-card-ask): the Ask panel and its strip/dial entries are gone, a question card's Ask (shown only in Dashboard view) minimizes the card and opens a thread in the Answers card, and the thread classes moved from ask-* to ax-*; nothing this spec asserts changed, and it passes.
-// asserts: src/router.ts, src/views/sessions/sessions.ts, src/views/sessions/sessions-teardown.ts, src/views/sessions/split-panels/split.ts, src/views/dashboard/dashboard.ts
+// asserts: src/router.ts, src/views/sessions/sessions.ts, src/views/sessions/sessions-teardown.ts, src/views/sessions/split-panels/split.ts
 import { test, expect, type Page } from "@playwright/test";
 import { mountView, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
-// The dashboard keeps one mounted instance in module state (mountedContainer,
-// widgetTeardowns, aiPollTimer), so two chat splits that both answer the
-// Dashboard panel would fight over it. That needs the router to tear the old
+// The Schedule view keeps one mounted instance in module state (its mount
+// counter and the scheduled-items listener), so two chat splits that both
+// answer the Schedule panel would fight over it. That needs the router to tear the old
 // Chats view (and its split) down before the next one renders, and never to
 // run two renders at once, because a view only hands back its teardown after
 // its async render settles.
 
-/** The real Chats view with a chat open, and a counter of Dashboard mounts:
- *  every renderDashboard asks for the setup prompt state exactly once. */
+/** The real Chats view with a chat open, and a counter of Schedule mounts:
+ *  every mount reads the schedule list exactly once. */
 async function mountChats(page: Page): Promise<void> {
   await mountView(page, {
     view: "sessions",
@@ -32,11 +32,6 @@ async function mountChats(page: Page): Promise<void> {
       ...SESSIONS_BASE_INVOKE,
       list_instances: [sessionInstance({ busy: false, awaiting: null })],
       get_active_sessions: [sessionInstance({ busy: false, awaiting: null })],
-      get_accounts_setup_prompt_state: { shouldShow: false },
-      list_accounts: [],
-      get_usage_map: {},
-      get_auth_state_map: {},
-      get_skill_usage_week: { entries: [], total_sessions: 0 },
       poll_now: null,
       schedule_list: [],
       schedule_list_external: [],
@@ -52,38 +47,40 @@ async function mountChats(page: Page): Promise<void> {
     const tauri = w.__TAURI__;
     const passthrough = tauri.core.invoke;
     tauri.core.invoke = (cmd: string, args: any) => {
-      if (cmd === "get_accounts_setup_prompt_state") w.__dashMounts++;
+      if (cmd === "schedule_list") w.__dashMounts++;
       return passthrough(cmd, args);
     };
   });
 }
 
-async function openDashboardPanelAndCountMounts(page: Page): Promise<number> {
-  await page.evaluate(async () => (await import("/shared/global-panel.ts")).setGlobalPanel("dashboard"));
-  await expect(page.locator(".sp-panel .view-dashboard")).toHaveCount(1);
+async function openSchedulePanelAndCountMounts(page: Page): Promise<number> {
+  // Chats reads the schedule list for its own cards, so only the reads the panel adds count.
+  const before = await page.evaluate(() => (window as any).__dashMounts as number);
+  await page.evaluate(async () => (await import("/shared/global-panel.ts")).setGlobalPanel("schedule"));
+  await expect(page.locator(".sp-panel .view-schedule")).toHaveCount(1);
   // A split left behind by an earlier mount would mount its own copy a beat later.
   await page.waitForTimeout(600);
-  return page.evaluate(() => (window as any).__dashMounts);
+  return (await page.evaluate(() => (window as any).__dashMounts as number)) - before;
 }
 
-test("leaving Chats and coming back leaves one split, so the Dashboard panel mounts once", async ({ page }) => {
+test("leaving Chats and coming back leaves one split, so the Schedule panel mounts once", async ({ page }) => {
   await mountChats(page);
   await page.evaluate(async () => {
     const nav = (window as any).navigateTo as (n: string) => Promise<void>;
     await nav("sessions");
     await nav("sessions");
   });
-  expect(await openDashboardPanelAndCountMounts(page)).toBe(1);
+  expect(await openSchedulePanelAndCountMounts(page)).toBe(1);
 });
 
-test("two navigations to Chats issued together leave one split, so the Dashboard panel mounts once", async ({ page }) => {
+test("two navigations to Chats issued together leave one split, so the Schedule panel mounts once", async ({ page }) => {
   await mountChats(page);
   // A double click on Chats, or a tray route landing as the view mounts.
   await page.evaluate(async () => {
     const nav = (window as any).navigateTo as (n: string) => Promise<void>;
     await Promise.all([nav("sessions"), nav("sessions")]);
   });
-  expect(await openDashboardPanelAndCountMounts(page)).toBe(1);
+  expect(await openSchedulePanelAndCountMounts(page)).toBe(1);
 });
 
 // A render that waits on an IPC call that never answers (a phone resuming over a

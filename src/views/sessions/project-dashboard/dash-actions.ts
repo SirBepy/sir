@@ -28,7 +28,6 @@ import { openReportsModal, showImageOverlay } from "./dash-reports";
 import { openHistoryModal } from "./dash-history-modal";
 import { copy, openProjectMenu } from "./dash-menu";
 import type { CardResult, DashTodo, RepoRef } from "./types";
-import type { UsageRange } from "./dash-usage";
 
 /** The slice of the controller the actions need. */
 export interface ActionHost {
@@ -44,8 +43,6 @@ export interface ActionHost {
   reload(): void;
   /** The shown target is gone (a deleted group): take the dashboard down. */
   deselect(): void;
-  /** Fetch the token history the Usage card needs for this range. */
-  loadUsage(range: UsageRange): void;
   /** Start lazy gallery loading, one image at a time. */
   loadGallery(): void;
   /** A draft's extra group under the rail's settings; a folder repoint hands it to the rebuilt draft dashboard. */
@@ -274,10 +271,6 @@ export function makeActions(host: ActionHost): DashActions {
     setTab: (tab) => { host.patch((c) => { c.tab = tab; }); if (tab === "gallery") host.loadGallery(); },
     setPage: (key, page) => host.patch((c) => { c.pages.set(key, Math.max(0, page)); }),
     openReportsModal: () => openReportsModal(host),
-    setUsageRange: (range) => {
-      host.patch((c) => { c.usage.range = range; });
-      host.loadUsage(range);
-    },
     setTodoRange: (range) => host.patch((c) => { c.todoRange = range; }),
     openImage: (id) => {
       const c = host.ctx();

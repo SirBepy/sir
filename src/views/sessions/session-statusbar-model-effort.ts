@@ -1,5 +1,5 @@
 // Model + effort statusline-chip state, consolidated out of SessionStatusbar
-// (todo 891) the same way git-card/drain-popover already own their own
+// the same way git-card already owns its own
 // state: the popover instance, the anchor a background re-render must
 // reanchor to, and the value currently shown on the chip. Pure move - the
 // popover-open payloads, commit callbacks and read-only gate are unchanged,

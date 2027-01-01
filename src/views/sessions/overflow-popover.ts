@@ -1,14 +1,12 @@
 /**
- * The panel behind the `overflow` statusline chip: counts as tiles, the two
- * drain ratios as meters, the tool tally as a stacked strip plus a key. The key
+ * The panel behind the `overflow` statusline chip: counts as tiles, the tool
+ * tally as a stacked strip plus a key. The key
  * carries every PANEL_TOOLS entry including zeroes - a zero has no segment, so
  * without it a never-called tool would vanish rather than read as zero.
  */
 
 import { escapeHtml } from "../../shared/escape-html";
-import { TOKEN_TRACKER_HIDDEN } from "../../shared/token-tracker";
 import type { ToolTally } from "../../shared/chat/tool-meta";
-import type { ChatDrain } from "../../types/ipc.generated";
 import { PANEL_TOOLS } from "./statusline-catalog";
 import { formatDuration, type SessionCounts } from "./session-statusbar-helpers";
 import { PopoverShell } from "./statusbar-popover-shell";
@@ -16,7 +14,6 @@ import { PopoverShell } from "./statusbar-popover-shell";
 export interface OverflowPanelData {
   counts: SessionCounts | null;
   startedAt: string | null;
-  drain: ChatDrain | null;
   toolTally: ToolTally;
 }
 
@@ -41,7 +38,7 @@ export class OverflowPopover {
   private buildHtml(): string {
     const d = this.data;
     if (!d) return `<div class="sb-git-pop-empty">Nothing to show yet</div>`;
-    return this.statsHtml(d) + this.metersHtml(d) + this.toolsHtml(d);
+    return this.statsHtml(d) + this.toolsHtml(d);
   }
 
   private statsHtml(d: OverflowPanelData): string {
@@ -56,21 +53,6 @@ export class OverflowPopover {
       + tile(n(d.counts?.prompts), "MESSAGES")
       + tile(n(d.counts?.turns), "TURNS")
       + tile(dur, "DURATION")
-      + `</div>`;
-  }
-
-  private metersHtml(d: OverflowPanelData): string {
-    if (TOKEN_TRACKER_HIDDEN) return "";
-    const meter = (label: string, pct: number | null | undefined): string => {
-      const v = pct ?? null;
-      const shown = v === null ? "-" : `${Math.round(v)}%`;
-      const width = v === null ? 0 : Math.max(0, Math.min(100, v));
-      return `<div class="ov-meter-label"><span>${label}</span><b>${shown}</b></div>`
-        + `<div class="ov-meter-track"><div class="ov-meter-fill" style="width:${width}%"></div></div>`;
-    };
-    return `<div class="ov-meters">`
-      + meter("5h Session Drained", d.drain?.fiveHourPct)
-      + meter("Weekly Drained", d.drain?.weeklyPct)
       + `</div>`;
   }
 

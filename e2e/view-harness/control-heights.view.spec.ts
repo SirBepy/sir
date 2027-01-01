@@ -422,6 +422,8 @@ for (const [label, size] of [["desktop", { width: 1200, height: 900 }], ["phone"
         qm.setSelectedSessionId("sess-1");
         const pane = document.createElement("div");
         pane.innerHTML = '<div class="session-composer"></div>';
+        // The card opens above its composer; a blank router view is 0px tall, so pin the pane to the bottom or the card lands off screen.
+        pane.style.cssText = "position:fixed;left:0;right:0;bottom:0";
         document.body.appendChild(pane);
         qm.handleQuestionRequested({
           id: "q1", session_id: "sess-1",

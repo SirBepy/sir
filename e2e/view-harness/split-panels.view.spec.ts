@@ -8,7 +8,7 @@
 // Reviewed 2026-12-01 (pc-1865: the Schedule view gains a switch-off drawer on repeating rows): nothing this spec asserts about the split changed, and it passes.
 // Reviewed 2026-11-23: Endpoint accounts and the Models & providers page do not change what this spec asserts.
 // Reviewed 2026-11-05: the preview panel gained the shared-mockup row, popover and a grouped picker (only for a shared preview); this spec has none, its contract is unchanged and it passes.
-// asserts: src/views/sessions/split-panels/split.ts, src/views/sessions/split-panels/memory.ts, src/views/sessions/fab-dial.ts, src/shared/app-rail.ts, src/shared/global-panel.ts, src/shared/navigation.ts, src/router.ts, src/views/dashboard/dashboard.ts, src/views/schedule/schedule.ts
+// asserts: src/views/sessions/split-panels/split.ts, src/views/sessions/split-panels/memory.ts, src/views/sessions/fab-dial.ts, src/shared/app-rail.ts, src/shared/global-panel.ts, src/shared/navigation.ts, src/router.ts, src/views/schedule/schedule.ts
 import { test, expect, type Page } from "@playwright/test";
 import { fireEvent, mountView } from "./harness";
 import { expectIconButtonsCentred } from "./icon-centering";
@@ -276,7 +276,7 @@ test("a push with the split closed opens Preview in it", async ({ page }) => {
   await expect(panel(page)).toBeVisible();
 });
 
-test("in the Chats window the strip ends in a GLOBAL group: Jarvis on the boundary, then Schedule / Settings, and no Dashboard (the Usage card's chart button opens it)", async ({ page }) => {
+test("in the Chats window the strip ends in a GLOBAL group: Jarvis on the boundary, then Schedule / Settings, and no Dashboard", async ({ page }) => {
   await mountPane(page, {}, 1280, true);
   const group = page.locator(".sp-strip .sp-global");
   await expect(group.locator("[data-rail-jarvis]")).toHaveCount(1);
@@ -314,17 +314,16 @@ test("outside the Chats window the strip has no global group", async ({ page }) 
   await expect(page.locator(".sp-global")).toHaveCount(0);
 });
 
-// ── Dashboard and Schedule in the side panel (Joe, 2026-11-02) ──────────────
-// The GLOBAL group's Dashboard and Schedule open beside the chat in the same
-// split as the chat tools, at their own remembered width, instead of replacing
-// the whole window. The real views render inside, so these mock their commands.
+// ── Schedule in the side panel (Joe, 2026-11-02) ────────────────────────────
+// The GLOBAL group's Schedule opens beside the chat in the same split as the
+// chat tools, at its own remembered width, instead of replacing the whole
+// window. The real view renders inside, so these mock its commands.
 
 const GLOBAL_MOCKS = {
   get_accounts_setup_prompt_state: { shouldShow: false },
   list_accounts: [],
   get_usage_map: {},
   get_auth_state_map: {},
-  get_skill_usage_week: { entries: [], total_sessions: 0 },
   list_instances: [],
   poll_now: null,
   schedule_list: [],
@@ -333,14 +332,13 @@ const GLOBAL_MOCKS = {
 
 const globalTab = (page: Page, view: string) => page.locator(`.sp-strip:not(#app-rail) [data-rail-go="${view}"]`);
 
-/** The rail has no Dashboard entry: the Usage card's chart button routes to it the way the tray does. */
-const openDashboard = (page: Page) => page.evaluate(async () => (await import("/shared/navigation.ts")).showView("dashboard"));
+/** Routes into Schedule the way a tray or deep link does, apart from the rail button. */
+const openSchedule = (page: Page) => page.evaluate(async () => (await import("/shared/navigation.ts")).showView("schedule"));
 
 /** The Chats window with a chat open on a blank router view, so no second
- *  full-screen dashboard competes with the panel's, and the standalone rail
+ *  full-screen view competes with the panel's, and the standalone rail
  *  mounted the way boot does. Blank also settles the boot navigation inside
- *  page load: the default dashboard renders on after it, and its late rail
- *  sync would undo the `sessions` view set here. */
+ *  page load, whose late rail sync would undo the `sessions` view set here. */
 async function mountChatsWindow(page: Page, mocks: Record<string, unknown> = GLOBAL_MOCKS): Promise<void> {
   await mountPane(page, mocks, 1280, true, "blank");
   await page.evaluate(async () => {
@@ -352,15 +350,15 @@ async function mountChatsWindow(page: Page, mocks: Record<string, unknown> = GLO
   });
 }
 
-test("a Preview pushed while the Dashboard panel is open leaves the panel and dots Preview's icon", async ({ page }) => {
+test("a Preview pushed while the Schedule panel is open leaves the panel and dots Preview's icon", async ({ page }) => {
   await mountChatsWindow(page, { ...GLOBAL_MOCKS, ...PREVIEW_MOCKS });
-  await openDashboard(page);
-  await expect(panel(page)).toHaveAttribute("data-active", "dashboard");
+  await openSchedule(page);
+  await expect(panel(page)).toHaveAttribute("data-active", "schedule");
 
   await fireEvent(page, "preview", [{ snapshot: { ...PREVIEW_MOCKS.list_previews[0], id: "snap-2", version: 3 } }]);
   await expect(tab(page, "preview").locator(".sp-dot")).toHaveCount(1);
-  await expect(panel(page)).toHaveAttribute("data-active", "dashboard");
-  await expect(panel(page).locator(".view-dashboard")).toHaveCount(1);
+  await expect(panel(page)).toHaveAttribute("data-active", "schedule");
+  await expect(panel(page).locator(".view-schedule")).toHaveCount(1);
 
   await tab(page, "preview").click();
   await expect(panel(page)).toHaveAttribute("data-active", "preview");
@@ -380,71 +378,49 @@ test("Escape on the Settings popup leaves an open chat panel as it is", async ({
   await expect(panel(page)).toHaveAttribute("data-active", "backlog");
 });
 
-test("a route into the Dashboard opens the real dashboard in a 400px panel; its X closes it", async ({ page }) => {
-  await mountChatsWindow(page);
-  await openDashboard(page);
-
-  await expect(panel(page)).toBeVisible();
-  await expect(panel(page)).toHaveAttribute("data-active", "dashboard");
-  await expect(panel(page).locator(".sp-title")).toHaveText("Dashboard");
-  await expect(panel(page).locator(".view-dashboard")).toHaveCount(1);
-  // No rail entry lights up for it: Schedule and Settings stay off.
-  await expect(globalTab(page, "schedule")).toHaveAttribute("aria-pressed", "false");
-
-  const p = (await panel(page).boundingBox())!;
-  expect(Math.abs(p.width - 400)).toBeLessThanOrEqual(2);
-  expect(Math.round(await chatWidth(page))).toBe(1280 - STRIP_W - 6 - Math.round(p.width));
-
-  // The view's own title row would repeat the panel's header; its kebab stays.
-  await expect(panel(page).locator(".view-header h2")).toBeHidden();
-  await expect(panel(page).locator(".view-header .burger")).toBeHidden();
-  await expect(panel(page).locator("#dashMoreBtn")).toBeVisible();
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/global-panel-dashboard-with-chat.png` });
-
-  await panel(page).locator('[data-sp-act="close"]').click();
-  await expect(panel(page)).toBeHidden();
-  await expect(panel(page).locator(".view-dashboard")).toHaveCount(0);
-  expect(Math.round(await chatWidth(page))).toBe(1280 - STRIP_W);
-});
-
-test("Schedule opens in the same panel, without its own title row or Chats button", async ({ page }) => {
+test("Schedule opens in a 400px panel without its own title row or Chats button; its X closes it", async ({ page }) => {
   await mountChatsWindow(page);
   await globalTab(page, "schedule").click();
+  await expect(panel(page)).toBeVisible();
   await expect(panel(page)).toHaveAttribute("data-active", "schedule");
   await expect(panel(page).locator(".sp-title")).toHaveText("Schedule");
   await expect(panel(page).locator(".view-schedule")).toHaveCount(1);
   await expect(panel(page).locator(".view-header")).toBeHidden();
 
-  // Swapping to Dashboard tears Schedule down: one panel at a time.
-  await openDashboard(page);
-  await expect(panel(page)).toHaveAttribute("data-active", "dashboard");
+  const p = (await panel(page).boundingBox())!;
+  expect(Math.abs(p.width - 400)).toBeLessThanOrEqual(2);
+  expect(Math.round(await chatWidth(page))).toBe(1280 - STRIP_W - 6 - Math.round(p.width));
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/global-panel-schedule-with-chat.png` });
+
+  await panel(page).locator('[data-sp-act="close"]').click();
+  await expect(panel(page)).toBeHidden();
   await expect(panel(page).locator(".view-schedule")).toHaveCount(0);
-  await expect(globalTab(page, "schedule")).toHaveAttribute("aria-pressed", "false");
+  expect(Math.round(await chatWidth(page))).toBe(1280 - STRIP_W);
 });
 
 test("a global panel stays open across chat switches and is never written into a chat's remembered panel", async ({ page }) => {
   await mountChatsWindow(page);
-  await openDashboard(page);
+  await openSchedule(page);
   await expect(panel(page)).toBeVisible();
 
   await scopeTo(page, "sess-B");
-  await expect(panel(page)).toHaveAttribute("data-active", "dashboard");
-  await expect(panel(page).locator(".view-dashboard")).toHaveCount(1);
+  await expect(panel(page)).toHaveAttribute("data-active", "schedule");
+  await expect(panel(page).locator(".view-schedule")).toHaveCount(1);
 
   const stored = await page.evaluate(() => localStorage.getItem("cc.split.active"));
-  expect(stored ?? "").not.toMatch(/dashboard|schedule/);
+  expect(stored ?? "").not.toMatch(/schedule/);
 });
 
 test("a chat tool replaces the global panel, and closing a global panel brings back the chat's own", async ({ page }) => {
   await mountChatsWindow(page);
   await tab(page, "backlog").click();
-  await openDashboard(page);
-  await expect(panel(page)).toHaveAttribute("data-active", "dashboard");
+  await openSchedule(page);
+  await expect(panel(page)).toHaveAttribute("data-active", "schedule");
   await expect(tab(page, "backlog")).toHaveAttribute("aria-pressed", "false");
 
   await tab(page, "todos").click();
   await expect(panel(page)).toHaveAttribute("data-active", "todos");
-  await expect(panel(page).locator(".view-dashboard")).toHaveCount(0);
+  await expect(panel(page).locator(".view-schedule")).toHaveCount(0);
 
   await tab(page, "backlog").click();
   await globalTab(page, "schedule").click();
@@ -486,7 +462,7 @@ test("with no chat open the panel is still reachable, and the standalone rail an
 
 test("a global panel keeps its own width, apart from the chat panels' shared fraction", async ({ page }) => {
   await mountChatsWindow(page);
-  await openDashboard(page);
+  await openSchedule(page);
   const div = (await page.locator(".sp-divider").boundingBox())!;
   await page.mouse.move(div.x + div.width / 2, div.y + 200);
   await page.mouse.down();
@@ -501,20 +477,12 @@ test("a global panel keeps its own width, apart from the chat panels' shared fra
   expect(Math.abs(backlogW - (1280 - STRIP_W - 6) / 2)).toBeLessThanOrEqual(2);
   expect(await page.evaluate(() => localStorage.getItem("cc.split.fraction"))).toBeNull();
 
-  // And the dashboard comes back at the width he left it.
-  await openDashboard(page);
+  // And Schedule comes back at the width he left it.
+  await openSchedule(page);
   expect(Math.abs((await panel(page).boundingBox())!.width - widened)).toBeLessThanOrEqual(2);
 });
 
-test("the tray's route into the dashboard opens the panel instead of replacing the window", async ({ page }) => {
-  await mountChatsWindow(page);
-  await page.evaluate(() => (window as any).navigateTo("dashboard"));
-  await expect(panel(page)).toHaveAttribute("data-active", "dashboard");
-  await expect(page.locator("#app .view-dashboard")).toHaveCount(0);
-  expect(await page.evaluate(async () => (await import("/shared/navigation.ts")).getActiveView())).toBe("sessions");
-});
-
-test("a route into the Dashboard still opens after a window that mounted phone-narrow is widened", async ({ page }) => {
+test("a route into Schedule still opens after a window that mounted phone-narrow is widened", async ({ page }) => {
   // Mounted at 700px the chat view picked the pane windows, so no split exists
   // to host a panel; widening alone never remounts it.
   await mountPane(page, GLOBAL_MOCKS, 700, true, "blank");
@@ -525,43 +493,10 @@ test("a route into the Dashboard still opens after a window that mounted phone-n
   await expect(page.locator(".sp-strip:not(#app-rail)")).toHaveCount(0);
   await page.setViewportSize({ width: 1280, height: 800 });
 
-  await openDashboard(page);
+  await openSchedule(page);
 
-  await expect(page.locator("#app .view-dashboard")).toHaveCount(1);
-  expect(await page.evaluate(async () => (await import("/shared/navigation.ts")).getActiveView())).toBe("dashboard");
-});
-
-test("the dashboard's account cards stack in the 400px panel, with no ring past its card's edge", async ({ page }) => {
-  const at = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
-  const snap = (five: number, seven: number) => ({
-    captured_at: new Date().toISOString(),
-    five_hour: { utilization: five, resets_at: at(2) },
-    seven_day: { utilization: seven, resets_at: at(48) },
-  });
-  await mountChatsWindow(page, {
-    ...GLOBAL_MOCKS,
-    list_accounts: [
-      { id: "acc-1", label: "Personal", icon: "user", colour: "#8b5cf6" },
-      { id: "acc-2", label: "Work", icon: "user", colour: "#f59e0b" },
-    ],
-    get_usage_map: { "acc-1": snap(40, 20), "acc-2": snap(15, 60) },
-  });
-  await openDashboard(page);
-  await expect(panel(page).locator(".dash-acard .dash-ring").first()).toBeVisible();
-
-  const cards = await panel(page).locator(".dash-acard").evaluateAll((els) =>
-    els.map((el) => {
-      const c = el.getBoundingClientRect();
-      return {
-        top: c.top,
-        overflow: Math.max(...[...el.querySelectorAll(".dash-ring")].map((r) => r.getBoundingClientRect().right - c.right)),
-      };
-    }),
-  );
-  expect(cards).toHaveLength(2);
-  expect(cards[1]!.top).toBeGreaterThan(cards[0]!.top);
-  for (const c of cards) expect(c.overflow).toBeLessThanOrEqual(0);
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/dashboard-panel-stacked-cards.png` });
+  await expect(page.locator("#app .view-schedule")).toHaveCount(1);
+  expect(await page.evaluate(async () => (await import("/shared/navigation.ts")).getActiveView())).toBe("schedule");
 });
 // Checked after the visible app name became Sir: nothing here asserts the old name.
 // Reviewed 2026-12-12 (topic cards round 10, Drafts panel removed): the contract this spec asserts still holds.

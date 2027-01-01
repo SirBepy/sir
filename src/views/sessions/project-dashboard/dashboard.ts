@@ -8,18 +8,13 @@ import { getTransport, isRemote, type Unlisten } from "../../../shared/transport
 import { renderProjectSettings } from "./project-config/project-settings";
 import { debounce } from "../../../shared/debounce";
 import { hydrateProjectTechIcons } from "../../../shared/projects";
-import { getSettings } from "../../../shared/state";
 import { showToast } from "../../../shared/toast";
-import { loadTokenHistory } from "../../../shared/token-history";
-import { TOKEN_TRACKER_HIDDEN } from "../../../shared/token-tracker";
-import type { AliasMap } from "../../../shared/tokens";
 import { makeActions, type ActionHost } from "./dash-actions";
 import { customCards } from "./dash-cards";
 import { header, quickActions } from "./dash-header";
 import { syncEdges } from "./quick-track";
 import type { DashCtx, DashMode } from "./dash-parts";
 import { reportsBar } from "./dash-reports";
-import { usage, type UsageRange } from "./dash-usage";
 import { todoChart } from "./dash-todo-chart";
 import { openContextMenu } from "./dash-menu";
 import { openProjectSettingsModal } from "./project-config";
@@ -83,7 +78,6 @@ function halfSections(c: DashCtx): Section[] {
     { id: "due", body: dueCard(c) },
     { id: "next_up", body: nextUp(c) },
     { id: "ship", body: shipState(c) },
-    { id: "usage", body: usage(c, (getSettings()?.projectAliases ?? {}) as AliasMap) },
     { id: "todo_chart", body: todoChart(c) },
     ...customCards(c),
   ];
@@ -285,18 +279,6 @@ export function mountDashboard(ref: DashboardTargetRef, deps: DashboardDeps): Da
     void refreshStaleCards();
   }, CARD_STALE_CHECK_MS);
 
-  let usageSeq = 0;
-  const loadUsage = (range: UsageRange): void => {
-    // The Usage card draws nothing while the tracker is hidden, so its records are never read.
-    if (TOKEN_TRACKER_HIDDEN) return;
-    const mine = ++usageSeq;
-    // "All" is the one range past the default window, which is otherwise all the store loads.
-    void loadTokenHistory(range === "all" ? 0 : undefined).then((records) => {
-      if (destroyed || !ctx || mine !== usageSeq) return;
-      ctx.usage.records = records;
-      paint();
-    });
-  };
 
   const loadHistory = async (): Promise<void> => {
     historyAt = Date.now();
@@ -324,7 +306,6 @@ export function mountDashboard(ref: DashboardTargetRef, deps: DashboardDeps): Da
     reload: () => { void loadSnapshot(); },
     deselect: deps.deselect,
     loadGallery: () => { void loadGallery(); },
-    loadUsage,
     railExtra: deps.railExtra,
   };
 
@@ -341,7 +322,7 @@ export function mountDashboard(ref: DashboardTargetRef, deps: DashboardDeps): Da
       setDueHighlight(keep, selectionIds(snap.due, keep));
       if (!ctx) {
         ctx = {
-          mode: deps.mode, usage: { range: "30d", records: null }, todoRange: "30d",
+          mode: deps.mode, todoRange: "30d",
           snap, history: null, tab: "outcomes", images: new Map(), refreshing: new Set(),
           doneTodos: new Set(), pages: new Map(), columns: new Map(), halfOrder: [], paintHooks: new Set(),
           nowMs: Date.now(), act: makeActions(host),
@@ -355,7 +336,6 @@ export function mountDashboard(ref: DashboardTargetRef, deps: DashboardDeps): Da
       paint();
       void refreshStaleCards();
       if (first || Date.now() - historyAt > HISTORY_MIN_INTERVAL_MS) void loadHistory();
-      if (first) loadUsage(ctx.usage.range);
     } catch (err) {
       console.error("[project-dashboard] dashboard_snapshot failed", err);
       if (destroyed || mine !== snapSeq) return;

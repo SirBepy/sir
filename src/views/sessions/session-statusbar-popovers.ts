@@ -6,7 +6,6 @@
 // takes a ctx snapshot assembled once per render() (same pattern as
 // statusbar-chips.ts's ChipRenderCtx) rather than reading `this` directly.
 import { openInCodeMode } from "../../shared/chat/code-mode-bridge";
-import { DrainPopover } from "./drain-popover";
 import { BACKLOG_OPEN_EVENT } from "./backlog-panel/backlog-open-event";
 import { ServersPopover } from "./servers-popover";
 import { ImagesPopover } from "./images-popover";
@@ -22,7 +21,6 @@ import { OverflowPopover, type OverflowPanelData } from "./overflow-popover";
  *  typed structurally (not imported as ToolTallyRow) since only its
  *  closePopover method is needed here. */
 export interface StatusbarPopovers {
-  drainPopover: DrainPopover;
   serversPopover: ServersPopover;
   imagesPopover: ImagesPopover;
   commitsPopover: CommitsPopover;
@@ -36,7 +34,6 @@ export interface StatusbarPopovers {
 
 /** Dismiss every chip popover (both statusbar-owned and the tool-tally one). */
 export function closeChipPopovers(p: StatusbarPopovers): void {
-  p.drainPopover.close();
   p.serversPopover.close();
   p.imagesPopover.close();
   p.commitsPopover.close();
@@ -140,14 +137,6 @@ export function wireChipPopovers(container: HTMLElement, ctx: ChipPopoverWireCtx
     window.dispatchEvent(new CustomEvent(BACKLOG_OPEN_EVENT));
   });
 
-  container.querySelector<HTMLElement>(".sb-drain-btn")?.addEventListener("click", (e) => {
-    e.stopPropagation();
-    const anchor = e.currentTarget as HTMLElement;
-    const wasOpen = ctx.drainPopover.isOpen;
-    closeAll();
-    if (!wasOpen) ctx.drainPopover.open(anchor);
-  });
-
   container.querySelector<HTMLElement>(".sb-servers-btn")?.addEventListener("click", (e) => {
     e.stopPropagation();
     const anchor = e.currentTarget as HTMLElement;
@@ -202,9 +191,7 @@ export function wireChipPopovers(container: HTMLElement, ctx: ChipPopoverWireCtx
 
   // All popovers are body-appended and survive re-renders, but their anchor
   // chip was just replaced. Re-anchor if open so a background refresh doesn't
-  // leave one bound to a detached node. Content that streams (drain)
-  // rebuilds in place; static content just repositions.
-  reanchorIfOpen(container, ctx.drainPopover, ".sb-drain-btn", (a) => ctx.drainPopover.open(a));
+  // leave one bound to a detached node. Static content just repositions.
   reanchorIfOpen(container, ctx.serversPopover, ".sb-servers-btn", (a) => ctx.serversPopover.open(a));
   reanchorIfOpen(container, ctx.imagesPopover, ".sb-images-btn", (a) => ctx.imagesPopover.open(a));
   reanchorIfOpen(container, ctx.commitsPopover, ".sb-git-btn", (a) => ctx.commitsPopover.reanchor(a));

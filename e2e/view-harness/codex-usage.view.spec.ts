@@ -1,13 +1,12 @@
 // Reviewed 2026-12-25 (Settings redesign S2): Settings > Accounts draws a Google or ChatGPT row's 5h and weekly windows as the row's two meters (docs/design/settings-redesign/desktop-accounts.png), not a line under it, and the mocks store the icon the daemon stamps (harness.rs), since a stored look now wins.
-// asserts: src/views/overlay/overlay.ts, src/views/overlay/overlay-logic.ts, src/shared/usage-dial.ts, src/shared/google-usage.ts, src/views/dashboard/dashboard.ts, src/views/dashboard/account-selector.ts, src/views/sessions/usage-dials.ts, src/views/settings/subviews/models-providers/provider-usage-rows.ts
+// asserts: src/views/overlay/overlay.ts, src/views/overlay/overlay-logic.ts, src/shared/usage-dial.ts, src/shared/google-usage.ts, src/views/dashboard/account-selector.ts, src/views/sessions/usage-dials.ts, src/views/settings/subviews/models-providers/provider-usage-rows.ts
 import { test, expect } from "@playwright/test";
 import { capture, invokeCalls, mountView } from "./harness";
 import { openJarvis } from "./visual-review-scenes";
 
 // Round C3: a ChatGPT (Codex) account's plan limits beside Claude's and Gemini's, built to docs/design/codex-ui/
 // (grouped usage of docs/design/gemini-usage): one dial pair per window in the tray under a small grey "ChatGPT"
-// name, one card under its own "ChatGPT" heading on the dashboard with no group name inside it (Codex has one
-// group), the same dials on the phone's Jarvis Dashboard page, and the row's two meters in Settings. The
+// name, the same dials on the phone's Jarvis Dashboard page, and the row's two meters in Settings. The
 // windows carry no `group` (Codex reports none) and are found by their "5h" / "Weekly" labels.
 
 const base = { config_dir: "", chrome_profile_dir: "", email: "", org_uuid: "", subscription_tier: "", created_at: "", fleet_eligible: false };
@@ -82,57 +81,6 @@ test.describe("view-harness / ChatGPT limits: tray", () => {
     const codex = page.locator(".oc-cell[data-acc-id='acc-codex']");
     await codex.hover();
     await expect(codex.locator(".oc-info")).not.toContainText("0%");
-  });
-});
-
-test.describe("view-harness / ChatGPT limits: dashboard", () => {
-  const INVOKE = {
-    get_accounts_setup_prompt_state: { shouldShow: false },
-    list_accounts: [PERSONAL, GOOGLE, CODEX],
-    get_usage_map: { "acc-personal": usage(0, 15) },
-    get_auth_state_map: {},
-    get_skill_usage_week: { entries: [], total_sessions: 0 },
-    list_instances: [],
-    poll_now: null,
-    schedule_list: [],
-    schedule_list_external: [],
-    get_provider_usage: PROVIDER_USAGE,
-  };
-
-  test("a ChatGPT heading of its own beside Claude and Gemini, its card with one pair of rings and no group name", async ({ page }) => {
-    await page.setViewportSize({ width: 900, height: 800 });
-    await mountView(page, { view: "dashboard", invoke: INVOKE });
-    await expect(page.locator(".dash-gcard .dash-ring").first()).toBeVisible();
-    await expect(page.locator(".dash-prov-h")).toHaveText(["Claude", "Gemini", "ChatGPT"]);
-    const card = page.locator('.dash-gcard[data-g-id="acc-codex"]');
-    await expect(card.locator(".dash-gname")).toHaveCount(0);
-    await expect(card.locator(".dash-ring-col")).toHaveCount(2);
-    await expect(card.locator(".dash-ring-cur")).toHaveText(["32%", "11%"]);
-    await expect(card.locator(".ph-open-ai-logo")).toHaveCount(1);
-    // The card wears the account colour.
-    expect(await card.evaluate((e) => (e as HTMLElement).style.getPropertyValue("--acc"))).toBe("#10a37f");
-    // Gemini's card keeps its group name.
-    await expect(page.locator('.dash-gcard[data-g-id="acc-google"] .dash-gname')).toHaveText(["Gemini Models"]);
-    await capture(page.locator(".dash-prov-row"), "codex-built-desktop-usage-dashboard");
-  });
-
-  test("clicking the ChatGPT card re-reads the limits and does not change the selected Claude card", async ({ page }) => {
-    await mountView(page, { view: "dashboard", invoke: INVOKE });
-    const plan = page.locator(".dash-acard");
-    await expect(plan).toHaveClass(/active/);
-    const before = (await invokeCalls(page)).filter((c) => c.cmd === "get_provider_usage").length;
-    await page.locator('.dash-gcard[data-g-id="acc-codex"]').click();
-    await expect.poll(async () => (await invokeCalls(page)).filter((c) => c.cmd === "get_provider_usage").length).toBeGreaterThan(before);
-    await expect(plan).toHaveClass(/active/);
-  });
-
-  test("a ChatGPT account alone beside Claude gets the same two headings; a read with no window shows No data yet", async ({ page }) => {
-    await mountView(page, {
-      view: "dashboard",
-      invoke: { ...INVOKE, list_accounts: [PERSONAL, CODEX], get_provider_usage: { usage: {}, tokens: {}, plan_usage: {} } },
-    });
-    await expect(page.locator(".dash-prov-h")).toHaveText(["Claude", "ChatGPT"]);
-    await expect(page.locator('.dash-gcard[data-g-id="acc-codex"]')).toContainText("No data yet");
   });
 });
 

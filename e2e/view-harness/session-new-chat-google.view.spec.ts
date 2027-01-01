@@ -1,3 +1,4 @@
+// Reviewed 2027-01-01 (old Dashboard screen, Skills list, token tracker UI and Usage card chart button removed; router default is Chats, harness default route is a blank view): what this spec asserts is unchanged, run after it and passing except the cases red on untouched HEAD (feed-blockers, chat-dashboard, feed-rodge, continue-plan doors).
 // asserts: src/views/sessions/model-effort-data.ts, src/views/sessions/model-effort-popover.ts, src/views/sessions/effort-popover.ts, src/views/sessions/model-effort-keys.ts, src/views/sessions/session-statusbar-model-effort.ts, src/views/sessions/subchats-gate.ts, src/shared/effort-presets.ts
 // Reviewed 2026-12-28 (Ctrl+N and the project page's "+ New main chat" open a main chat of the project's own, a draft flagged newMainChat that never routes to Jarvis): nothing this spec asserts changed; run after the change and it passes.
 import { test, expect, type Page } from "@playwright/test";

@@ -5,7 +5,6 @@ import { isRemote } from "../../../../shared/transport";
 import { askConfirm } from "../../../../shared/confirm";
 import { showToast } from "../../../../shared/toast";
 import { setTokenHistory } from "../../../../shared/state";
-import { TOKEN_TRACKER_HIDDEN } from "../../../../shared/token-tracker";
 import { settingsHeader, selectHtml, escapeHtml } from "../../ui";
 import type { CcSelect } from "../../../../shared/cc-select/cc-select";
 import "./data.css";
@@ -84,7 +83,7 @@ async function refreshDataSection(): Promise<void> {
   if (!cards || !totalEl) return;
 
   const infos = await api.getStorageInfo();
-  cards.innerHTML = infos.filter((i) => !(TOKEN_TRACKER_HIDDEN && i.dataset === "TokenRecords")).map(dataCardHtml).join("");
+  cards.innerHTML = infos.filter((i) => i.dataset !== "TokenRecords").map(dataCardHtml).join("");
 
   // total_db_bytes is identical on every entry; read it once.
   const first = infos[0];

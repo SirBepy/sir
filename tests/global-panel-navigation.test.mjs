@@ -26,9 +26,7 @@ beforeEach(() => {
 describe("showView in the Chats window", () => {
   beforeEach(() => document.body.classList.add("chats-window-mode"));
 
-  it("opens Dashboard and Schedule as the panel without routing away from Chats", () => {
-    nav.showView("dashboard");
-    expect(panel.getGlobalPanel()).toBe("dashboard");
+  it("opens Schedule as the panel without routing away from Chats", () => {
     nav.showView("schedule");
     expect(panel.getGlobalPanel()).toBe("schedule");
     expect(navigateTo).not.toHaveBeenCalled();
@@ -37,8 +35,8 @@ describe("showView in the Chats window", () => {
 
   it("steps back to Chats first when another full view is showing", () => {
     nav.setActiveView("history");
-    nav.showView("dashboard");
-    expect(panel.getGlobalPanel()).toBe("dashboard");
+    nav.showView("schedule");
+    expect(panel.getGlobalPanel()).toBe("schedule");
     expect(navigateTo).toHaveBeenCalledTimes(1);
     expect(navigateTo).toHaveBeenCalledWith("sessions");
   });
@@ -52,20 +50,19 @@ describe("showView in the Chats window", () => {
   it("tells a listening split when the panel opens and closes", () => {
     const seen = [];
     const off = panel.onGlobalPanelChange(() => seen.push(panel.getGlobalPanel()));
-    nav.showView("dashboard");
-    panel.setGlobalPanel("dashboard");
+    nav.showView("schedule");
     panel.setGlobalPanel(null);
     off();
     panel.setGlobalPanel("schedule");
-    expect(seen).toEqual(["dashboard", null]);
+    expect(seen).toEqual(["schedule", null]);
   });
 });
 
 describe("showView outside the Chats window", () => {
-  it("keeps Dashboard and Schedule as full views", () => {
-    nav.showView("dashboard");
-    expect(navigateTo).toHaveBeenCalledWith("dashboard");
+  it("keeps Schedule as a full view", () => {
+    nav.showView("schedule");
+    expect(navigateTo).toHaveBeenCalledWith("schedule");
     expect(panel.getGlobalPanel()).toBeNull();
-    expect(nav.getActiveView()).toBe("dashboard");
+    expect(nav.getActiveView()).toBe("schedule");
   });
 });

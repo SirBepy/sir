@@ -733,37 +733,6 @@ test.describe("@changelog-assets", () => {
     await page.screenshot({ path: path.join(IMG, V159, "payment-group.png"), clip: { x: 0, y: Math.max(0, sel.y - 80), width: w, height: w / RATIO } });
   });
 
-  test("0.2.159 usage shows the claude.ai percent only", async ({ page }) => {
-    const future = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
-    const snap = (five: number, seven: number) => ({ captured_at: new Date().toISOString(), five_hour: { utilization: five, resets_at: future(2) }, seven_day: { utilization: seven, resets_at: future(48) } });
-    await page.setViewportSize({ width: 820, height: 700 });
-    await mountView(page, {
-      view: "dashboard",
-      invoke: {
-        get_accounts_setup_prompt_state: { shouldShow: false },
-        list_accounts: [{ id: "acc-1", label: "Personal", icon: "user", colour: "#8b5cf6" }, { id: "acc-2", label: "Work", icon: "user", colour: "#f59e0b" }],
-        get_usage_map: { "acc-1": snap(40, 20), "acc-2": snap(15, 60) }, get_auth_state_map: {},
-        get_skill_usage_week: { entries: [], total_sessions: 0 }, list_instances: [], poll_now: null, schedule_list: [], schedule_list_external: [],
-      },
-    });
-    await page.locator(".dash-acard .dash-ring").first().waitFor();
-    await page.waitForTimeout(900);
-    await page.addStyleTag({ content: "#test-build-banner { display: none !important; }" });
-    // Everything under the account cards is another widget: hide it so the picture holds only the usage rings.
-    await page.locator(".dash-acard").first().evaluate((card) => {
-      let node: HTMLElement | null = card.parentElement;
-      while (node && node !== document.body) {
-        let sib = node.nextElementSibling as HTMLElement | null;
-        while (sib) { sib.style.display = "none"; sib = sib.nextElementSibling as HTMLElement | null; }
-        node = node.parentElement;
-      }
-    });
-    await page.waitForTimeout(200);
-    const cardsBox = (await page.locator(".dash-acard").first().boundingBox())!;
-    const cw2 = 800, ch2 = cw2 / RATIO;
-    await page.screenshot({ path: path.join(IMG, V159, "usage-percent-only.png"), clip: { x: 10, y: Math.max(0, cardsBox.y + cardsBox.height / 2 - ch2 / 2), width: cw2, height: ch2 } });
-  });
-
   // ---- 0.2.160 ---------------------------------------------------------------------------------
   const V160 = "0.2.160";
 
@@ -2511,7 +2480,7 @@ test("0.2.180 the mode popup shows what Sleep will pause and what keeps going", 
     keeps: [{ project_id: "p-biller", name: "Biller", chats: [chat("g", "Invoices", "running")], note: "own final stamps only" }],
   };
   await page.setViewportSize({ width: 1280, height: 800 });
-  await mountView(page, { view: "dashboard", invoke: { get_mode: { mode: null, flags: [] }, set_mode: { mode: "sleep", flags: [] } } });
+  await mountView(page, { view: "sessions", invoke: { get_mode: { mode: null, flags: [] }, set_mode: { mode: "sleep", flags: [] } } });
   await page.evaluate((sleep) => {
     const core = (window as unknown as { __TAURI__: { core: { invoke: (c: string, a?: unknown) => Promise<unknown> } } }).__TAURI__.core;
     const orig = core.invoke;
@@ -2665,41 +2634,6 @@ test("0.2.182 a Google chat in the sessions view", async ({ page }) => {
 // 0.2.182 entry added to src/changelog/entries.ts (three pictures): contract unchanged (reviewed).
 
 const V183 = "0.2.183";
-test("0.2.183 ChatGPT plan limits on the dashboard", async ({ page }) => {
-  const base = { config_dir: "", chrome_profile_dir: "", email: "", org_uuid: "", subscription_tier: "", created_at: "", fleet_eligible: false };
-  const personal = { ...base, id: "acc-personal", label: "personal", colour: "#8b5cf6", icon: "user", kind: "subscription" };
-  const codex = {
-    ...base, id: "acc-codex", label: "ChatGPT", colour: "#10a37f", icon: "user", kind: "harness",
-    harness: { provider: "codex", models: [{ id: "gpt-codex", label: "GPT Codex", efforts: ["low", "high"] }], default_model: "gpt-codex", tier: "Plus" },
-  };
-  const inHours = (h: number): string => new Date(Date.now() + h * 3_600_000).toISOString();
-  const win = (label: string, used: number, resets: string) => ({ label, used_pct: used, used: null, limit: null, resets_at: resets, group: null });
-  const read = {
-    account_id: "acc-codex", fetched_at: new Date().toISOString(), balances: [], spend: null, available: null, error: null, source: "codex",
-    windows: [win("5h limit", 32, inHours(2.1)), win("Weekly limit", 11, inHours(130))],
-  };
-  await page.setViewportSize({ width: 900, height: 800 });
-  await mountView(page, {
-    view: "dashboard",
-    invoke: {
-      get_accounts_setup_prompt_state: { shouldShow: false },
-      list_accounts: [personal, codex],
-      get_usage_map: { "acc-personal": { captured_at: new Date().toISOString(), five_hour: { utilization: 0, resets_at: inHours(3) }, seven_day: { utilization: 15, resets_at: inHours(96) } } },
-      get_auth_state_map: {}, get_skill_usage_week: { entries: [], total_sessions: 0 }, list_instances: [], poll_now: null, schedule_list: [], schedule_list_external: [],
-      get_provider_usage: { usage: { "acc-codex": read }, tokens: {}, plan_usage: {} },
-    },
-  });
-  await expect(page.locator(".dash-prov-h")).toHaveText(["Claude", "ChatGPT"]);
-  await expect(page.locator('.dash-gcard[data-g-id="acc-codex"] .dash-ring-cur')).toHaveText(["32%", "11%"]);
-  await page.waitForTimeout(800);
-  await page.addStyleTag({ content: "#test-build-banner { display: none !important; }" });
-  const boxes = [];
-  for (const sel of ['.dash-acard', '.dash-gcard[data-g-id="acc-codex"]', ".dash-prov-h"]) {
-    for (const el of await page.locator(sel).all()) boxes.push((await el.boundingBox())!);
-  }
-  await shootUnion(page, boxes, V183, "chatgpt-limits", 24);
-});
-
 test("0.2.183 the brain digest switch in chat settings", async ({ page }) => {
   await page.setViewportSize({ width: 820, height: 2200 });
   await mountView(page, { view: "settings-brain", invoke: { get_settings: { theme: "void", brainEnabled: true, brainReview: true }, save_settings: null } });

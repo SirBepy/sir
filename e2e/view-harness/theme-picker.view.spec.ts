@@ -59,7 +59,7 @@ test("hovering a palette previews it without applying; clicking applies it", asy
 // The Chats window boots through the same initBoot path as the main window;
 // it must follow a theme saved elsewhere via the app-wide settings-changed event.
 test("a booted window follows settings-changed to a new theme", async ({ page }) => {
-  await mountView(page, { view: "dashboard" });
+  await mountView(page, { view: "sessions" });
   await expect(page.locator("html")).toHaveAttribute("data-theme", "void");
 
   await fireEvent(page, "settings-changed", [{ theme: "gruvbox-light" }]);

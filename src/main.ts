@@ -19,7 +19,6 @@ import "./styles/toggle-switch.css";
 import "./styles/tables.css";
 import "./styles/misc-widgets.css";
 import "./styles/hook-modal.css";
-import "./styles/session-table.css";
 import "./styles/motion.css";
 
 import { mountRouter, registerView } from "./router";
@@ -110,12 +109,10 @@ function lazyView(loader: () => Promise<Record<string, unknown>>, fnName: string
 // as the registrations below, so the preload and the later visit share one module.
 const SIBLING_CHUNKS: ReadonlyArray<{ id: string; load: () => Promise<unknown> }> = [
   { id: "sessions", load: () => import("./views/sessions/sessions") },
-  { id: "dashboard", load: () => import("./views/dashboard/dashboard") },
   { id: "settings", load: () => import("./views/settings/settings") },
   { id: "history", load: () => import("./views/history/history") },
 ];
 
-registerView("dashboard", lazyView(() => import("./views/dashboard/dashboard"), "renderDashboard"));
 registerView("sessions", lazyView(() => import("./views/sessions/sessions"), "renderSessionsView"));
 // The phone's recorder (Android app, native ConductorVoice bridge) and its recordings list.
 registerView("voice", lazyView(() => import("./views/voice/voice"), "renderVoiceRecorder"));
@@ -124,7 +121,6 @@ registerView("history", lazyView(() => import("./views/history/history"), "rende
 registerView("schedule", lazyView(() => import("./views/schedule/schedule"), "renderScheduleView"));
 registerView("settings", lazyView(() => import("./views/settings/settings"), "renderSettingsView"));
 registerView("skill-detail", lazyView(() => import("./views/skill-detail/skill-detail"), "renderSkillDetailView"));
-registerView("skills", lazyView(() => import("./views/skills/skills"), "renderSkillsView"));
 registerView("settings-appearance", lazyView(() => import("./views/settings/subviews/appearance/appearance"), "renderAppearanceView"));
 registerView("settings-notifications", lazyView(() => import("./views/settings/subviews/notifications/notifications"), "renderNotificationsView"));
 registerView("settings-chat-defaults", lazyView(() => import("./views/settings/subviews/chat-defaults/chat-defaults"), "renderChatDefaultsView"));
@@ -331,7 +327,7 @@ if (detachedSessionId) {
     mountPhoneNav();
     installPhoneSwipe();
     initBackButton();
-    // Sibling screens' code (and the dashboard's data) loads while the app idles or the recorder is open.
+    // Sibling screens' code loads while the app idles or the recorder is open.
     installScreenPrefetch(SIBLING_CHUNKS);
     // After the token gate above: registering the push handle is an authed RPC.
     void import("./shared/native-push").then((m) => m.installNativePush());
@@ -340,20 +336,17 @@ if (detachedSessionId) {
   // The Chats window is the app's one desktop window, so the cross-window
   // jumps that used to land in the dashboard window (tray, overlay card, the
   // chat model picker's "Add account" link) route here, and its rail carries
-  // the way back to Chats from wherever they land.
+  // the way back to Chats from wherever they land. The Dashboard screen is gone:
+  // the tray and the overlay card land on Jarvis, which carries the usage dials.
   void window.__TAURI__?.event?.listen?.("navigate-to-dashboard", () => {
-    void (window as unknown as { navigateTo: (n: string) => Promise<void> }).navigateTo("dashboard");
+    void openJarvisSafely();
   });
   void window.__TAURI__?.event?.listen?.("navigate-to-settings-accounts", () => {
     void (window as unknown as { navigateTo: (n: string) => Promise<void> }).navigateTo("settings-accounts");
   });
-  // Show the dashboard focused on that account (an overlay card click).
-  void window.__TAURI__?.event?.listen?.("navigate-to-account", async (e: { payload: string }) => {
-    const accountId = e.payload;
-    if (!accountId) return;
-    const { focusDashboardAccount } = await import("./views/dashboard/dashboard");
-    focusDashboardAccount(accountId);
-    await (window as unknown as { navigateTo: (n: string) => Promise<void> }).navigateTo("dashboard");
+  // An overlay account card click.
+  void window.__TAURI__?.event?.listen?.("navigate-to-account", (e: { payload: string }) => {
+    if (e.payload) void openJarvisSafely();
   });
   if (isChatsWindow()) {
     mountAppRail();
@@ -363,9 +356,7 @@ if (detachedSessionId) {
     const navDrain = invoke<string | null>("take_pending_nav").then(async (nav) => {
       await applyPendingNav(nav, {
         navigateTo: (view) => (window as unknown as { navigateTo: (n: string) => Promise<void> }).navigateTo(view),
-        focusAccount: async (accountId) => {
-          (await import("./views/dashboard/dashboard")).focusDashboardAccount(accountId);
-        },
+        openJarvis: openJarvisSafely,
       });
       return !!nav;
     }).catch((err) => {
@@ -405,14 +396,6 @@ if (detachedSessionId) {
       if (view) showView(view);
       closeSidemenu();
     };
-  });
-
-  // Static legacy back buttons still present in index.html.
-  const graphBackBtn = document.getElementById("graphDetailBackBtn");
-  if (graphBackBtn) graphBackBtn.onclick = () => showView("dashboard");
-
-  document.querySelectorAll<HTMLElement>("#view-settings-sync .back-to-settings").forEach((btn) => {
-    btn.onclick = () => showView("settings");
   });
 
   setupScheduleMissedPopup();

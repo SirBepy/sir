@@ -16,7 +16,6 @@ import {
   wantsCounts,
   wantsContext,
   wantsTimer,
-  wantsDrain,
   wantsGit,
   withForcedAccountChip,
   withForcedModelEffortChip,
@@ -24,7 +23,6 @@ import {
   metaCache,
   countsCache,
   ctxStatusCache,
-  drainCache,
   type SessionCounts,
   type StatusbarOptions,
 } from "./session-statusbar-helpers";
@@ -48,7 +46,6 @@ import {
   type StatusbarPopovers,
   type ChipPopoverWireCtx,
 } from "./session-statusbar-popovers";
-import { DrainPopover } from "./drain-popover";
 import { AiTodosChip } from "./ai-todos-chip";
 import { ServersPopover } from "./servers-popover";
 import { ImagesPopover } from "./images-popover";
@@ -146,7 +143,6 @@ export class SessionStatusbar {
   private tally: ToolTallyRow;
 
   // Popover subsystems (each owns its own state, DOM, and event wiring).
-  private drainPopover = new DrainPopover();
   private aiTodosChip = new AiTodosChip();
   private serversPopover = new ServersPopover();
   /** Open AI-todo count for the phone sheet's Todos tile; null until the first read lands (or off the phone). */
@@ -284,7 +280,6 @@ export class SessionStatusbar {
     if (hasChip(rows, "ai_todos") && this.cwd) {
       void this.aiTodosChip.refresh(this.cwd, () => this.render(), this.mirrored ? this.sessionId : null);
     }
-    if (wantsDrain(rows)) void this.refreshDrain();
     if (hasChip(rows, "servers") && this.cwd && !this.serversTimer) this.startServersPoll();
   }
 
@@ -307,8 +302,6 @@ export class SessionStatusbar {
     if (cachedCounts) { this.counts = cachedCounts; this.countsLoaded = true; }
     const cachedCtx = ctxStatusCache.get(id);
     if (cachedCtx) this.ctxStatus = cachedCtx;
-    const cachedDrain = drainCache.get(id);
-    if (cachedDrain) this.drainPopover.drain = cachedDrain;
   }
 
   /** Servers are external processes with no event stream, so poll on a light
@@ -442,15 +435,6 @@ export class SessionStatusbar {
     });
   }
 
-  private async refreshDrain(): Promise<void> {
-    const sid = this.sessionId;
-    if (!sid) return;
-    await this.drainPopover.refresh(sid, () => this.render(), () => {
-      const anchor = this.container.querySelector<HTMLElement>(".sb-drain-btn");
-      if (anchor) this.drainPopover.open(anchor);
-    });
-  }
-
   updateMeta(meta: SessionMeta): void {
     const turnJustCompleted = !this.meta.hasUsage && meta.hasUsage;
     this.meta = meta;
@@ -460,7 +444,6 @@ export class SessionStatusbar {
     if (this.hostMachineId && this.hostAccountsFailed) void this.loadHostAccounts(this.hostMachineId);
     if (wantsCounts(this.rows)) void this.refreshCounts();
     if (wantsContext(this.rows)) void this.refreshContextStatus();
-    if (wantsDrain(this.rows)) void this.refreshDrain();
     // Re-resolve the live cwd too: the completed turn may have moved the AI
     // into (or out of) a worktree.
     if (turnJustCompleted && this.cwd) {
@@ -504,13 +487,10 @@ export class SessionStatusbar {
     this.counts = null;
     this.countsLoaded = false;
     this.ctxStatus = null;
-    this.drainPopover.drain = null;
-    this.drainPopover.close();
     this.seedSessionCaches(id);
     this.render();
     if (wantsCounts(this.rows)) void this.refreshCounts();
     if (wantsContext(this.rows)) void this.refreshContextStatus();
-    if (wantsDrain(this.rows)) void this.refreshDrain();
     // Fallback for fast turns that complete before the JS event-store listener
     // is set up (the live turn_usage event is dropped). Re-check after 3 s; by
     // then any fast turn is done and the JSONL is definitely flushed.
@@ -694,7 +674,6 @@ export class SessionStatusbar {
       animatedKeys: this.animatedKeys,
       renderToolChip: (tool, count, hideZero) => this.tally.renderChipFor(tool, count, hideZero),
       renderAiTodosChip: (cwd, animClass) => this.aiTodosChip.renderChip(cwd, animClass),
-      renderDrainChip: (animClass) => this.drainPopover.renderChip(animClass),
       renderServersChip: (cwd, animClass) => this.serversPopover.renderChip(cwd, animClass),
       renderImagesChip: (animClass) => this.imagesPopover.renderChip(animClass),
     };
@@ -706,7 +685,6 @@ export class SessionStatusbar {
     return {
       counts: this.counts,
       startedAt: this.startedAt,
-      drain: this.drainPopover.drain,
       toolTally: this.toolTally,
     };
   }
@@ -788,7 +766,6 @@ export class SessionStatusbar {
    *  both the wiring ctx below and this class's own closeChipPopovers(). */
   private popoverBundle(): StatusbarPopovers {
     return {
-      drainPopover: this.drainPopover,
       serversPopover: this.serversPopover,
       imagesPopover: this.imagesPopover,
       commitsPopover: this.commitsPopover,

@@ -1,3 +1,4 @@
+// Reviewed 2027-01-01 (old Dashboard screen, Skills list, token tracker UI and Usage card chart button removed; router default is Chats, harness default route is a blank view): what this spec asserts is unchanged, run after it and passing except the cases red on untouched HEAD (feed-blockers, chat-dashboard, feed-rodge, continue-plan doors).
 // asserts: src/views/sessions/chats-by-project.ts, src/views/sessions/chats-by-project.css, src/views/sessions/mobile-header-merge.ts, src/views/sessions/when-done-chip.ts
 import { test, expect, type Page } from "@playwright/test";
 import { capture, mountView, mountViewPhone, sessionInstance, SESSIONS_BASE_INVOKE } from "./harness";

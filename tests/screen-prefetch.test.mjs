@@ -1,26 +1,15 @@
 // @vitest-environment jsdom
 
 // asserts: src/shared/screen-prefetch.ts
-// asserts: src/views/dashboard/dashboard-reads.ts
-// The phone preloads sibling screens' code and data on idle and from the recorder, quietly.
+// The phone preloads sibling screens' code on idle and from the recorder, quietly.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const calls = [];
-vi.mock("../src/shared/api.ts", () => ({
-  api: {
-    listAccounts: (o) => { calls.push(["list_accounts", o]); return Promise.resolve([{ id: "a" }]); },
-    getUsageMap: (o) => { calls.push(["get_usage_map", o]); return Promise.resolve({}); },
-    getAuthStateMap: (o) => { calls.push(["get_auth_state_map", o]); return Promise.resolve({}); },
-  },
-}));
-
 const {
-  warmSiblingScreens, installScreenPrefetch, noteRecorderOpened, dataSteps, prefetchAllowed,
+  warmSiblingScreens, installScreenPrefetch, noteRecorderOpened, prefetchAllowed,
   setPrefetchEnvForTest, setPrefetchStepsForTest,
 } = await import("../src/shared/screen-prefetch.ts");
-const { setViewCacheClock, peekView } = await import("../src/shared/view-cache.ts");
-const { DASH_DATA_KEY } = await import("../src/views/dashboard/dashboard-reads.ts");
+const { setViewCacheClock } = await import("../src/shared/view-cache.ts");
 
 let idleFns;
 let flags;
@@ -35,7 +24,6 @@ const env = () => ({
 
 beforeEach(() => {
   delete window.__TAURI__;
-  calls.length = 0;
   idleFns = [];
   flags = { online: true, visible: true, saveData: false, lowPower: false };
   setViewCacheClock(() => 1_000);
@@ -54,7 +42,7 @@ describe("screen prefetch", () => {
     expect(loads.a).not.toHaveBeenCalled();
     expect(idleFns).toHaveLength(1);
     idleFns[0]();
-    await vi.waitFor(() => expect(peekView(DASH_DATA_KEY)).toBeTruthy());
+    await vi.waitFor(() => expect(loads.b).toHaveBeenCalledTimes(1));
     expect(loads.a).toHaveBeenCalledTimes(1);
     expect(loads.b).toHaveBeenCalledTimes(1);
     undo();
@@ -64,20 +52,12 @@ describe("screen prefetch", () => {
     const { loads, list } = chunks();
     const undo = installScreenPrefetch(list);
     noteRecorderOpened();
-    await vi.waitFor(() => expect(peekView(DASH_DATA_KEY)).toBeTruthy());
+    await vi.waitFor(() => expect(loads.b).toHaveBeenCalledTimes(1));
     expect(loads.a).toHaveBeenCalledTimes(1);
     undo();
   });
 
-  it("reads the dashboard data flagged background, so the Waiting strip never shows", async () => {
-    await warmSiblingScreens();
-    setPrefetchStepsForTest(dataSteps());
-    await warmSiblingScreens();
-    expect(calls.map((c) => c[0]).sort()).toEqual(["get_auth_state_map", "get_usage_map", "list_accounts"]);
-    for (const [, opts] of calls) expect(opts).toEqual({ background: true });
-  });
-
-  it("does not fetch twice: chunks once, fresh data not re-read, a concurrent pass is ignored", async () => {
+  it("does not load twice: chunks once, a concurrent pass is ignored", async () => {
     const { loads, list } = chunks();
     const undo = installScreenPrefetch(list);
     const first = warmSiblingScreens();
@@ -86,7 +66,6 @@ describe("screen prefetch", () => {
     await warmSiblingScreens();
     expect(loads.a).toHaveBeenCalledTimes(1);
     expect(loads.b).toHaveBeenCalledTimes(1);
-    expect(calls.filter((c) => c[0] === "list_accounts")).toHaveLength(1);
     undo();
   });
 
@@ -115,7 +94,6 @@ describe("screen prefetch", () => {
     expect(prefetchAllowed()).toBe(false);
     await warmSiblingScreens();
     expect(loads.a).not.toHaveBeenCalled();
-    expect(calls).toHaveLength(0);
     undo();
   });
 

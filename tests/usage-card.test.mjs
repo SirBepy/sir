@@ -12,7 +12,6 @@ vi.mock("../src/shared/api.ts", () => ({
     refreshUsageLive: vi.fn(),
   },
 }));
-vi.mock("../src/shared/navigation.ts", () => ({ showView: vi.fn() }));
 
 import { api } from "../src/shared/api.ts";
 import { UsageCard } from "../src/views/sessions/chat-dashboard/usage-card.ts";

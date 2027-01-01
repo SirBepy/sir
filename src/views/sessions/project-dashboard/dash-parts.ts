@@ -3,7 +3,6 @@ import { html, nothing, type TemplateResult } from "lit-html";
 import { ifDefined } from "lit-html/directives/if-defined.js";
 import { sameCwd, type ReportsTab } from "./format";
 import type { DashboardHistory, DashSnapshot, DashTodo, RepoRef } from "./types";
-import type { UsageState } from "./dash-usage";
 import "./dash-chart.css";
 
 /** How far back a chart card looks. */
@@ -65,7 +64,6 @@ export interface DashActions {
   setPage(key: string, page: number): void;
   /** Full-size view of the Reports card's current tab. */
   openReportsModal(): void;
-  setUsageRange(range: DashRange): void;
   setTodoRange(range: DashRange): void;
 }
 
@@ -76,7 +74,6 @@ export type DashMode = "draft" | "page";
 export interface DashCtx {
   mode: DashMode;
   snap: DashSnapshot;
-  usage: UsageState;
   /** The Todos chart's range; unset reads as 30d. */
   todoRange?: DashRange;
   history: DashboardHistory | null;

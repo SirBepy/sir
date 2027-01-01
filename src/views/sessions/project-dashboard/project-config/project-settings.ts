@@ -9,6 +9,7 @@ import { renderGroupSources } from "./group-source";
 import { refreshRepoGroups } from "../../../../shared/repo-groups";
 import { renderPaymentGroupRow } from "./payment-group-row";
 import "../../../../shared/cc-select/cc-select";
+import "../../../../shared/kebab-menu.css"; // styles the payment-group menu's .menu-popover/.menu-item
 import "./project-settings.css";
 import { APP_NAME } from "../../../../shared/app-name";
 

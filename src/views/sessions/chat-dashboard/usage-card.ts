@@ -1,6 +1,6 @@
 // The Jarvis chat's Usage card (agreed pictures docs/design/jarvis-home/4-usage-spot.png,
 // 1-desktop-all-projects.png, 5-desktop-loading.png): the tray's dials, one per subscription, grouped by provider with
-// its name, the reset popup on hover, and a chart button that opens the Dashboard view (the full usage page). On the
+// its name, and the reset popup on hover. On the
 // phone it is the Dashboard page's only card (docs/design/phone-tabs/). The figures come from the window's shared
 // usage source (usage-source.ts).
 // Owns its DOM inside the zone's `.ug-host` and patches it in place: a poll swaps only the dials whose figures
@@ -10,7 +10,6 @@ import "./usage-card.css";
 import "../../overlay/overlay.css";
 import { api } from "../../../shared/api";
 import { getSettings } from "../../../shared/state";
-import { showView } from "../../../shared/navigation";
 import { cellHtml, tickOverlayResetPopups } from "../../../shared/usage-dial";
 import { usageSource, type UsageSnapshot } from "../usage-source";
 import { dialGroupsHtml, patchDials } from "../usage-dials";
@@ -90,10 +89,6 @@ export class UsageCard {
 
   private onClick(e: MouseEvent): void {
     const target = e.target as HTMLElement | null;
-    if (target?.closest(".ug-open")) {
-      showView("dashboard");
-      return;
-    }
     // A dial: reads that account's figures again now, as a click on the tray's dial does.
     const cell = target?.closest<HTMLElement>(".oc-cell[data-acc-id]");
     const id = cell?.dataset["accId"];

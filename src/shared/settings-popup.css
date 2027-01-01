@@ -146,17 +146,14 @@
 }
 .sp-card .view { min-height: 0; }
 
-/* The X and the back arrow sit in the view header's row: header padding 14px
-   puts its 36px controls at top 14, and 16px in from each side. */
-.settings-popup-close,
-.settings-popup-back {
+/* The X sits in the view header's row: header padding 14px puts its 36px
+   control at top 14, and 16px in from the right. */
+.settings-popup-close {
   position: absolute;
   top: 14px;
+  right: 16px;
   z-index: 3;
 }
-.settings-popup-close { right: 16px; }
-.settings-popup-back { left: 16px; }
-.settings-popup-back[hidden] { display: none; }
 
 /* Every section's header row is as tall as one holding a 36px control, so the X
    centres on the title whether or not the section has a control of its own. The
@@ -173,11 +170,6 @@
 /* The section list is the way between sections, so a back arrow that only leads
    to the Settings root goes; one that leads to a section's own parent page stays. */
 .sp-card .back-to-settings[data-back-to="settings"] { display: none; }
-
-/* Skills shows the page's own Back in its header's left slot. */
-.sp-card[data-view="skills"] .view-header {
-  padding-left: calc(16px + var(--control-h) + 12px);
-}
 
 /* Sections read as a page, not a centred column: the body starts at the title's
    edge and keeps to a readable width. */

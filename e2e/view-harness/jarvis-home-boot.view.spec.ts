@@ -1,3 +1,4 @@
+// Reviewed 2027-01-01 (old Dashboard screen, Skills list, token tracker UI and Usage card chart button removed; router default is Chats, harness default route is a blank view): what this spec asserts is unchanged, run after it and passing except the cases red on untouched HEAD (feed-blockers, chat-dashboard, feed-rodge, continue-plan doors).
 // asserts: src/main.ts, src/boot/pending-nav.ts, src/boot/chats-window-messaging.ts, src/views/sessions/open-jarvis.ts, src/shared/open-jarvis-safely.ts
 import { test, expect } from "@playwright/test";
 import { bootChatsWindow } from "./visual-review-scenes";

@@ -5,8 +5,7 @@
 import { getActiveView, showView } from "./navigation";
 import { closeSettingsPopup, isSettingsPopupOpen } from "./settings-popup";
 
-/** The view the detail screen was opened from. The Skills list has no entry
- *  point of its own, so Back returns here instead of to that list. */
+/** The view the detail screen was opened from, so Back returns there. */
 let cameFrom: string | null = null;
 
 export function openSkillDetail(skill: string): void {
@@ -23,5 +22,5 @@ export function leaveSkillDetail(): void {
     closeSettingsPopup();
     return;
   }
-  showView(cameFrom && cameFrom !== "skill-detail" ? cameFrom : "dashboard");
+  showView(cameFrom && cameFrom !== "skill-detail" ? cameFrom : "sessions");
 }

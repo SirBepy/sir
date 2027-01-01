@@ -1,7 +1,6 @@
 // The Chats window's right-hand rail, global half. The window is the app's one
 // desktop window and it has no top bar, so this is the desktop's menu: Jarvis (the
-// home, and the way back to it), Schedule and Settings. The Dashboard has no entry:
-// the Usage card's chart button on Jarvis opens it (Joe's Jarvis home design).
+// home, and the way back to it), Schedule and Settings.
 // Below them a status slot holds what must stay in sight, the when-done countdown.
 //
 // One rail, two homes: while a chat's split strip is on screen the global group
@@ -28,15 +27,15 @@ const GLOBAL_ENTRIES = [
 
 /** Which rail entry a router view lights up. Settings subpages and the
  *  skill detail pages hang off Settings; History hangs off Chats.
- *  In the Chats window Dashboard and Schedule are a side panel of the Chats
+ *  In the Chats window Schedule is a side panel of the Chats
  *  view, not router views, so on Chats the open panel is what lights up. */
 export function railActiveFor(view: string): string | null {
   // The Settings popup sits over any view, and is what the user is looking at.
   if (isSettingsPopupOpen()) return "settings";
   if (view === "sessions") return getGlobalPanel() ?? "sessions";
-  if (view === "dashboard" || view === "schedule") return view;
+  if (view === "schedule") return view;
   if (view === "settings" || view.startsWith("settings-")) return "settings";
-  if (view === "skills" || view === "skill-detail") return "settings";
+  if (view === "skill-detail") return "settings";
   if (view === "sessions" || view === "history") return "sessions";
   return null;
 }
