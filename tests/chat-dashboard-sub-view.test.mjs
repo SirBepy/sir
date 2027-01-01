@@ -132,6 +132,13 @@ describe("Checks", () => {
     expect(checkLabel('pnpm vitest run -t "a > b" > out.log')).toBe('pnpm vitest run -t "a > b"');
   });
 
+  it("never reads a runner word inside a quoted argument as a chained check", () => {
+    const c = chat().joe("go")
+      .tool("Bash", { command: 'git commit -m "fix; cargo test"' })
+      .tool("Bash", { command: "git commit -m 'a && pnpm test'" });
+    expect(deriveChecksOf(c.r.messages)).toBeNull();
+  });
+
   it("skips a call a nested agent made and shows only the newest six lines", () => {
     let c = chat().joe("go");
     for (let i = 0; i < 8; i++) c = c.tool("Bash", { command: `pnpm vitest run f${i}` });

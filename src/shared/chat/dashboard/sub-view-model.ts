@@ -48,7 +48,8 @@ export function checkLabel(command: string): string {
 /** Whether a command is a check: a runner starts one of its chained parts (after env assignments or a launcher), so
  *  `cd x && cargo fmt && cargo test` is one, while `git commit -m "fix tsc errors"` or `rg vitest src` is not. */
 function isCheck(label: string): boolean {
-  return label.split(/\s*(?:&&|\|\||[;|])\s*/).some((part) => CHECK_RE.test(part.replace(/^\(\s*/, "")));
+  // Quoted text is blanked first: `git commit -m "fix; cargo test"` is one git part, not a cargo test after a `;`.
+  return label.replace(/"[^"]*"|'[^']*'/g, '""').split(/\s*(?:&&|\|\||[;|])\s*/).some((part) => CHECK_RE.test(part.replace(/^\(\s*/, "")));
 }
 
 /** Every check the chat ran, newest first; one line per command, so a rerun replaces its earlier result. A check with no
