@@ -2,20 +2,40 @@ use serde::{Deserialize, Serialize};
 use super::session_end::EndReason;
 use crate::sessions::kinds::InstanceKind;
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, ts_rs::TS)]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq, ts_rs::TS)]
 #[serde(tag = "kind", content = "value", rename_all = "lowercase")]
 #[ts(export_to = "../../src/types/ipc.generated.ts")]
 pub enum Avatar {
     Emoji(String),
     Image(std::path::PathBuf),
-    /// Also what any other `kind` reads as, so a settings file written by a build with a
-    /// retired avatar kind (the removed characters) still opens. Must stay last.
-    #[serde(other)]
+    /// Also what any other `kind` reads as (see the Deserialize impl).
     None,
 }
 
 impl Default for Avatar {
     fn default() -> Self { Avatar::None }
+}
+
+// Hand-written because `#[serde(other)]` on an adjacently tagged enum still tries to
+// read the `value` into the unit variant and fails, so a settings file written while a
+// retired kind existed (`{"kind":"character","value":"peon"}`) would fail to load as a
+// whole. Any kind other than emoji and image reads as None.
+impl<'de> Deserialize<'de> for Avatar {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Raw {
+            kind: String,
+            #[serde(default)]
+            value: Option<serde_json::Value>,
+        }
+        let raw = Raw::deserialize(d)?;
+        let value = |what: &str| raw.value.clone().ok_or_else(|| serde::de::Error::custom(format!("avatar {what} has no value")));
+        match raw.kind.as_str() {
+            "emoji" => serde_json::from_value(value("emoji")?).map(Avatar::Emoji).map_err(serde::de::Error::custom),
+            "image" => serde_json::from_value(value("image")?).map(Avatar::Image).map_err(serde::de::Error::custom),
+            _ => Ok(Avatar::None),
+        }
+    }
 }
 
 /// One project-listed MCP server: the name becomes the `mcp__<name>__` tool
@@ -720,6 +740,15 @@ mod tests {
     fn a_retired_avatar_kind_reads_as_none() {
         let back: Avatar = serde_json::from_str(r#"{"kind":"character","value":"peon"}"#).unwrap();
         assert_eq!(back, Avatar::None);
+    }
+
+    #[test]
+    fn avatar_none_and_image_round_trip() {
+        for a in [Avatar::None, Avatar::Image("C:/x/icon.png".into())] {
+            let back: Avatar = serde_json::from_str(&serde_json::to_string(&a).unwrap()).unwrap();
+            assert_eq!(back, a);
+        }
+        assert!(serde_json::from_str::<Avatar>(r#"{"kind":"emoji"}"#).is_err(), "a known kind still needs its value");
     }
 
     #[test]
