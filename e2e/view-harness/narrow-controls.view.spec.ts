@@ -103,3 +103,5 @@ test.describe("narrow window with a finger", () => {
 
 // Reviewed 2026-12-29 (Jarvis's box lists projects on @, a new project picker row in the caret popup): what this spec asserts is unchanged, run after the change.
 // Reviewed 2026-12-31 (another project's permission and secret cards on the Jarvis Feed answer in place: AskPick kind permission or secret, a masked secret field, feed-yesno.css strip rules): what this spec asserts is unchanged, run after the change; failures that remain here (feed-blockers:288, feed-faces phone :208) reproduce on pristine HEAD.
+
+// Reviewed for the phone's three tabs and no bottom bar or header dials (2026-12-31): contract holds.

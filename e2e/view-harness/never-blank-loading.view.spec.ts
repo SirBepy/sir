@@ -78,7 +78,8 @@ test.describe("the phone never boots to a blank screen", () => {
     await page.locator("#session-pane .session-composer").waitFor();
     await expect(skeleton(page).first()).toBeVisible();
     await expect(skeleton(page)).toHaveCount(4);
-    await expect(page.locator("#session-pane .cdp-empty").first()).toBeHidden();
+    // The Dashboard page to its left has its own "Nothing here yet." on a project chat; the Feed page is the one that loads.
+    await expect(page.locator('#session-pane .cdp-page[data-key="feed"] .cdp-empty')).toBeHidden();
     await expect(verdicts(page)).toHaveCount(0);
     await page.waitForTimeout(500);
     await capture(page.locator("#session-pane"), "never-blank-phone-needs-you-loading");

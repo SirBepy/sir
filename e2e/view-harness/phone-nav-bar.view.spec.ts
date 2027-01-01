@@ -273,3 +273,4 @@ test.describe("view-harness / the phone's bottom navigation bar", () => {
 // Reviewed 2026-12-30 (pc-2095: Jarvis's phone header gets a mic in its lead slot only where the Android voice bridge exists; phone-nav's recorder paint moved to a shared helper): nothing this spec asserts changed (fixtures reviewed, not run: another chat held the Playwright lock).
 
 // Reviewed 2027-01-01 (Power & startup is desktop-only and draws no Gaming toggle; remote-access uses the shared escapeHtml): nothing this spec asserts changed.
+// Reviewed for the phone's three tabs and no bottom bar or header dials (2026-12-31): contract holds.

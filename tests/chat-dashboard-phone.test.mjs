@@ -2,7 +2,8 @@
 // asserts: src/views/sessions/chat-dashboard/chat-dashboard.ts, src/views/sessions/chat-dashboard/phone-pages.ts, src/views/sessions/chat-dashboard/chat-view-pref.ts, src/shared/chat/dashboard/phone-counts.ts
 
 // A main chat on the phone draws the dashboard as two swipe pages: the left
-// column on Needs you (the one it opens on) and the right column on Progress. The
+// column on Feed (the one it opens on) and the right column on Progress. Jarvis's
+// chat has a third, Dashboard, before them (its usage dials, Joe 2026-12-31). The
 // transcript is not a page: the status icon in the message box opens it as the chat
 // sheet, and Android Back closes it. Any other chat keeps Messages.
 
@@ -58,7 +59,7 @@ const classes = (el) => [...el.children].map((c) => c.classList[0]);
 const tab = (pane, label) => [...pane.querySelectorAll(".cdp-tab")].find((t) => t.textContent.startsWith(label));
 
 describe("phone dashboard pages", () => {
-  it("puts the two columns on their own pages, opening on Needs you, and the transcript in the chat sheet", () => {
+  it("puts the two columns on their own pages, opening on Feed, and the transcript in the chat sheet", () => {
     const { pane, r } = mountPane();
     attachChatDashboard(pane, r);
     expect(pane.getAttribute("data-chat-view")).toBe("pages");
@@ -69,11 +70,41 @@ describe("phone dashboard pages", () => {
     expect(pane.querySelector(".composer-shell .cs-ib")).not.toBeNull();
     expect(pane.hasAttribute("data-chat-sheet")).toBe(true);
     const pages = [...pane.querySelectorAll(".cdp-col")];
-    expect(pages.map((p) => p.querySelector(".cdash-col").classList[1])).toEqual(["cdash-left", "cdash-right"]);
-    expect(pages.map((p) => p.dataset.page)).toEqual(["0", "1"]);
-    expect(pane.querySelectorAll(".cdp-tab")).toHaveLength(2);
+    expect(pages.map((p) => p.querySelector(".cdash-col").classList[1])).toEqual(["cdash-dash", "cdash-left", "cdash-right"]);
+    expect(pages.map((p) => p.dataset.page)).toEqual(["0", "1", "2"]);
+    expect(pane.querySelectorAll(".cdp-tab")).toHaveLength(3);
     expect(tab(pane, "Chat")).toBeUndefined();
-    expect(tab(pane, "Needs you").getAttribute("aria-selected")).toBe("true");
+    expect(tab(pane, "Feed").getAttribute("aria-selected")).toBe("true");
+    expect(tab(pane, "Needs you")).toBeUndefined();
+    // A project's main chat has the Dashboard page too, with nothing on it yet.
+    expect(tab(pane, "Dashboard")).not.toBeUndefined();
+    expect(pane.querySelector('.cdp-page[data-key="dashboard"] .cdash-dash').children).toHaveLength(0);
+    expect(pane.querySelector('[data-zone="usage"]')).toBeNull();
+  });
+
+  it("puts the usage card on Jarvis's Dashboard page, and still opens on Feed", () => {
+    state.sessions = [{ session_id: MAIN, jarvis: true }, sub];
+    const { pane, r } = mountPane();
+    attachChatDashboard(pane, r);
+    expect([...pane.querySelectorAll(".cdp-tab")].map((t) => t.dataset.key)).toEqual(["dashboard", "feed", "progress"]);
+    expect([...pane.querySelectorAll(".cdp-tab")].map((t) => t.firstChild.textContent)).toEqual(["Dashboard", "Feed", "Progress"]);
+    const pages = [...pane.querySelectorAll(".cdp-col")];
+    expect(pages.map((p) => p.dataset.key)).toEqual(["dashboard", "feed", "progress"]);
+    expect(pages.map((p) => p.dataset.page)).toEqual(["0", "1", "2"]);
+    expect(pages[0].querySelector(".cdash-dash")).not.toBeNull();
+    expect(pages[0].querySelector('[data-zone="usage"]')).not.toBeNull();
+    expect(tab(pane, "Feed").getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("draws the usage card on the Dashboard page when the chat list only later names the open chat Jarvis", async () => {
+    const { pane, r } = mountPane();
+    attachChatDashboard(pane, r);
+    expect(pane.querySelector('[data-zone="usage"]')).toBeNull();
+    state.sessions = [{ session_id: MAIN, jarvis: true }, sub];
+    chatDashboardSessionsChanged();
+    await settled(() => expect(pane.querySelector('.cdp-page[data-key="dashboard"] [data-zone="usage"]')).not.toBeNull());
+    expect(pane.querySelectorAll(".cdp-body")).toHaveLength(1);
+    expect(tab(pane, "Feed").getAttribute("aria-selected")).toBe("true");
   });
 
   it("opens the chat sheet from the status icon and closes it on Android Back, leaving the pages as they were", () => {
@@ -112,10 +143,10 @@ describe("phone dashboard pages", () => {
     expect(tab(pane, "Progress").getAttribute("aria-selected")).toBe("true");
   });
 
-  it("counts what waits on Joe on Needs you and the working subs on Progress, and shows no zero", async () => {
+  it("counts what waits on Joe on Feed and the working subs on Progress, and shows no zero", async () => {
     const { pane, r } = mountPane();
     attachChatDashboard(pane, r);
-    const needs = () => tab(pane, "Needs you").querySelector(".cdp-count");
+    const needs = () => tab(pane, "Feed").querySelector(".cdp-count");
     expect(needs().hidden).toBe(true);
     for (const ev of [userEvent("hi"), ...send({ kind: "answer", verdict: "Yes", text: "it works" })]) r.handleEvent(ev);
     await settled(() => expect(pane.querySelector(".cdash-left .fd-row")).not.toBeNull());

@@ -289,3 +289,89 @@ body.scanning .shell {
   color: var(--text-dim);
   margin-top: 8px;
 }
+
+/* The start-up estimate (app.js, connect-eta.js): a line, and a thin bar while the wait is still inside the usual
+   time. The bar's fill moves by transform so a tick never lays anything out. */
+.connecting-eta {
+  margin: 0;
+  max-width: 280px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+
+.connecting-eta[hidden],
+.connecting-bar[hidden],
+.connecting-open[hidden] {
+  display: none;
+}
+
+.connecting-bar {
+  width: 200px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.connecting-bar span {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: var(--accent);
+  transform-origin: left center;
+  transform: scaleX(var(--eta-fraction, 0));
+  transition: transform 1s linear;
+}
+
+/* Ready while Joe was recording: the one way on. */
+.connecting-open {
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 0 28px;
+}
+
+/* The recorder's way in, top left (Joe 2026-12-31). A recording that runs behind this screen shows on it. */
+.connecting-voice {
+  position: absolute;
+  top: max(12px, var(--inset-top));
+  left: 12px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--text-dim);
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.15s ease, background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.connecting-voice:active {
+  transform: scale(0.95);
+}
+
+.connecting-voice.is-recording {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.connecting-voice.is-recording i {
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+.connecting-voice:focus-visible,
+.connecting-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.connecting-screen.is-pairing .connecting-voice {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .connecting-bar span {
+    transition: none;
+  }
+
+  .connecting-voice.is-recording i {
+    animation: none;
+  }
+}

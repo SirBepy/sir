@@ -4,7 +4,8 @@
   --warn: #e0a24f;
   --accent-soft: rgba(157, 125, 252, 0.14);
   --surface-alt: #242334;
-  --nav-h: calc(84px + var(--inset-bottom));
+  /* What the recorder keeps clear under it for the PC strip, so the record button never moves when the strip comes or goes. */
+  --bar-h: calc(108px + var(--inset-bottom));
 }
 
 .voice-screen {
@@ -37,9 +38,9 @@
   }
 }
 
-/* The recorder makes room for the bar; the list (no bar) gets the full height back. */
+/* The recorder makes room for the PC strip; the list (no strip) gets the full height back. */
 .voice-screen[data-view="recorder"] .v-view {
-  padding-bottom: var(--nav-h);
+  padding-bottom: var(--bar-h);
 }
 
 .v-view[hidden] {
@@ -372,26 +373,23 @@ i[data-ph] svg {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .vnav-btn.is-recording i {
-    animation: none;
-  }
-
   .v-view {
     animation: none;
   }
 
-  .vnav {
+  .v-bar {
     transform: none;
     transition: opacity 0.15s ease, visibility 0s linear 0.15s;
   }
 
-  .vnav.is-open {
+  .v-bar.is-open {
     transition: opacity 0.15s ease;
   }
 }
 
-/* The bottom bar: the Sir page's phone bar (src/shared/phone-nav.css), same sizes, look and slide. */
-.vnav {
+/* The PC strip under the recorder: it slides up when the recorder is the screen and away with it. It is a status
+   strip, never navigation: the only place it leads is Open Sir, once the PC is reachable. */
+.v-bar {
   position: fixed;
   left: 0;
   right: 0;
@@ -417,7 +415,7 @@ i[data-ph] svg {
     visibility 0s linear 0.26s;
 }
 
-.vnav.is-open {
+.v-bar.is-open {
   opacity: 1;
   transform: none;
   visibility: visible;
@@ -427,62 +425,6 @@ i[data-ph] svg {
     opacity 0.18s ease;
 }
 
-.vnav-btn {
-  display: grid;
-  place-items: center;
-  height: 62px;
-  padding: 0;
-  font-size: 25px;
-  font-weight: 400;
-  color: var(--text);
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  -webkit-tap-highlight-color: transparent;
-  transition: transform 0.15s ease, background 0.15s ease, color 0.15s ease;
-}
-
-.vnav-btn:active {
-  opacity: 1;
-  transform: scale(0.97);
-}
-
-.vnav-btn.is-on {
-  background: color-mix(in srgb, var(--text) 16%, var(--surface-alt));
-  cursor: default;
-}
-
-.vnav-btn.is-recording {
-  border-color: var(--danger);
-  color: var(--danger);
-}
-
-.vnav-btn.is-recording i {
-  animation: pulse 1.6s ease-in-out infinite;
-}
-
-.voice-toast {
-  position: fixed;
-  left: 50%;
-  bottom: calc(var(--nav-h) + 64px);
-  z-index: 14;
-  margin: 0;
-  max-width: min(320px, 86vw);
-  transform: translateX(-50%);
-  padding: 10px 14px;
-  font-size: 13px;
-  text-align: center;
-  color: var(--text);
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-}
-
-.voice-toast[hidden] {
-  display: none;
-}
-
-/* The PC-offline bar: same footprint and slide as the bottom bar, which it replaces. */
 .pc-bar {
   display: flex;
   flex-direction: column;
@@ -511,6 +453,21 @@ i[data-ph] svg {
   background: var(--text-dim);
 }
 
+.pc-bar[data-pc="connecting"] .pc-bar-text b {
+  background: var(--warn);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+.pc-bar[data-pc="online"] .pc-bar-text b {
+  background: var(--ok);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pc-bar[data-pc="connecting"] .pc-bar-text b {
+    animation: none;
+  }
+}
+
 .pc-bar-actions {
   display: grid;
   grid-auto-flow: column;
@@ -531,4 +488,20 @@ i[data-ph] svg {
 
 .pc-bar-btn[hidden] {
   display: none;
+}
+
+.pc-bar-btn {
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+
+.pc-bar-btn:active {
+  transform: scale(0.97);
+}
+
+/* Open Sir is the one thing on the strip that leaves the recorder, so it carries the accent. */
+.pc-bar-primary {
+  color: #16151f;
+  background: var(--accent);
+  border-color: var(--accent);
 }

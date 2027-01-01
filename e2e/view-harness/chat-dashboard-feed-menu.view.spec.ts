@@ -390,8 +390,8 @@ test.describe("Feed round 7 on a phone", () => {
     const open = (await row.boundingBox())!;
     expect(Math.round(box.x - open.x)).toBe(76);
     await capture(page, "feed-swipe-left-open-phone");
-    // The page behind did not scroll sideways: the card took the gesture.
-    expect(await page.locator("#session-pane .cdp-scroller").evaluate((el) => Math.round((el.scrollLeft / el.clientWidth) * 100) / 100)).toBe(0);
+    // The page behind did not scroll sideways: the card took the gesture, so the pages still stand on Feed, the second of three.
+    expect(await page.locator("#session-pane .cdp-scroller").evaluate((el) => Math.round((el.scrollLeft / el.clientWidth) * 100) / 100)).toBe(1);
     // A press on a card whose action is open only shuts it; it does not open the card.
     await finger(page, row, { x: 120, y: 10 }, false);
     await expect(item).not.toHaveClass(/is-swiped/);

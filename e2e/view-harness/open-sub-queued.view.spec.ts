@@ -117,7 +117,7 @@ test.describe("A queued sub, phone", () => {
     await mountViewPhone(page, { view: "sessions", invoke: invokeFor() });
     await openChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
-    await page.locator('#session-pane .cdp-tab[data-page="1"]').tap();
+    await page.locator('#session-pane .cdp-tab[data-key="progress"]').tap();
     await plan(page).locator(".pf-list").waitFor();
     await page.waitForTimeout(600);
     await row(page, QUEUEK).tap();

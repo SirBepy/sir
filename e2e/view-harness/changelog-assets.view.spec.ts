@@ -3146,7 +3146,7 @@ test.describe("0.2.188 @changelog-assets", () => {
     test("0.2.188 The phone's Jarvis Feed shows every project's cards with their icons", async ({ page }) => {
       const tiny = (id: string, sid: string, q: string) => ({ id, event: "question-requested", ts: 0, payload: { session_id: sid, tiny: true, kind: "yes_no", questions: [{ question: q }] } });
       await openJarvis(page, "phone", { icons: true, invoke: { list_pending_prompts: [tiny("t-rg", "rg1", "Import the 14 mail ids?"), tiny("t-cc", "cc3", "Ship the Projects card?"), tiny("t-st", "st1", "Use the fallback font?")] } });
-      await page.locator('.cdp-tab[data-page="0"]').tap();
+      await page.locator('.cdp-tab[data-key="feed"]').tap();
       await page.locator("#session-pane .fd-row").filter({ hasText: "Import the 14 mail ids?" }).waitFor();
       await page.waitForTimeout(800);
       await hideBanner(page);

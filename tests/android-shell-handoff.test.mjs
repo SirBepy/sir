@@ -1,7 +1,7 @@
 // asserts: android/src/handoff-view.js
-// The Android shell's bar hands the tapped tab to the daemon-served app as #<view>, and its
-// automatic handoff (no tap) adds none. android/src has no bundler, so the script is
-// evaluated the way the page loads it.
+// The Android shell has no bottom bar, so every handoff to the daemon-served app lands on the app's default
+// screen and carries only the shell version. android/src has no bundler, so the script is evaluated the way
+// the page loads it.
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
@@ -16,34 +16,36 @@ function loadHandoffView() {
 }
 
 describe("shell handoff view", () => {
-  const { viewForTab, handoffUrl } = loadHandoffView();
+  const { handoffUrl } = loadHandoffView();
 
-  it("maps each tab of the shell bar to the app's router view", () => {
-    expect(viewForTab("chats")).toBe("sessions");
-    expect(viewForTab("dash")).toBe("dashboard");
-    expect(viewForTab("settings")).toBe("settings");
-  });
-
-  it("gives no view for Jarvis, the recorder itself or a name that is not a tab", () => {
-    for (const key of ["jarvis", "voice", "x", "", undefined, "__proto__", "toString"]) {
-      expect(viewForTab(key)).toBeNull();
-    }
-  });
-
-  it("puts the tapped view in the hash and keeps the shell version and the pair code", () => {
-    const url = handoffUrl("http://127.0.0.1:27184/?pair=ABC", "0.2.172", "dashboard");
-    expect(url).toBe("http://127.0.0.1:27184/?pair=ABC&shellv=0.2.172#dashboard");
-  });
-
-  it("adds no hash for an automatic handoff, so the app lands on its default screen", () => {
+  it("keeps the shell version and the pair code and adds no hash, so the app lands on its default screen", () => {
+    expect(handoffUrl("http://127.0.0.1:27184/?pair=ABC", "0.2.172")).toBe("http://127.0.0.1:27184/?pair=ABC&shellv=0.2.172");
     expect(handoffUrl("http://127.0.0.1:27184/", "0.2.172")).toBe("http://127.0.0.1:27184/?shellv=0.2.172");
-    expect(handoffUrl("https://pc.ts.net/", null, null)).toBe("https://pc.ts.net/");
+    expect(handoffUrl("https://pc.ts.net/", null)).toBe("https://pc.ts.net/");
   });
 
-  it("is what the shell page and its bar actually call", () => {
-    expect(read("android/src/index.html")).toMatch(/handoff-view\.js[\s\S]*voice\.js[\s\S]*app\.js/);
-    expect(read("android/src/app.js")).toContain("HandoffView.handoffUrl(url, version, view)");
-    expect(read("android/src/voice.js")).toMatch(/go\(window\.HandoffView\.viewForTab\(key\)/);
+  it("is what the shell page calls, and no tab picker is left to hand a view over", () => {
+    expect(read("android/src/index.html")).toMatch(/handoff-view\.js[\s\S]*connect-eta\.js[\s\S]*voice\.js[\s\S]*app\.js/);
+    expect(read("android/src/app.js")).toContain("HandoffView.handoffUrl(url, version)");
+    expect(read("android/src/voice.js")).not.toContain("viewForTab");
+  });
+});
+
+describe("the shell has no bottom navigation bar", () => {
+  it("draws no nav element, no bar buttons and no toast for one", () => {
+    const html = read("android/src/index.html");
+    expect(html).not.toMatch(/voice-nav|vnav|data-go=/);
+    expect(read("android/src/voice.css")).not.toMatch(/vnav|voice-toast/);
+    expect(read("android/src/voice.js")).not.toMatch(/voice-nav|voice-toast|data-go/);
+  });
+
+  it("opens the recorder from a button on the loading screen's top left and not at boot", () => {
+    const html = read("android/src/index.html");
+    expect(html).toMatch(/<section id="connecting-screen"[^>]*>\s*<button[^>]*id="connecting-voice-btn"/);
+    const app = read("android/src/app.js");
+    const boot = app.slice(app.indexOf("function showConnectingScreen"), app.indexOf("function showSetupScreen"));
+    expect(boot).not.toContain("VoiceUi.show");
+    expect(app).toMatch(/connectingVoiceBtn\.addEventListener\("click", \(\) => \{\s*VoiceUi\.show\("recorder"\)/);
   });
 });
 

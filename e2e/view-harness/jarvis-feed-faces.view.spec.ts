@@ -171,7 +171,7 @@ test.describe("phone", () => {
   const TINY = { id: "tiny-rg", event: "question-requested", ts: 0, payload: { session_id: "rg1", tiny: true, kind: "yes_no", questions: [{ question: "Import the 14 mail ids?" }] } };
   const openFeed = async (page: Page, o: Parameters<typeof openJarvis>[2] = {}) => {
     await openJarvis(page, "phone", { invoke: { list_pending_prompts: [TINY] }, ...o });
-    await page.locator('.cdp-tab[data-page="0"]').tap();
+    await page.locator('.cdp-tab[data-key="feed"]').tap();
   };
 
   test("another project's yes/no wears the project's face in its title line, and the title keeps its width", async ({ page }) => {

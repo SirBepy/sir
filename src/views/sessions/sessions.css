@@ -205,51 +205,7 @@
 }
 
 /* View-level overflow menu: reuses .session-more-menu look. */
-/* Multi-account usage dials in the Chats header - see usage-dials.ts. The
- * dials themselves are `.oc-cell`/`.oc-dial` etc from overlay.css (imported
- * by usage-dials.ts); this just lays out the compact inline row they sit in. */
-.usage-dial-row {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
-}
-
-/* Critique P0, round 2 (Joe, 2026-10-18): keep the dial's own size/position,
-   just shrink the centre account icon so more of the ring itself is visible
-   instead of being crowded out - the ring already carries the real signal
-   (pace colour, safe-pace arc), the icon is only identity. Scoped to this
-   header row, not .oc-ic globally, so the desktop overlay window (same class,
-   different context) is untouched. */
-.usage-dial-row .oc-ic {
-  font-size: 10px;
-}
-
-/* Claude's and Google's dials side by side (usage-dials.ts): a short hairline between the
-   groups, the same 2px gap inside each, no provider name (no room in the header). */
-.usage-dial-row .oc-prov-cells { gap: 2px; align-items: center; }
-.usage-dial-row .oc-prov-rule { height: 28px; margin: 0 8px; align-self: center; }
-
-/* Until the first figures land (usage-dials.ts): one round placeholder per dial, the
-   compact dial's own 29px box, so the row keeps its size when the dials arrive.
-   The shared .v-skeleton sweep's base is --color-surface-alt, the header's own
-   background, so for half of each sweep the circles vanished; here the base is the
-   darker surface and the sweep's band the header colour. */
-.usage-dial-row .usage-dial-skel {
-  flex: none;
-  width: 29px;
-  height: 29px;
-  margin: 0 1px;
-  border-radius: 50%;
-  background-image: linear-gradient(
-    90deg,
-    var(--color-surface) 25%,
-    var(--color-surface-alt) 50%,
-    var(--color-surface) 75%
-  );
-}
-
-/* The dials replacing the placeholders (header row and the Jarvis Usage card): a one-shot
+/* The dials replacing the placeholders in the Jarvis Usage card: a one-shot
    fade and settle on a class usage-dials.ts removes at animationend, so a later poll that
    patches a dial never replays it. */
 @keyframes ud-arrive {
@@ -270,21 +226,6 @@
     animation-name: ud-arrive-fade;
   }
 }
-
-/* Joe, 2026-10-18 (round 2): dim the HEADER dial itself (top-right of the
-   screen) - not the tap-popover's card, which should stay full saturation.
-   Covers both the ring svg and .oc-ic (nested inside .oc-dial) in one filter,
-   same "mute without recomputing colour" approach, just the right target. */
-.usage-dial-row .oc-dial {
-  filter: saturate(0.5) brightness(0.88);
-}
-
-/* Tap-opened usage detail popover (usage-dials.ts's usageDetailMenu) - the
-   real dashboard account card (account-selector.ts), not a hand-built
-   layout (two custom layouts were tried and rejected first, Joe 2026-10-18).
-   Sizing/padding rules for it live after .session-more-menu's own base rule
-   below (source-order, see the comment there); card/ring/text styling itself
-   is entirely dashboard.css's. */
 
 /* ── Shared section label (greyed uppercase, like sort label) ──────────── */
 .smore-section-label {
@@ -377,20 +318,6 @@
      aware); this only makes it scroll instead of clip once that lands. */
   overflow-y: auto;
   overflow-x: hidden;
-}
-
-/* Wider horizontal padding for the usage-detail popover specifically
-   (Joe, 2026-10-18: "I still dont see the padding, make it wider" - the
-   first attempt lived above .session-more-menu's own unconditional
-   `padding: 4px`, which won the cascade tie by source order regardless of
-   this rule's content - moved after it, same lesson as session-list.css's
-   .active-row fix earlier this session). */
-.usage-detail-menu {
-  padding: 16px 32px;
-}
-.usage-detail-menu .dash-sel-row {
-  width: 260px;
-  margin-bottom: 0;
 }
 
 .smore-item {

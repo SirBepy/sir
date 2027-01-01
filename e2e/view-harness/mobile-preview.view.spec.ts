@@ -209,12 +209,12 @@ test("the transcript keeps its scroll position across a trip to preview", async 
   expect(top).toBe(900);
 });
 
-test("the phone header drops the static Chats title and the quota dials", async ({ page }) => {
+test("the phone header drops the static Chats title and carries no quota dials", async ({ page }) => {
   await page.setViewportSize(PHONE);
   await mountPhone(page);
 
   await expect(page.locator(".view-sessions .view-header h2")).toBeHidden();
-  await expect(page.locator("#usage-dial-host")).toBeHidden();
+  await expect(page.locator("#usage-dial-host")).toHaveCount(0);
 });
 
 // ── Header merge (todo 702) ───────────────────────────────────────────────

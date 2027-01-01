@@ -240,7 +240,7 @@ test.describe("Feed on a project switch, phone", () => {
     await page.waitForTimeout(450);
     await expect(cards(page)).toHaveCount(0);
     // The tab's number counts what waits on Joe: the two cleared cards are not in it before the read answers.
-    const needsYou = page.locator('.cdp-tab[data-page="0"] .cdp-count');
+    const needsYou = page.locator('.cdp-tab[data-key="feed"] .cdp-count');
     await expect(needsYou).toBeHidden();
     await capture(page.locator("#session-pane"), "feed-switch-1-first-paint-phone");
     await page.waitForTimeout(1500);

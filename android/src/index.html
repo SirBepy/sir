@@ -49,11 +49,13 @@
   </main>
 
   <!-- Bundled voice screens: work with no PC or network (voice.js, ConductorVoice bridge).
-       Two screens: the recorder (home and record in one, with the bottom bar) and the
-       recordings list (a sub screen, the bar slides away). -->
+       Two screens: the recorder (home and record in one, the PC's state on a strip under it) and the
+       recordings list (a sub screen, the strip slides away). No navigation bar: the loading
+       screen's top-left button opens the recorder, and Back leaves it. -->
   <section id="voice-screen" class="voice-screen" hidden data-view="recorder">
     <div id="v-recorder" class="v-view">
       <header class="v-head">
+        <button type="button" id="rec-back" class="icon-btn" aria-label="Back"><i data-ph="caret-left"></i></button>
         <button type="button" id="rec-list" class="icon-btn" aria-label="Recordings"><i data-ph="list-bullets"></i></button>
       </header>
 
@@ -82,34 +84,31 @@
       </div>
     </div>
 
-    <!-- Same five places, icons and look as the Sir page's phone bar (src/shared/phone-nav.css). -->
-    <nav id="voice-nav" class="vnav is-open" aria-label="Navigation">
-      <button type="button" class="vnav-btn" data-go="chats" aria-label="Chats"><i data-ph="chats-circle"></i></button>
-      <button type="button" class="vnav-btn is-on" data-go="voice" aria-label="Record a voice note" aria-current="page"><i data-ph="microphone"></i></button>
-      <button type="button" class="vnav-btn" data-go="dash" aria-label="Dashboard"><i data-ph="squares-four"></i></button>
-      <button type="button" class="vnav-btn" data-go="jarvis" aria-label="Jarvis"><i data-ph="user-sound"></i></button>
-      <button type="button" class="vnav-btn" data-go="settings" aria-label="Settings"><i data-ph="gear"></i></button>
-    </nav>
-    <!-- Takes the bottom bar's place while the PC is not reachable (offline or never paired). -->
-    <div id="pc-bar" class="vnav pc-bar" data-pc="offline" role="status">
+    <!-- The PC's state while it is not open yet: reaching it, offline, never paired, or ready to open
+         (a connect that finished while Joe was recording waits here for his tap). -->
+    <div id="pc-bar" class="v-bar pc-bar" data-pc="offline" role="status">
       <p class="pc-bar-text"><b></b><span></span></p>
       <div class="pc-bar-actions">
+        <button type="button" id="pc-open" class="pc-bar-btn pc-bar-primary" hidden>Open Sir</button>
         <button type="button" id="pc-retry" class="pc-bar-btn">Retry</button>
         <button type="button" id="home-edit" class="pc-bar-btn">Edit connection</button>
       </div>
     </div>
-    <p id="voice-toast" class="voice-toast" role="status" hidden></p>
   </section>
 
   <section id="connecting-screen" class="connecting-screen" hidden>
+    <button type="button" id="connecting-voice-btn" class="icon-btn connecting-voice" aria-label="Record a voice note"><i data-ph="microphone"></i></button>
     <div class="connecting-content">
       <div class="brand">
         <span class="brand-dot"></span>
         <h1>Sir</h1>
       </div>
-      <span class="spinner spinner-lg" aria-hidden="true"></span>
+      <span class="spinner spinner-lg" id="connecting-spinner" aria-hidden="true"></span>
       <p id="connecting-status" aria-live="polite">Reaching your PC…</p>
+      <div id="connecting-bar" class="connecting-bar" hidden aria-hidden="true"><span></span></div>
+      <p id="connecting-eta" class="connecting-eta" hidden></p>
       <p id="connecting-retry" class="connecting-retry" hidden></p>
+      <button type="button" id="connecting-open-btn" class="connecting-open" hidden>Open Sir</button>
       <button type="button" id="connecting-cancel-btn" class="connecting-cancel">Edit connection</button>
     </div>
   </section>
@@ -117,6 +116,7 @@
   <button id="scan-cancel-btn" class="scan-cancel" type="button" hidden>Cancel</button>
   <script src="./icons.js"></script>
   <script src="./handoff-view.js"></script>
+  <script src="./connect-eta.js"></script>
   <script src="./voice.js"></script>
   <script src="./app.js"></script>
   <script type="module" src="./scrollbar.js"></script>

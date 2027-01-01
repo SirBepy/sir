@@ -1,14 +1,14 @@
-// Bundled voice screens (home, recorder, recordings list). They run entirely
+// Bundled voice screens (recorder, recordings list). They run entirely
 // off the native `ConductorVoice` bridge (docs/architecture/voice-notes.md), so
 // recording and the list work with no PC, no tunnel and no network. app.js owns
-// the connection and calls in through window.VoiceUi.
+// the connection and calls in through window.VoiceUi. There is no navigation bar: the
+// loading screen's top-left button opens the recorder and Back leaves it.
 (() => {
   const bridge = () => window.ConductorVoice || null;
 
   const el = (id) => document.getElementById(id);
   const screen = el("voice-screen");
   const views = { recorder: el("v-recorder"), list: el("v-list") };
-  const nav = el("voice-nav");
 
   const STATE_LABEL = {
     saved: { text: "Saved on phone", icon: "device-mobile", tone: "neutral" },
@@ -85,7 +85,7 @@
     view = name === "list" ? "list" : "recorder";
     for (const [k, node] of Object.entries(views)) node.hidden = k !== view;
     screen.dataset.view = view;
-    // A sub screen has no bar: it slides away and comes back with the recorder (paintPc).
+    // A sub screen has no PC strip: it slides away and comes back with the recorder (paintPc).
     refresh();
   }
 
@@ -161,22 +161,25 @@
 
   function pcLine() {
     if (pc.status === "offline" && pc.retry > 0) return `PC offline, retrying in ${pc.retry}s`;
+    if (pc.status === "connecting" && pc.eta) return `${PC_TEXT.connecting} ${pc.eta}`;
+    if (pc.status === "online" && pendingHandoff) return "PC ready";
     return PC_TEXT[pc.status] || PC_TEXT.unpaired;
   }
 
-  // The connection shows only when it is a problem, and then it takes the bottom bar's
-  // place: what is wrong, Retry, and the connection editor.
+  // The strip under the recorder says where the PC stands and offers what fits: Open Sir once it is
+  // reachable, Retry and the connection editor while it is not. It is not navigation: nothing on it
+  // leaves the recorder except Open Sir, which Joe taps on purpose.
   function paintPc() {
     const bar = el("pc-bar");
-    const down = pc.status === "offline" || pc.status === "unpaired";
     const onRecorder = view === "recorder";
-    nav.classList.toggle("is-open", onRecorder && !down);
-    nav.inert = !(onRecorder && !down);
-    bar.classList.toggle("is-open", onRecorder && down);
-    bar.inert = !(onRecorder && down);
+    bar.classList.toggle("is-open", onRecorder);
+    bar.inert = !onRecorder;
     bar.dataset.pc = pc.status;
     bar.querySelector(".pc-bar-text span").textContent = pcLine();
-    el("pc-retry").hidden = pc.status === "unpaired";
+    const ready = pc.status === "online" && !!pendingHandoff;
+    el("pc-open").hidden = !ready;
+    el("pc-retry").hidden = pc.status !== "offline";
+    el("home-edit").hidden = ready;
     el("home-edit").textContent = pc.status === "unpaired" ? "Connect a PC" : "Edit connection";
   }
 
@@ -216,7 +219,6 @@
     // Hidden by visibility, not display, so the big button never jumps when a note starts.
     safe.style.visibility = safe.querySelector("p").textContent ? "visible" : "hidden";
     el("rec-dismiss").hidden = !err;
-    nav.querySelector('[data-go="voice"]').classList.toggle("is-recording", rec);
   }
 
   function paintClock() {
@@ -328,30 +330,22 @@
     touched = true;
     if (typeof window.__ccRetryNow === "function") window.__ccRetryNow();
   });
-  el("rec-dismiss").addEventListener("click", () => {
-    call("dismissError");
-    refresh();
-  });
-  // The bar's other four places live in the Sir page on the PC: they hand off to it
-  // when the PC is reachable, and say so when it is not (recording is never touched).
-  let toastTimer = null;
-  function toast(text) {
-    const t = el("voice-toast");
-    t.textContent = text;
-    t.hidden = false;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => (t.hidden = true), 2600);
-  }
-  nav.addEventListener("click", (ev) => {
-    const key = ev.target.closest("[data-go]")?.dataset.go;
-    if (!key || key === "voice") return;
+  // Leaving the recorder: into Sir when its PC became reachable while Joe was here, else back to the
+  // screen underneath (the loading screen, or the setup form on a phone with no PC).
+  function leave() {
     const go = pendingHandoff;
     if (go) {
       pendingHandoff = null;
-      go(window.HandoffView.viewForTab(key) || undefined);
-    } else {
-      toast(pc.status === "unpaired" ? "Connect a PC to open Sir." : "Your PC is not reachable yet. Recording works without it.");
+      go();
+      return;
     }
+    setScreenVisible(false);
+  }
+  el("pc-open").addEventListener("click", leave);
+  el("rec-back").addEventListener("click", leave);
+  el("rec-dismiss").addEventListener("click", () => {
+    call("dismissError");
+    refresh();
   });
 
   // Native side calls this on every recorder or index change.
@@ -392,7 +386,8 @@
       if (!screen.hidden) paintPc();
     },
     // True while Joe is on a voice screen he has used or a recording runs: the
-    // shell must not navigate away; it offers the handoff on Home instead.
+    // shell must not navigate away; it offers the handoff on the recorder's strip and the
+    // loading screen instead.
     holdsHandoff() {
       // Fresh state, not the cache: the tick only runs while the screen is shown,
       // and a recording keeps running behind a hidden screen.
@@ -406,6 +401,11 @@
     },
     clearHandoff() {
       pendingHandoff = null;
+    },
+    // A recording runs: the loading screen's mic button shows it, so leaving the recorder never hides it.
+    isRecording() {
+      readState();
+      return recording();
     },
     view: () => view,
   };

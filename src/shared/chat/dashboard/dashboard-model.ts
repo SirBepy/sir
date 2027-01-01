@@ -499,9 +499,10 @@ export interface UsageZoneState {
 }
 const USAGE_ZONE: UsageZoneState = { jarvis: true };
 
-/** Usage: only on the Jarvis chat, and only on a desktop layout; the phone keeps its dials in Jarvis's header. */
+/** Usage: only on the Jarvis chat. A desktop draws it as a card above Projects; the phone has no header dials any more
+ *  (Joe, 2026-12-31) and draws it on Jarvis's Dashboard page. */
 export function deriveUsage({ input }: DeriveCtx): UsageZoneState | null {
-  return input.jarvis && !input.jarvis.phone ? USAGE_ZONE : null;
+  return input.jarvis ? USAGE_ZONE : null;
 }
 
 /** Whether the project's page has the built-in card `id` hidden (Jarvis's `dashboard_card` `builtins` action, written when Joe asks
@@ -608,11 +609,12 @@ export function deriveRunning({ input }: DeriveCtx): RunningState | null {
   return servers.length > 0 ? { servers } : null;
 }
 
-export type Column = "left" | "right";
+/** `dash` is the phone Jarvis's Dashboard page (phone-pages.ts); a desktop has no such column. */
+export type Column = "left" | "right" | "dash";
 
 interface ZoneDef<T> {
-  /** Left = what Joe must look at, right = what stays put. */
-  column: Column;
+  /** Left = what Joe must look at, right = what stays put. A function picks per draw (the Usage card moves to `dash` on a phone). */
+  column: Column | ((ctx: DeriveCtx) => Column);
   /** Sort order inside the column, lowest on top. Longer-lived cards sit higher. */
   order: number;
   derive(ctx: DeriveCtx): T | null;
@@ -634,7 +636,7 @@ export const ZONES = {
   // The Jarvis chat's screen (jarvis-model.ts): its projects lead the right column, and every project's asks are cards
   // of its Feed (jarvis-feed.ts). Any other chat draws no Projects card.
   // Usage stands above Projects on the Jarvis chat's desktop screen.
-  usage: zone({ column: "right", order: 4, derive: unscoped(deriveUsage) }),
+  usage: zone({ column: (ctx) => (ctx.input.jarvis?.phone ? "dash" : "right"), order: 4, derive: unscoped(deriveUsage) }),
   jarvisProjects: zone({ column: "right", order: 6, derive: unscoped(({ input }) => deriveJarvisProjects(input.jarvis)) }),
   // The Feed leads the left column: it replaced the Answers, Waiting on you, Result, Waiting-elsewhere, Notes and Drafts cards.
   feed: zone({ column: "left", order: 5, derive: deriveFeed }),
@@ -663,6 +665,8 @@ export interface DashboardState {
   /** Zones with something to show, each column's in its own order. */
   left: DrawnZone[];
   right: DrawnZone[];
+  /** The phone Jarvis's Dashboard page; empty everywhere else. */
+  dash: DrawnZone[];
 }
 
 export function deriveDashboard(input: DashboardInput): DashboardState {
@@ -671,7 +675,10 @@ export function deriveDashboard(input: DashboardInput): DashboardState {
   for (const id of Object.keys(ZONES) as ZoneId[]) {
     const def = ZONES[id] as ZoneDef<unknown>;
     const state = def.derive(ctx);
-    if (state !== null) drawn.push({ id, column: def.column, state, order: def.order } as DrawnZone & { order: number });
+    if (state !== null) {
+      const column = typeof def.column === "function" ? def.column(ctx) : def.column;
+      drawn.push({ id, column, state, order: def.order } as DrawnZone & { order: number });
+    }
   }
   drawn.sort((a, b) => a.order - b.order);
   const bare = ({ order: _o, ...z }: DrawnZone & { order: number }): DrawnZone => z as DrawnZone;
@@ -679,5 +686,6 @@ export function deriveDashboard(input: DashboardInput): DashboardState {
     strip: deriveStrip(input),
     left: drawn.filter((z) => z.column === "left").map(bare),
     right: drawn.filter((z) => z.column === "right").map(bare),
+    dash: drawn.filter((z) => z.column === "dash").map(bare),
   };
 }

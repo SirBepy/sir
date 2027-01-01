@@ -8,6 +8,9 @@
     "Can’t reach your PC. Make sure Sir is running there and the tunnel is up.";
   const RETRY_BASE_MS = 2000;
   const RETRY_MAX_MS = 30000;
+  // The waits (loop start to the PC answering) of the last starts, behind the loading screen's estimate.
+  const CONNECT_MS_KEY = "cc_connect_ms_v1";
+  const ETA_TICK_MS = 1000;
 
   const setupForm = document.getElementById("setup-form");
   const scanQrBtn = document.getElementById("scan-qr-btn");
@@ -23,6 +26,11 @@
   const connectingStatus = document.getElementById("connecting-status");
   const connectingRetry = document.getElementById("connecting-retry");
   const connectingCancelBtn = document.getElementById("connecting-cancel-btn");
+  const connectingVoiceBtn = document.getElementById("connecting-voice-btn");
+  const connectingOpenBtn = document.getElementById("connecting-open-btn");
+  const connectingEta = document.getElementById("connecting-eta");
+  const connectingBar = document.getElementById("connecting-bar");
+  const connectingSpinner = document.getElementById("connecting-spinner");
 
   // Which control most recently kicked off connect(): "manual" (form submit)
   // or "scan" (QR), driving which slot (primary button vs inline checkmark)
@@ -45,6 +53,54 @@
   let activeAbortController = null; // lets Cancel abort a health check in flight
   let countdownTimerId = null;
   let countdownResolve = null; // lets Cancel resolve the backoff wait instantly
+  // When the boot loop began waiting for the PC, and the ticker that repaints the estimate while it does.
+  // Only the boot loop times itself: a manual connect or a scan is a tap, not a wait for the PC to wake.
+  let waitStartedAt = 0;
+  let etaTimerId = null;
+
+  function readConnectHistory() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(CONNECT_MS_KEY) || "[]");
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function recordConnectWait() {
+    if (!waitStartedAt) return;
+    const ms = Date.now() - waitStartedAt;
+    waitStartedAt = 0;
+    try {
+      localStorage.setItem(CONNECT_MS_KEY, JSON.stringify(ConnectEta.record(readConnectHistory(), ms)));
+    } catch {
+      // Ignore: the next start just has one fewer timed wait to learn from.
+    }
+  }
+
+  // The estimate line and bar under "Reaching your PC", repainted once a second while the loop waits.
+  // It runs through the backoff pauses too: the wait for the PC is still the wait.
+  function paintEta() {
+    const { text, fraction } = ConnectEta.describe(readConnectHistory(), Date.now() - waitStartedAt);
+    connectingEta.textContent = text;
+    connectingEta.hidden = false;
+    connectingBar.hidden = fraction === null;
+    if (fraction !== null) connectingBar.style.setProperty("--eta-fraction", String(fraction));
+    // A recording that runs behind this screen shows on the mic button, the way it did on the old bar.
+    connectingVoiceBtn.classList.toggle("is-recording", VoiceUi.isRecording());
+    VoiceUi.setPc({ eta: text });
+  }
+
+  function startEta() {
+    stopEta();
+    paintEta();
+    etaTimerId = setInterval(paintEta, ETA_TICK_MS);
+  }
+
+  function stopEta() {
+    clearInterval(etaTimerId);
+    etaTimerId = null;
+  }
 
   function showIdleError(message) {
     idleError.textContent = message;
@@ -148,19 +204,50 @@
   // set before the version lookup so no retry loop fires while it resolves.
   async function handoff(url) {
     navigating = true;
+    recordConnectWait();
+    stopEta();
     const version = await shellVersionPromise;
-    // `view` is the tab Joe tapped on the voice screen's bar (undefined for an automatic
-    // handoff, which lands on the app's default screen).
-    const go = (view) => {
-      window.location.href = HandoffView.handoffUrl(url, version, view);
+    const go = () => {
+      window.location.href = HandoffView.handoffUrl(url, version);
     };
     // Never yank Joe off a voice screen he is using (or a running recording):
-    // the PC is reachable, so Home offers "Open Conductor" and waits for the tap.
+    // the PC is reachable, so the recorder's strip and the loading screen offer "Open Sir" and wait for the tap.
     if (window.VoiceUi && window.VoiceUi.holdsHandoff()) {
       window.VoiceUi.offerHandoff(go);
+      showReadyToOpen(go);
       return;
     }
+    showLoadingApp();
     go();
+  }
+
+  // Connected: what is left is the PC's own app loading in this window, a different wait from the one timed above,
+  // so the screen says that instead of keeping a finished estimate on show.
+  function showLoadingApp() {
+    setConnectingStatus("Connected. Loading the app from your PC…");
+    connectingEta.hidden = true;
+    connectingBar.hidden = true;
+    connectingRetry.hidden = true;
+    connectingCancelBtn.hidden = true;
+    connectingSpinner.hidden = false;
+  }
+
+  // The PC answered while a recording or the recorder holds the screen: the loading screen stops
+  // waiting and offers the way on, so backing out of the recorder never strands Joe on a spinner.
+  function showReadyToOpen(go) {
+    connectingScreen.classList.remove("is-pairing", "is-faded-out");
+    connectingScreen.hidden = false;
+    setConnectingStatus("Your PC is ready.");
+    connectingEta.hidden = true;
+    connectingBar.hidden = true;
+    connectingRetry.hidden = true;
+    connectingSpinner.hidden = true;
+    connectingCancelBtn.hidden = true;
+    connectingOpenBtn.hidden = false;
+    connectingOpenBtn.onclick = () => {
+      VoiceUi.clearHandoff();
+      go();
+    };
   }
 
   // Before per-endpoint ports every PC shared 127.0.0.1:27184. The PC paired
@@ -288,6 +375,11 @@
     connectingScreen.classList.add("is-pairing", "is-faded-out");
     setConnectingStatus("Pairing with your PC…");
     connectingRetry.hidden = true;
+    // A pairing is not a wait the shell times: the estimate, the bar and a ready button of an earlier boot wait stay off it.
+    connectingEta.hidden = true;
+    connectingBar.hidden = true;
+    connectingOpenBtn.hidden = true;
+    connectingSpinner.hidden = false;
     connectingScreen.hidden = false;
     // Commit the faded-out state first, or the transition has nothing to start from.
     void connectingScreen.offsetWidth;
@@ -328,17 +420,25 @@
     VoiceUi.setPc({ status: "offline", retry: seconds });
   }
 
-  // The boot reconnect shows the bundled voice home, not a spinner: recording
-  // and the list work with no PC, and the connection state is one chip on it.
+  // The boot reconnect shows a loading screen with an estimate of when the PC will answer, never the
+  // recorder (Joe 2026-12-31): the mic button on its top left is the way into recording, which works with
+  // no PC. A recorder already open (the SPA's mic head, the tile) stays on top of it.
   function showConnectingScreen() {
+    connectingScreen.classList.remove("is-pairing", "is-faded-out");
+    connectingScreen.hidden = false;
     connectingRetry.hidden = true;
-    if (!VoiceUi.isShown()) VoiceUi.show("home");
+    connectingSpinner.hidden = false;
+    connectingCancelBtn.hidden = false;
+    connectingOpenBtn.hidden = true;
     VoiceUi.setPc({ status: "connecting", retry: 0 });
+    startEta();
   }
 
   // Reveals the setup form underneath (never hidden itself, just covered) -
   // the field already holds the stored value from init(), ready to edit.
   function showSetupScreen() {
+    stopEta();
+    waitStartedAt = 0;
     connectingScreen.hidden = true;
     VoiceUi.hide();
   }
@@ -399,6 +499,7 @@
     const token = { cancelled: false };
     retryToken = token;
     navigating = false;
+    waitStartedAt = Date.now();
     showConnectingScreen();
     let attempt = 0;
     while (!token.cancelled) {
@@ -465,6 +566,12 @@
 
   connectingCancelBtn.addEventListener("click", cancelAutoRetry);
   document.getElementById("home-edit").addEventListener("click", cancelAutoRetry);
+  // The loading screen's top-left button: the recorder opens on purpose, so a connect finishing offers
+  // Open Sir instead of pulling Joe off it.
+  connectingVoiceBtn.addEventListener("click", () => {
+    VoiceUi.show("recorder");
+    VoiceUi.touch();
+  });
   document.getElementById("open-voice-btn").addEventListener("click", () => {
     VoiceUi.show("home");
     VoiceUi.touch();

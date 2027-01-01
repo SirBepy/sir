@@ -1,22 +1,24 @@
-// A main chat's dashboard on the phone: two swipe pages under a tab strip
-// (docs/design/phone-dashboard/). "Needs you" and "Progress" are the dashboard's left
-// and right columns, and the message box stays under both. The chat itself is not a
+// A main chat's dashboard on the phone: swipe pages under a tab strip
+// (docs/design/phone-dashboard/, docs/design/phone-tabs/). "Feed" and "Progress" are the dashboard's left
+// and right columns, and a "Dashboard" page comes before them (Joe 2026-12-31: Jarvis's holds the usage dials,
+// the other main chats' get cards later), so the Feed is the page in the middle. The message box stays under every page. The chat itself is not a
 // page: the status icon in the message box opens it as the chat sheet (chat-sheet.ts),
 // which this file only gives a place to stand (`body`). The dashboard element stays one
-// node with all its listeners and spans both pages, so no card knows it was paged.
+// node with all its listeners and spans every page, so no card knows it was paged.
 
 import "./phone-pages.css";
 import { prefersReducedMotion } from "../../../shared/reduced-motion";
 
-export const PHONE_PAGE = { needs: 0, progress: 1 } as const;
-export type PhonePage = (typeof PHONE_PAGE)[keyof typeof PHONE_PAGE];
+/** A page's name. Its place in the strip is `PhonePages.indexOf(key)`. */
+export type PhonePage = "dashboard" | "feed" | "progress";
 
 export const PHONE_VIEW = "pages";
 
-const TABS: readonly { label: string; empty: string }[] = [
-  { label: "Needs you", empty: "Nothing needs you right now." },
-  { label: "Progress", empty: "No plan or tests yet." },
-];
+const TABS: Readonly<Record<PhonePage, { label: string; empty: string; aria: string }>> = {
+  dashboard: { label: "Dashboard", empty: "Nothing here yet.", aria: "" },
+  feed: { label: "Feed", empty: "Nothing needs you right now.", aria: "waiting on you" },
+  progress: { label: "Progress", empty: "No plan or tests yet.", aria: "working" },
+};
 
 export interface PhonePagesParts {
   pane: HTMLElement;
@@ -24,6 +26,8 @@ export interface PhonePagesParts {
   dash: HTMLElement;
   left: HTMLElement;
   right: HTMLElement;
+  /** The column the Dashboard page holds. */
+  home: HTMLElement;
   /** The pane was rebuilt under the pages: its owner must dispose them. */
   onDropped: () => void;
 }
@@ -33,7 +37,9 @@ export class PhonePages {
   readonly body: HTMLElement;
   private readonly tabs: HTMLElement;
   private readonly scroller: HTMLElement;
-  private page: PhonePage = PHONE_PAGE.needs;
+  /** Left to right, as the strip draws them. */
+  private readonly order: readonly PhonePage[];
+  private page: PhonePage = "feed";
   /** The width the page offsets were last set for: a scroll event during a resize reads stale offsets. */
   private width = 0;
   private readonly resize: ResizeObserver | null;
@@ -41,19 +47,22 @@ export class PhonePages {
   private readonly rebuilt: MutationObserver;
 
   constructor(private readonly parts: PhonePagesParts) {
-    const { pane, dash, left, right } = parts;
+    const { pane, dash, left, right, home } = parts;
+    this.order = ["dashboard", "feed", "progress"];
 
     this.body = document.createElement("div");
     this.body.className = "cdp-body";
     this.tabs = document.createElement("nav");
     this.tabs.className = "cdp-tabs";
     this.tabs.setAttribute("role", "tablist");
-    this.tabs.innerHTML = TABS.map((t, i) =>
-      `<button type="button" role="tab" class="cdp-tab" data-page="${i}" aria-selected="false"><span>${t.label}</span><span class="cdp-count" hidden></span></button>`,
+    this.tabs.innerHTML = this.order.map((key, i) =>
+      `<button type="button" role="tab" class="cdp-tab" data-page="${i}" data-key="${key}" aria-selected="false"><span>${TABS[key].label}</span><span class="cdp-count" hidden></span></button>`,
     ).join("") + `<span class="cdp-ink" aria-hidden="true"></span>`;
+    // The strip and the pages size themselves from this count (phone-pages.css).
+    this.body.style.setProperty("--cdp-n", String(this.order.length));
     this.tabs.addEventListener("click", (e) => {
       const tab = (e.target as HTMLElement).closest<HTMLElement>(".cdp-tab");
-      if (tab) this.go(Number(tab.dataset.page) as PhonePage);
+      if (tab) this.go(tab.dataset.key as PhonePage);
     });
 
     this.scroller = document.createElement("div");
@@ -66,17 +75,18 @@ export class PhonePages {
     this.body.append(this.tabs, this.scroller);
 
     const grid = left.parentElement!;
-    const pageOf = (i: PhonePage, ...nodes: Element[]): HTMLElement => {
+    const pageOf = (key: PhonePage, ...nodes: Element[]): HTMLElement => {
       const page = document.createElement("div");
       page.className = "cdp-page cdp-col";
-      page.dataset.page = String(i);
+      page.dataset.page = String(this.indexOf(key));
+      page.dataset.key = key;
       const empty = document.createElement("p");
       empty.className = "cdp-empty";
-      empty.textContent = TABS[i]!.empty;
+      empty.textContent = TABS[key].empty;
       page.append(...nodes, empty);
       return page;
     };
-    grid.append(pageOf(PHONE_PAGE.needs, left), pageOf(PHONE_PAGE.progress, right));
+    grid.append(...this.order.map((key) => pageOf(key, key === "dashboard" ? home : key === "feed" ? left : right)));
     dash.classList.add("cdp-dash");
 
     this.scroller.addEventListener("scroll", () => this.onScroll(), { passive: true });
@@ -127,27 +137,32 @@ export class PhonePages {
     this.layout();
   }
 
+  /** The page's place in the strip, left to right. */
+  indexOf(page: PhonePage): number {
+    return this.order.indexOf(page);
+  }
+
   /** Scrolls to a page, as a tap on its tab does. */
   go(page: PhonePage, smooth = true): void {
     const calm = prefersReducedMotion();
     this.page = page;
     this.paintTabs(page);
-    this.scroller.scrollTo?.({ left: page * this.scroller.clientWidth, behavior: smooth && !calm ? "smooth" : "auto" });
+    this.scroller.scrollTo?.({ left: this.indexOf(page) * this.scroller.clientWidth, behavior: smooth && !calm ? "smooth" : "auto" });
   }
 
-  /** The numbers on the Needs you and Progress tabs. Zero shows nothing. */
+  /** The numbers on the Feed and Progress tabs. Zero shows nothing. */
   setCounts(needsYou: number, working: number): void {
-    const say = (page: PhonePage, n: number, what: string): void => {
-      const tab = this.tabs.querySelector<HTMLElement>(`.cdp-tab[data-page="${page}"]`)!;
+    const say = (page: PhonePage, n: number): void => {
+      const tab = this.tabs.querySelector<HTMLElement>(`.cdp-tab[data-key="${page}"]`)!;
       const chip = tab.querySelector<HTMLElement>(".cdp-count")!;
       const text = n > 0 ? String(n) : "";
       if (chip.textContent !== text) chip.textContent = text;
       chip.hidden = !text;
-      if (text) tab.setAttribute("aria-label", `${TABS[page]!.label}, ${n} ${what}`);
+      if (text) tab.setAttribute("aria-label", `${TABS[page].label}, ${n} ${TABS[page].aria}`);
       else tab.removeAttribute("aria-label");
     };
-    say(PHONE_PAGE.needs, needsYou, "waiting on you");
-    say(PHONE_PAGE.progress, working, "working");
+    say("feed", needsYou);
+    say("progress", working);
   }
 
   /** The first draw has happened, so an empty column is really empty. */
@@ -157,16 +172,16 @@ export class PhonePages {
 
   private paintTabs(page: PhonePage): void {
     this.tabs.querySelectorAll<HTMLElement>(".cdp-tab").forEach((t) => {
-      t.setAttribute("aria-selected", String(Number(t.dataset.page) === page));
+      t.setAttribute("aria-selected", String(t.dataset.key === page));
     });
-    this.tabs.style.setProperty("--cdp-at", String(page));
+    this.tabs.style.setProperty("--cdp-at", String(this.indexOf(page)));
   }
 
   private onScroll(): void {
     const w = this.scroller.clientWidth;
     if (!w || w !== this.width) return;
     const at = this.scroller.scrollLeft / w;
-    const page = Math.round(at) as PhonePage;
+    const page = this.order[Math.min(this.order.length - 1, Math.max(0, Math.round(at)))]!;
     if (page !== this.page) {
       this.page = page;
       this.paintTabs(page);
@@ -180,7 +195,7 @@ export class PhonePages {
     // A hidden pane loses its scroll offset, so coming back counts as a new width.
     if (w !== this.width) {
       this.width = w;
-      if (w) this.scroller.scrollLeft = this.page * w;
+      if (w) this.scroller.scrollLeft = this.indexOf(this.page) * w;
     }
     this.measureCardBar();
   }

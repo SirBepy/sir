@@ -468,7 +468,6 @@ export async function mountSessionsLayout(page: Page, opts: SessionsLayoutOption
     const header = o.header
       ? `<div class="view-header">
         <h2>Chats</h2>
-        <span id="usage-dial-host"></span>
         <button class="icon-btn more-btn" id="viewMoreBtn"><i class="ph ph-dots-three-vertical"></i></button>
       </div>`
       : "";

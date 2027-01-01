@@ -8,7 +8,7 @@
 // asserts: src/views/settings/subviews/models-providers/provider-usage-rows.ts
 
 // A Google (Antigravity) account's plan limits where the frontend draws them: the shared reading
-// (`googleGroups`), the tray dial, the dashboard card, the phone header dials and the Settings
+// (`googleGroups`), the tray dial, the dashboard card, the Usage card's dials and the Settings
 // line. The figures are the G0b-rest `agy usage` read as the daemon stores it: percent USED per
 // window, grouped by the models they cover. An unknown figure is never 0%; a window nobody
 // started has no reset and reads 0% with no safe-pace line.
@@ -28,7 +28,7 @@ const { providerGroupsHtml } = await import("../src/shared/usage-dial.ts");
 const { ensureProviderUsageWatch } = await import("../src/shared/provider-usage-watch.ts");
 const { buildOverlayEntries, buildOverlayGoogleRows } = await import("../src/views/overlay/overlay-logic.ts");
 const cards = await import("../src/views/dashboard/account-selector.ts");
-const { mountUsageDials } = await import("../src/views/sessions/usage-dials.ts");
+const { dialGroupsHtml } = await import("../src/views/sessions/usage-dials.ts");
 const rows = await import("../src/views/settings/subviews/models-providers/provider-usage-rows.ts");
 
 const NOW = Date.parse("2026-12-21T18:00:00Z");
@@ -200,64 +200,23 @@ describe("ensureProviderUsageWatch", () => {
   });
 });
 
-describe("the phone header dials", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    for (const m of Object.values(apiMock)) m.mockReset();
-    apiMock.onProviderUsageChanged.mockImplementation(() => () => {});
+describe("the Usage card's dials", () => {
+  it("a Google account's dial follows Claude's behind a hairline, each provider under its name", () => {
+    const html = dialGroupsHtml(
+      { accounts: [sub, google], usageMap: {}, providerUsage: { "acct-google": FIXTURE }, live: true },
+      (r) => `<i class="oc-cell" data-acc-id="${r.id}"></i>`,
+      true,
+    );
+    const root = document.createElement("div");
+    root.innerHTML = html;
+    expect(root.querySelectorAll(".oc-prov-rule")).toHaveLength(1);
+    expect([...root.querySelectorAll(".oc-prov-name")].map((e) => e.textContent)).toEqual(["Claude", "Gemini"]);
+    expect([...root.querySelectorAll(".oc-cell")].map((c) => c.dataset.accId)).toEqual(["acct-sub", "acct-google"]);
   });
 
-  it("a Google account's dial follows Claude's behind a hairline, with no provider name", async () => {
-    apiMock.listAccountsStrict.mockResolvedValue([sub, google]);
-    apiMock.getUsageMapStrict.mockResolvedValue({});
-    apiMock.getProviderUsage.mockResolvedValue({ usage: { "acct-google": FIXTURE }, tokens: {} });
-    const host = document.createElement("div");
-    const teardown = mountUsageDials(host);
-    await flush();
-    expect(host.querySelector(".oc-prov-rule")).not.toBeNull();
-    expect(host.querySelector(".oc-prov-name")).toBeNull();
-    expect([...host.querySelectorAll(".oc-cell")].map((c) => c.dataset.accId)).toEqual(["acct-sub", "acct-google"]);
-    teardown();
-  });
-
-  it("a Claude-only setup never asks the daemon for Google figures", async () => {
-    apiMock.listAccountsStrict.mockResolvedValue([sub]);
-    apiMock.getUsageMapStrict.mockResolvedValue({});
-    const host = document.createElement("div");
-    const teardown = mountUsageDials(host);
-    await flush();
-    expect(apiMock.getProviderUsage).not.toHaveBeenCalled();
-    expect(host.querySelector(".oc-prov-rule")).toBeNull();
-    teardown();
-  });
-
-  it("a cache written before Google dials existed still paints", async () => {
-    localStorage.setItem("cc_usage_dials_v1", JSON.stringify({ accounts: [sub, google], usageMap: {} }));
-    apiMock.listAccountsStrict.mockRejectedValue(new Error("tunnel down"));
-    apiMock.getUsageMapStrict.mockRejectedValue(new Error("tunnel down"));
-    const host = document.createElement("div");
-    const teardown = mountUsageDials(host);
-    await flush();
-    expect(host.hidden).toBe(false);
-    expect(host.querySelector(".oc-cell[data-acc-id='acct-google']")).not.toBeNull();
-    teardown();
-  });
-
-  it("tapping the Google dial opens its card with both groups", async () => {
-    apiMock.listAccountsStrict.mockResolvedValue([sub, google]);
-    apiMock.getUsageMapStrict.mockResolvedValue({});
-    apiMock.getProviderUsage.mockResolvedValue({ usage: { "acct-google": FIXTURE }, tokens: {} });
-    const host = document.createElement("div");
-    document.body.append(host);
-    const teardown = mountUsageDials(host);
-    await flush();
-    host.querySelector(".oc-cell[data-acc-id='acct-google']").click();
-    const menu = document.querySelector(".usage-detail-menu");
-    expect(menu).not.toBeNull();
-    expect(menu.querySelectorAll(".dash-gname")).toHaveLength(2);
-    expect(menu.querySelector(".dash-acard")).toBeNull();
-    teardown();
-    host.remove();
+  it("a Claude-only setup draws no hairline", () => {
+    const html = dialGroupsHtml({ accounts: [sub], usageMap: {}, providerUsage: {}, live: true }, (r) => `<i class="oc-cell" data-acc-id="${r.id}"></i>`, true);
+    expect(html).not.toContain("oc-prov-rule");
   });
 });
 

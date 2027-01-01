@@ -115,6 +115,8 @@ export class ChatDashboard {
   private readonly stageEl: HTMLElement;
   private readonly leftEl: HTMLElement;
   private readonly rightEl: HTMLElement;
+  /** The phone Jarvis's Dashboard column (phone-pages.ts adopts it as a page). Not in the grid until then, so a desktop never has it. */
+  private readonly dashEl: HTMLElement;
   private readonly zoneEls = new Map<ZoneId, { el: HTMLElement; html: string }>();
   private stripHtml = "";
   private ui: DashUi = initialUi();
@@ -252,6 +254,8 @@ export class ChatDashboard {
     this.bodyEl.addEventListener("scroll", () => this.features.reposition(), { passive: true });
     this.leftEl = this.el.querySelector(".cdash-left")!;
     this.rightEl = this.el.querySelector(".cdash-right")!;
+    this.dashEl = document.createElement("div");
+    this.dashEl.className = "cdash-col cdash-dash";
     this.bar = pane.querySelector<HTMLElement>(".session-thinking");
     this.answers = new AnswersSource({ sessionId: () => renderer.sessionId, onChange: () => this.schedule() });
     this.tiny = new TinySource({
@@ -454,6 +458,9 @@ export class ChatDashboard {
     if (layout === "pages") {
       this.phone = new PhonePages({
         pane, dash: this.el, left: this.leftEl, right: this.rightEl,
+        // Every main chat has a Dashboard page (Joe, 2026-12-31: every main chat gets a dashboard eventually); only
+        // Jarvis's holds a card yet, so a project's says it is empty.
+        home: this.dashEl,
         onDropped: () => { if (current?.dash === this) detachChatDashboard(); else this.dispose(); },
       });
     }
@@ -862,7 +869,7 @@ export class ChatDashboard {
   }
 
   private renderUsage(state: DashboardState): void {
-    const drawn = state.right.some((z) => z.id === "usage");
+    const drawn = state.right.some((z) => z.id === "usage") || state.dash.some((z) => z.id === "usage");
     const host = this.zoneEls.get("usage")?.el.querySelector<HTMLElement>(".ug-host") ?? null;
     if (drawn && host) this.usage.update(host);
     else this.usage.detach();
@@ -909,7 +916,7 @@ export class ChatDashboard {
   private renderZones(state: DashboardState, busy: boolean): void {
     const ctx = { ui: this.ui, busy, quick: this.quickViews.has, idleAt: this.idleAt, previewOwner: this.previews.ownerName, previewChat: this.previews.chatName, chat: this.chatRef() };
     const live = new Set<ZoneId>();
-    for (const [col, zones] of [[this.leftEl, state.left], [this.rightEl, state.right]] as const) {
+    for (const [col, zones] of [[this.leftEl, state.left], [this.rightEl, state.right], [this.dashEl, state.dash]] as const) {
       zones.forEach((z, i) => {
         live.add(z.id);
         const html = renderZone(z.id, z.state as never, ctx);

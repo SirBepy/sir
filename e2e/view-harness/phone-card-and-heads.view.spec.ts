@@ -54,8 +54,8 @@ test.describe("view-harness / the phone has no latest-message strip", () => {
     await open(page);
     // Joe's message is in the history, so a strip would have had something to show.
     await expect(pane(page).locator(".cdash-strip-msg, .cdash-strip-hist, .cdash-pop")).toHaveCount(0);
-    for (const i of [0, 1]) {
-      const col = pane(page).locator(`.cdp-col[data-page="${i}"]`);
+    for (const key of ["feed", "progress"]) {
+      const col = pane(page).locator(`.cdp-col[data-key="${key}"]`);
       await expect(col.locator(".cdash-strip")).toHaveCount(0);
       // The page's first child is the column itself, so no empty band sits above the cards.
       expect(await col.evaluate((el) => (el.firstElementChild as HTMLElement).classList.contains("cdash-col"))).toBe(true);

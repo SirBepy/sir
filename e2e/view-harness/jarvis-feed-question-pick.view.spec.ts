@@ -34,7 +34,7 @@ async function open(page: Page, viewport: "desktop" | "phone"): Promise<Record<s
     return sent;
   }
   await openJarvis(page, viewport, { inChats: true, invoke: { ...invoke, list_pending_prompts: [] } });
-  await page.locator('.cdp-tab[data-page="0"]').tap();
+  await page.locator('.cdp-tab[data-key="feed"]').tap();
   await page.route("**/api/rpc", async (route) => {
     const body = route.request().postDataJSON() as { method?: string; params?: Record<string, unknown> } | null;
     if (body?.method === "respond_question") sent.push(body.params ?? {});

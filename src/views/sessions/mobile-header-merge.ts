@@ -1,5 +1,5 @@
 // Collapses the phone's two header bands into one (todo 702): with the static
-// "Chats" title and the dials hidden, `.view-header` holds only the ⋮, which moves
+// "Chats" title hidden,`.view-header` holds only the ⋮, which moves
 // into `.session-header`'s trail slot. The node is RELOCATED, not
 // re-created - listeners bind by id, and the ⋮ menu anchors to its own button.
 

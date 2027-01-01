@@ -1,7 +1,7 @@
-// The usage figures behind every dial row the sessions view draws: the phone's header row (usage-dials.ts) and the
-// desktop Jarvis screen's Usage card (chat-dashboard/usage-card.ts). One source, so the two never read, cache or poll
-// on their own: the first view to subscribe paints the last-known copy (cc_usage_dials_v1) and starts the poll, the
-// last to leave stops it. A failed read keeps what is painted, so a tunnel blip never blanks a dial.
+// The usage figures behind the Jarvis screen's Usage card (chat-dashboard/usage-card.ts), on the desktop and on the
+// phone's Dashboard page. One source, so no two cards ever read, cache or poll on their own: the first view to
+// subscribe paints the last-known copy (cc_usage_dials_v1) and starts the poll, the last to leave stops it. A failed
+// read keeps what is painted, so a tunnel blip never blanks a dial.
 
 import { api, type UsageRecord } from "../../shared/api";
 import type { Account, ProviderUsage } from "../../types/ipc.generated";

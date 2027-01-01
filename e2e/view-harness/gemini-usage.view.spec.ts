@@ -1,15 +1,15 @@
 // Reviewed 2026-12-25 (Settings redesign S2): Settings > Accounts draws a Google or ChatGPT row's 5h and weekly windows as the row's two meters (docs/design/settings-redesign/desktop-accounts.png), not a line under it, and the mocks store the icon the daemon stamps (harness.rs), since a stored look now wins.
 // Reviewed 2026-12-21 (pc-2014: a swipe that throws lets go of both boxes, a slide ending inside another keeps its direction, the dashboard cache drops an account-less read, the release card names the newest version): what this spec asserts is unchanged, run after it and passing.
 // asserts: src/views/overlay/overlay.ts, src/views/overlay/overlay-logic.ts, src/views/overlay/overlay.css, src/shared/usage-dial.ts, src/shared/google-usage.ts, src/views/dashboard/dashboard.ts, src/views/dashboard/dashboard.css, src/views/dashboard/account-selector.ts, src/views/sessions/usage-dials.ts, src/views/sessions/sessions.css, src/views/settings/subviews/models-providers/provider-usage-rows.ts
-import { test, expect, type Page } from "@playwright/test";
-import { capture, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { test, expect } from "@playwright/test";
+import { capture, invokeCalls, mountView } from "./harness";
+import { openJarvis } from "./visual-review-scenes";
 
 // G7: a Google (Antigravity) account's plan limits next to Claude's, built to the agreed picture
 // docs/design/gemini-usage (variant B): the tray has Claude's dials and Google's a hairline apart
 // under a small grey provider name each, the dashboard has one card per subscription under a
-// provider heading (the Gemini card holding both groups agy reports), the phone header keeps only
-// the hairline and a tap on the Google dial opens the real card, and Settings > Accounts draws the
-// Google row's two meters.
+// provider heading (the Gemini card holding both groups agy reports), the phone's Jarvis Dashboard
+// page draws the same dials, and Settings > Accounts draws the Google row's two meters.
 
 const base = { config_dir: "", chrome_profile_dir: "", email: "", org_uuid: "", subscription_tier: "", created_at: "", fleet_eligible: false };
 const PERSONAL = { ...base, id: "acc-personal", label: "personal", colour: "#8b5cf6", icon: "user", kind: "subscription" };
@@ -128,38 +128,15 @@ test.describe("view-harness / Gemini limits: dashboard", () => {
 test.describe("view-harness / Gemini limits: phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
 
-  const tap = async (page: Page, selector: string): Promise<void> => {
-    const box = (await page.locator(selector).boundingBox())!;
-    const cdp = await page.context().newCDPSession(page);
-    const point = { x: box.x + box.width / 2, y: box.y + box.height / 2, id: 1 };
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  };
-
-  test("the header keeps only the hairline and a real tap on the Google dial opens its card with both groups", async ({ page }) => {
-    const chat = sessionInstance({ session_id: "s1", name: "Alpha chat" });
-    await mountViewPhone(page, {
-      view: "sessions",
-      invoke: {
-        ...SESSIONS_BASE_INVOKE,
-        list_instances: [chat], get_active_sessions: [chat],
-        list_accounts: [PERSONAL, GOOGLE], get_usage_map: { "acc-personal": usage(0, 15) },
-        get_provider_usage: PROVIDER_USAGE,
-      },
+  test("the Dashboard page draws Claude's and Google's dials apart by a hairline, each under its small grey name", async ({ page }) => {
+    await openJarvis(page, "phone", {
+      invoke: { list_accounts: [PERSONAL, GOOGLE], get_usage_map: { "acc-personal": usage(0, 15) }, get_provider_usage: PROVIDER_USAGE },
     });
-    const row = page.locator("#usage-dial-host");
-    await expect(row.locator(".oc-cell")).toHaveCount(2);
-    await expect(row.locator(".oc-prov-rule")).toHaveCount(1);
-    await expect(row.locator(".oc-prov-name")).toHaveCount(0);
-    await capture(page, "gemini-usage-phone-rest");
-    await tap(page, "#usage-dial-host .oc-cell[data-acc-id='acc-google']");
-    const card = page.locator(".usage-detail-menu .dash-gcard");
-    await expect(card).toBeVisible();
-    await expect(card.locator(".dash-gname")).toHaveText(["Gemini Models", "Claude and GPT models"]);
-    const menu = (await page.locator(".usage-detail-menu").boundingBox())!;
-    expect(menu.x).toBeGreaterThanOrEqual(0);
-    expect(menu.x + menu.width).toBeLessThanOrEqual(390);
-    await capture(page, "gemini-usage-phone-tap");
+    await page.locator('#session-pane .cdp-tab[data-key="dashboard"]').tap();
+    const card = page.locator('#session-pane .cdp-page[data-key="dashboard"] [data-zone="usage"] .cdash-usage');
+    await expect(card.locator(".oc-cell")).toHaveCount(2);
+    await expect(card.locator(".oc-prov-rule")).toHaveCount(1);
+    await expect(card.locator(".oc-prov-name")).toHaveText(["Claude", "Gemini"]);
   });
 });
 

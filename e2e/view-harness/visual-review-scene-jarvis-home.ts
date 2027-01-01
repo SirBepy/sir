@@ -39,8 +39,17 @@ const pane = (page: Page) => page.locator("#session-pane").first();
 /** Jarvis with the usage accounts; the desktop opens it in the Chats window, where every chat is reached. The body
  *  class main.ts sets in that window (window-roles.ts) is set by hand, so a chat's strip carries the global rail group
  *  (Jarvis, Schedule, Settings) as it does in the app. */
-const open = (page: Page, viewport: Viewport, o: Parameters<typeof openJarvis>[2] = {}) =>
-  openJarvis(page, viewport, {
+const open = async (page: Page, viewport: Viewport, o: Parameters<typeof openJarvis>[2] = {}) => {
+  // The phone app's recorder bridge: its header's top left carries the voice note button there and nowhere else.
+  if (viewport === "phone") {
+    await page.addInitScript(() => {
+      (window as unknown as { ConductorVoice: unknown }).ConductorVoice = {
+        state: () => JSON.stringify({ bridgeVersion: 2, supported: true, status: "idle", recordingId: null, elapsedMs: 0, error: null, micPermission: true }),
+        start: () => '{"ok":true,"result":"started"}', stop: () => '{"ok":true}', list: () => "[]", openRecorder: () => '{"ok":true}',
+      };
+    });
+  }
+  return openJarvis(page, viewport, {
     inChats: true,
     ...o,
     invoke: { ...USAGE, ...o.invoke },
@@ -50,10 +59,11 @@ const open = (page: Page, viewport: Viewport, o: Parameters<typeof openJarvis>[2
       if (viewport === "desktop") await p.evaluate(() => document.body.classList.add("chats-window-mode"));
     },
   });
+};
 
-/** The phone's two swipe pages: 0 is the Feed, 1 Progress. */
-async function phonePage(page: Page, n: 0 | 1): Promise<void> {
-  await page.locator(`.cdp-tab[data-page="${n}"]`).tap();
+/** The phone's swipe pages by name: Jarvis has Dashboard, Feed (where it opens) and Progress, a project's chat Feed and Progress. */
+async function phonePage(page: Page, key: "dashboard" | "feed" | "progress"): Promise<void> {
+  await page.locator(`.cdp-tab[data-key="${key}"]`).tap();
   await page.waitForTimeout(500);
 }
 
@@ -108,27 +118,25 @@ export const JARVIS_HOME: Scene = {
     "5-loading": state("Desktop Jarvis before its reads land: Feed skeleton, dial placeholders, shimmering chips", ["desktop"], async (page, vp) => {
       await open(page, vp, { facts: false, beforeOpen: (p) => delayInvokes(p, ["attention_queue", "load_history_page", "list_accounts", "get_usage_map", "get_provider_usage"], 8000) });
     }),
-    "6-phone-all": state("Phone Jarvis on its Feed page, the dials in its header", ["phone"], async (page, vp) => {
+    "6-phone-all": state("Phone Jarvis on its Feed page, the middle of three tabs, no dials in its header", ["phone"], async (page, vp) => {
       await open(page, vp);
-      await phonePage(page, 0);
+      await phonePage(page, "feed");
     }),
     "7-phone-progress": state("Phone Jarvis on its Progress page: the Projects card's P1 rows", ["phone"], async (page, vp) => {
       await open(page, vp);
+      await phonePage(page, "progress");
     }),
-    "8-phone-usage-tap": state("Phone: a tap on the personal dial opens that account's card", ["phone"], async (page, vp) => {
+    "8-phone-dashboard": state("Phone Jarvis on its Dashboard page: the Usage card, the dials moved out of the header", ["phone"], async (page, vp) => {
       await open(page, vp);
-      await phonePage(page, 0);
-      const dial = page.locator('#session-pane .session-header #usage-dial-host .oc-cell[data-acc-id="acc-personal"]').first();
-      await dial.waitFor();
-      await dial.tap();
-      await page.waitForTimeout(500);
+      await phonePage(page, "dashboard");
+      await page.locator('#session-pane .cdp-page[data-key="dashboard"] .oc-cell[data-acc-id="acc-personal"]').first().waitFor();
     }),
-    "9-phone-one-project": state("Phone: Conductor's main chat on its first page, the back arrow to Jarvis", ["phone"], async (page, vp) => {
+    "9-phone-one-project": state("Phone: Conductor's main chat on its Feed page, between an empty Dashboard and Progress, the back arrow to Jarvis", ["phone"], async (page, vp) => {
       await open(page, vp);
       await openOther(page, vp, "cc");
-      await phonePage(page, 0).catch(() => {});
+      await phonePage(page, "feed").catch(() => {});
     }),
-    "10-phone-loading": state("Phone Jarvis before its reads land: Feed skeleton and the header's dial places", ["phone"], async (page, vp) => {
+    "10-phone-loading": state("Phone Jarvis's Dashboard page before its reads land: the Usage card's dial places", ["phone"], async (page, vp) => {
       await open(page, vp, {
         beforeOpen: async (p) => {
           await p.addInitScript(() => localStorage.removeItem("cc_usage_dials_v1"));
@@ -141,7 +149,7 @@ export const JARVIS_HOME: Scene = {
           await p.reload();
         },
       });
-      await phonePage(page, 0);
+      await phonePage(page, "dashboard");
     }),
     "11-sub-chat": state("Desktop: a sub of Conductor, the back arrow to its main chat", ["desktop"], async (page, vp) => {
       await open(page, vp);
@@ -155,12 +163,10 @@ export const JARVIS_HOME: Scene = {
       await open(page, vp);
       await openOther(page, vp, "cc1");
     }),
-    "14-phone-nav-bar": state("Phone Settings with the bottom bar: recorder, Jarvis, Settings", ["phone"], async (page) => {
+    "14-phone-no-nav-bar": state("Phone Settings with no bottom bar: nothing stands under the page", ["phone"], async (page) => {
       await page.setViewportSize(VIEWPORTS.phone);
       await mountViewPhone(page, { view: "settings", invoke: { ...USAGE, ensure_jarvis_session: { session_id: "jarvis" } } });
-      await page.locator("#phone-nav.is-open").waitFor();
       await page.waitForTimeout(400);
-      return { crop: page.locator("#phone-nav").first() };
     }),
     "r8-4-row-open-scrolled": state("Projects card: Conductor's Plan panel scrolled down", ["desktop"], async (page, vp) => {
       await open(page, vp);

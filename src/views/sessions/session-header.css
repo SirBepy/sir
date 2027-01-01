@@ -122,6 +122,12 @@
   line-height: 1;
 }
 
+/* Jarvis on the phone app opens with the voice note button alone in the top left: the name is not drawn beside it
+   (Joe, 2026-12-31). Hidden, not removed, so the text still holds the row and the menu stays on the right. */
+@media (max-width: 768px) {
+  .session-header.is-jarvis:has(.voice-note-btn:not([hidden])) .title { visibility: hidden; }
+}
+
 .session-header .meta-cfg {
   margin-left: auto;
   flex-shrink: 0;

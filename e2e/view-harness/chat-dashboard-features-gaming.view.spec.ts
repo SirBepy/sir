@@ -82,7 +82,7 @@ test.describe("Plan card / a line parked by gaming mode", () => {
       await mountViewPhone(page, { view: "sessions", invoke: INVOKE });
       await openChat(page, "main");
       await page.locator("#session-pane .session-composer").waitFor();
-      await page.locator('#session-pane .cdp-tab[data-page="1"]').tap();
+      await page.locator('#session-pane .cdp-tab[data-key="progress"]').tap();
       const plan = page.locator("#session-pane .cdash-right .cdash-plan");
       await plan.locator(".pf-list").waitFor();
       await expect(plan).toBeInViewport();

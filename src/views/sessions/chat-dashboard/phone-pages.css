@@ -1,5 +1,5 @@
-/* A main chat on the phone (phone-pages.ts): a one-row header, two tabs and
-   two swipe pages, with the chat itself in the chat sheet (chat-sheet.css) opened from the
+/* A main chat on the phone (phone-pages.ts): a one-row header, tabs (Dashboard, Feed, Progress) and
+   the swipe pages, with the chat itself in the chat sheet (chat-sheet.css) opened from the
    status icon in the message box. Keyed on the pane's data-chat-view="pages", which only the
    phone sets. The .view-sessions prefix outranks sessions-mobile.css whichever
    file loads first. */
@@ -56,7 +56,7 @@
   position: relative;
   flex: none;
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(var(--cdp-n, 2), 1fr);
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface-alt);
 }
@@ -121,7 +121,7 @@
   position: absolute;
   left: 0;
   bottom: -1px;
-  width: calc(100% / 2);
+  width: calc(100% / var(--cdp-n, 2));
   height: 2px;
   background: var(--color-primary);
   transform: translateX(calc(var(--cdp-at, 0) * 100%));
@@ -151,9 +151,9 @@
 .cdp-dash .cdash-llist {
   overscroll-behavior-x: auto;
 }
-/* The dashboard element spans both pages. */
+/* The dashboard element spans every page: --cdp-n is their count, set on .cdp-body (phone-pages.ts). */
 .cdash.cdp-dash {
-  flex: 0 0 200%;
+  flex: 0 0 calc(var(--cdp-n, 2) * 100%);
   min-width: 0;
 }
 /* `clip`, never `hidden` or `auto`: a scroll container here would claim the two
@@ -170,7 +170,7 @@
   flex: 1;
   min-width: 0;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--cdp-n, 2), minmax(0, 1fr));
   grid-template-rows: minmax(0, 1fr);
   gap: 0;
   align-items: stretch;

@@ -6,7 +6,6 @@ import { paneEmptyStateHtml } from "./sessions-helpers";
 import { syncHeaderName } from "./session-header";
 import { syncChats, refreshSessions } from "./sidebar";
 import { rateLimitBanner, isBlocked } from "../../shared/chat/rate-limit-banner";
-import { mountUsageDials } from "./usage-dials";
 import { sessionEvents } from "../../shared/chat/event-store";
 import type { ChatEvent, ContentBlock } from "../../types/ipc.generated";
 import { dropRetainedChat } from "./chat-pane-cache";
@@ -59,26 +58,18 @@ export function refreshPaneEmptyState(pane: HTMLElement): void {
   pane.innerHTML = paneEmptyStateHtml(state.daemonConnected, state.daemonSetupStalled);
 }
 
-/** Mounts the global rate-limit banner plus the usage chip in the same
- * header row (also mounted independently in the detached chats window).
+/** Mounts the global rate-limit banner (also mounted independently in the detached chats window).
  * The daemon is the sole source of truth for blocked state; the banner is
- * purely a reflection of state.sessions. Returns the usage chip's teardown. */
+ * purely a reflection of state.sessions. */
 export function wireRateLimitBanner(
   root: HTMLElement,
   myMount: number,
-): (() => void) | null {
+): void {
   const rlHost = root.querySelector<HTMLElement>("#rate-limit-banner-host");
   if (rlHost) rateLimitBanner.mount(rlHost);
 
-  const usageDialHost = root.querySelector<HTMLElement>("#usage-dial-host");
-  const pane = root.querySelector<HTMLElement>("#session-pane");
-  // The desktop shows usage in the Jarvis chat's Usage card instead (chat-dashboard/usage-card.ts).
-  const teardownUsageDials = usageDialHost && isRemote()
-    ? mountUsageDials(usageDialHost, pane ? {
-      pane,
-      jarvisOpen: () => !!state.selectedId && !!state.sessions.find((s) => s.session_id === state.selectedId)?.jarvis,
-    } : undefined)
-    : null;
+  // Usage is the Jarvis chat's Usage card on the desktop and its Dashboard page on the phone
+  // (chat-dashboard/usage-card.ts); no header row of dials is mounted on either.
   rateLimitBanner.setSelectedSessionGetter(() => state.selectedId);
   rateLimitBanner.setOnSwitchAccount(async (sessionId) => {
     await changeAccountForSession(sessionId, selectSession);
@@ -97,8 +88,6 @@ export function wireRateLimitBanner(
       rateLimitBanner.update(state.sessions);
     })();
   });
-
-  return teardownUsageDials;
 }
 
 /** Subscribes to settings-changed (re-read the main-chat pointers) and

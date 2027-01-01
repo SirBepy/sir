@@ -11,9 +11,9 @@ import { openJarvis } from "./visual-review-scenes";
 
 // Usage lives on Jarvis (docs/design/jarvis-home/ pictures 1, 4, 5, 6, 8 and 10; .for_bepy/jarvis-home-build/plan.md
 // round R6): on a desktop a Usage card above Projects with the tray's dials, one per subscription, grouped by provider
-// with names, the reset popup on hover and a chart button to the Dashboard; on the phone the header's dial row stands in
-// Jarvis's own header and nowhere else, and a tap opens the account's card. Before the first figures both draw three
-// round placeholders, never an empty card or a gap.
+// with names, the reset popup on hover and a chart button to the Dashboard; on the phone the same card is the only thing on
+// Jarvis's left-hand Dashboard page (docs/design/phone-tabs/) and no header carries dials. Before the first figures both
+// draw three round placeholders, never an empty card or a gap.
 
 const NOW = Date.now();
 const base = { config_dir: "", chrome_profile_dir: "", email: "", org_uuid: "", subscription_tier: "", created_at: "", fleet_eligible: false };
@@ -134,37 +134,29 @@ test.describe("phone", () => {
   test.use({ hasTouch: true, isMobile: true });
 
   const header = (page: Page) => page.locator("#session-pane > .session-header");
+  const dashboardTab = (page: Page) => page.locator('#session-pane .cdp-tab[data-key="dashboard"]');
 
-  test("the dial row stands in Jarvis's header and in no other chat's", async ({ page }) => {
+  test("the dials live on Jarvis's Dashboard page, no header row carries them, and a project's chat has the page empty", async ({ page }) => {
     await openJarvis(page, "phone", { invoke: USAGE });
-    const row = header(page).locator(".session-header-trail > #usage-dial-host");
-    await row.locator('.oc-cell[data-acc-id="acc-personal"]').waitFor();
-    await expect(row).toBeVisible();
-    // Ahead of the chat's ⋮, one row of dials.
-    expect(await header(page).locator(".session-header-trail > *").evaluateAll((els) => els.map((e) => e.id))).toEqual(["usage-dial-host", "viewMoreBtn"]);
-    // The phone keeps no Usage card on Jarvis's pages: the header is where it lives.
-    await expect(page.locator('#session-pane [data-zone="usage"]')).toHaveCount(0);
+    // The header has no dial row any more, on any screen.
+    await expect(page.locator("#usage-dial-host, .usage-dial-row")).toHaveCount(0);
+    expect(await header(page).locator(".session-header-trail > *").evaluateAll((els) => els.map((e) => e.id))).toEqual(["viewMoreBtn"]);
+    await dashboardTab(page).tap();
+    const card = page.locator('#session-pane .cdp-page[data-key="dashboard"] [data-zone="usage"] .cdash-usage');
+    await card.locator('.oc-cell[data-acc-id="acc-personal"]').waitFor();
+    await expect(card).toBeVisible();
+    expect(await card.locator(".oc-cell").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.accId))).toEqual(["acc-personal", "acc-work", "acc-google"]);
+    // The Feed and Progress pages carry no Usage card.
+    await expect(page.locator('#session-pane .cdp-page:not([data-key="dashboard"]) [data-zone="usage"]')).toHaveCount(0);
     await page.evaluate(async () => (await import("/views/sessions/session-controls.ts")).openChatById("cc"));
     await expect.poll(() => selectedId(page)).toBe("cc");
-    await expect(header(page).locator("#usage-dial-host")).toHaveCount(0);
-    await expect(page.locator("#usage-dial-host")).toBeHidden();
-    await page.evaluate(async () => { await (await import("/views/sessions/open-jarvis.ts")).openJarvis(); });
-    await expect.poll(() => selectedId(page)).toBe("jarvis");
-    await expect(header(page).locator(".session-header-trail > #usage-dial-host")).toBeVisible();
+    await expect(page.locator('#session-pane [data-zone="usage"]')).toHaveCount(0);
+    // A project's main chat has the page too, with nothing on it yet.
+    await expect(dashboardTab(page)).toHaveCount(1);
+    await expect(page.locator('#session-pane .cdp-page[data-key="dashboard"] .cdp-empty')).toHaveText("Nothing here yet.");
   });
 
-  test("a tap on a dial opens that account's card", async ({ page }) => {
-    await openJarvis(page, "phone", { invoke: USAGE });
-    const dial = header(page).locator('#usage-dial-host .oc-cell[data-acc-id="acc-personal"]');
-    await dial.waitFor();
-    await dial.tap();
-    const menu = page.locator(".usage-detail-menu");
-    await expect(menu).toBeVisible();
-    await expect(menu.locator(".dash-acard")).toHaveCount(1);
-    await expect(menu).toContainText("personal");
-  });
-
-  test("before the first figures the header row shows three round dial places", async ({ page }) => {
+  test("before the first figures the Dashboard page shows three round dial places, and keeps the card's height when the dials land", async ({ page }) => {
     await openJarvis(page, "phone", {
       invoke: USAGE,
       // A route added later runs first: the reads wait, then go on to the harness's own answers.
@@ -180,22 +172,26 @@ test.describe("phone", () => {
         await p.reload();
       },
     });
-    const row = header(page).locator(".session-header-trail > #usage-dial-host");
-    await expect(row).toBeVisible();
-    await expect(row.locator(".usage-dial-skel.v-skeleton")).toHaveCount(3);
-    // The sweep's base colour (its first stop) stands apart from the header behind it, so a circle shows at every
-    // point of the sweep, not only while the band passes over it.
-    const tones = await row.locator(".usage-dial-skel").first().evaluate((el) => ({
-      base: getComputedStyle(el).backgroundImage.match(/rgba?\([^)]*\)/)?.[0],
-      header: getComputedStyle(el.closest(".session-header")!).backgroundColor,
-    }));
-    expect(tones.base).toBeTruthy();
-    expect(tones.base).not.toBe(tones.header);
-    const placeholder = await box(row.locator(".usage-dial-skel").first());
-    await row.locator(".oc-cell").first().waitFor({ timeout: 15_000 });
-    await expect(row.locator(".usage-dial-skel")).toHaveCount(0);
-    const dial = await box(row.locator(".oc-dial").first());
-    expect(Math.abs(dial.height - placeholder.height)).toBeLessThanOrEqual(1.5);
+    await dashboardTab(page).tap();
+    const card = page.locator('#session-pane .cdp-page[data-key="dashboard"] [data-zone="usage"] .cdash-usage');
+    const skel = card.locator(".ug-skel");
+    await expect(skel).toBeVisible();
+    await expect(skel.locator(".ug-skel-dial.v-skeleton")).toHaveCount(3);
+    const loading = await box(card);
+    await card.locator(".oc-cell").first().waitFor({ timeout: 15_000 });
+    await expect(skel).toHaveCount(0);
+    await card.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished)));
+    expect(Math.abs((await box(card)).height - loading.height)).toBeLessThanOrEqual(1);
+  });
+
+  test("a reopened phone paints the last dials on the Dashboard page before list_accounts / get_usage_map answer", async ({ page }) => {
+    await openJarvis(page, "phone", { invoke: USAGE });
+    await dashboardTab(page).tap();
+    await page.locator('#session-pane [data-zone="usage"] .oc-cell').first().waitFor();
+    await delayInvokes(page, ["list_accounts", "get_usage_map"], 600_000);
+    await page.reload();
+    await dashboardTab(page).tap();
+    await expect(page.locator('#session-pane [data-zone="usage"] .oc-cell[data-acc-id="acc-personal"]')).toBeVisible({ timeout: 4000 });
   });
 });
 // Reviewed 2026-12-28 (going into a project from Jarvis, its Open, menu, phone line or Feed face, shows its dashboard page instead of one of its chats): nothing this spec asserts changed.

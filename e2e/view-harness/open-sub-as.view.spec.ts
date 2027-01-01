@@ -178,7 +178,7 @@ test.describe("Open a sub as: phone", () => {
     await mountViewPhone(page, { view: "sessions", invoke: invokeFor(settings) });
     await openChat(page, "main");
     await page.locator("#session-pane .session-composer").waitFor();
-    await page.locator('#session-pane .cdp-tab[data-page="1"]').tap();
+    await page.locator('#session-pane .cdp-tab[data-key="progress"]').tap();
     await plan(page).locator(".pf-list").waitFor();
   }
 

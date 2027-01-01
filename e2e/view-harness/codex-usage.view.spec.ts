@@ -1,12 +1,13 @@
 // Reviewed 2026-12-25 (Settings redesign S2): Settings > Accounts draws a Google or ChatGPT row's 5h and weekly windows as the row's two meters (docs/design/settings-redesign/desktop-accounts.png), not a line under it, and the mocks store the icon the daemon stamps (harness.rs), since a stored look now wins.
 // asserts: src/views/overlay/overlay.ts, src/views/overlay/overlay-logic.ts, src/shared/usage-dial.ts, src/shared/google-usage.ts, src/views/dashboard/dashboard.ts, src/views/dashboard/account-selector.ts, src/views/sessions/usage-dials.ts, src/views/settings/subviews/models-providers/provider-usage-rows.ts
-import { test, expect, type Page } from "@playwright/test";
-import { capture, invokeCalls, mountView, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance } from "./harness";
+import { test, expect } from "@playwright/test";
+import { capture, invokeCalls, mountView } from "./harness";
+import { openJarvis } from "./visual-review-scenes";
 
 // Round C3: a ChatGPT (Codex) account's plan limits beside Claude's and Gemini's, built to docs/design/codex-ui/
 // (grouped usage of docs/design/gemini-usage): one dial pair per window in the tray under a small grey "ChatGPT"
 // name, one card under its own "ChatGPT" heading on the dashboard with no group name inside it (Codex has one
-// group), the phone header's third dial group and the real card on a tap, and the row's two meters in Settings. The
+// group), the same dials on the phone's Jarvis Dashboard page, and the row's two meters in Settings. The
 // windows carry no `group` (Codex reports none) and are found by their "5h" / "Weekly" labels.
 
 const base = { config_dir: "", chrome_profile_dir: "", email: "", org_uuid: "", subscription_tier: "", created_at: "", fleet_eligible: false };
@@ -138,40 +139,18 @@ test.describe("view-harness / ChatGPT limits: dashboard", () => {
 test.describe("view-harness / ChatGPT limits: phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 800 } });
 
-  const tap = async (page: Page, selector: string): Promise<void> => {
-    const box = (await page.locator(selector).boundingBox())!;
-    const cdp = await page.context().newCDPSession(page);
-    const point = { x: box.x + box.width / 2, y: box.y + box.height / 2, id: 1 };
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  };
-
-  test("the header keeps only hairlines and a real tap on the ChatGPT dial opens its card with one pair of rings", async ({ page }) => {
-    const chat = sessionInstance({ session_id: "s1", name: "Alpha chat" });
-    await mountViewPhone(page, {
-      view: "sessions",
-      invoke: {
-        ...SESSIONS_BASE_INVOKE,
-        list_instances: [chat], get_active_sessions: [chat],
-        list_accounts: [PERSONAL, CODEX], get_usage_map: { "acc-personal": usage(0, 15) },
-        get_provider_usage: PROVIDER_USAGE,
-      },
+  test("the Dashboard page draws Claude's and ChatGPT's dials apart by a hairline, each under its small grey name, with OpenAI's mark", async ({ page }) => {
+    await openJarvis(page, "phone", {
+      invoke: { list_accounts: [PERSONAL, CODEX], get_usage_map: { "acc-personal": usage(0, 15) }, get_provider_usage: PROVIDER_USAGE },
     });
-    const row = page.locator("#usage-dial-host");
-    await expect(row.locator(".oc-cell")).toHaveCount(2);
-    await expect(row.locator(".oc-prov-rule")).toHaveCount(1);
-    await expect(row.locator(".oc-prov-name")).toHaveCount(0);
-    await expect(row.locator(".oc-cell[data-acc-id='acc-codex'] .ph-open-ai-logo")).toHaveCount(1);
-    await capture(page, "codex-built-phone-usage-rest");
-    await tap(page, "#usage-dial-host .oc-cell[data-acc-id='acc-codex']");
-    const card = page.locator(".usage-detail-menu .dash-gcard");
-    await expect(card).toBeVisible();
-    await expect(card.locator(".dash-gname")).toHaveCount(0);
-    await expect(card.locator(".dash-ring-cur")).toHaveText(["32%", "11%"]);
-    const menu = (await page.locator(".usage-detail-menu").boundingBox())!;
-    expect(menu.x).toBeGreaterThanOrEqual(0);
-    expect(menu.x + menu.width).toBeLessThanOrEqual(390);
-    await capture(page, "codex-built-phone-usage-tap");
+    await page.locator('#session-pane .cdp-tab[data-key="dashboard"]').tap();
+    const card = page.locator('#session-pane .cdp-page[data-key="dashboard"] [data-zone="usage"] .cdash-usage');
+    await expect(card.locator(".oc-cell")).toHaveCount(2);
+    await expect(card.locator(".oc-prov-rule")).toHaveCount(1);
+    await expect(card.locator(".oc-prov-name")).toHaveText(["Claude", "ChatGPT"]);
+    await expect(card.locator(".oc-cell[data-acc-id='acc-codex'] .ph-open-ai-logo")).toHaveCount(1);
+    // A ChatGPT dial's figures read from the daemon's own poll, as the tray's do.
+    await expect(card.locator(".oc-cell[data-acc-id='acc-codex']")).toHaveAttribute("data-kind", "provider");
   });
 });
 

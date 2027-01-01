@@ -421,6 +421,25 @@ describe("chat dashboard model", () => {
   });
 });
 
+describe("the Usage card's column", () => {
+  const jarvis = (phone) => ({ jarvis: { phone, projects: [] } });
+
+  it("is on the phone Jarvis's Dashboard page and in the desktop's right column", () => {
+    const phone = chat().dash(jarvis(true));
+    expect(ids(phone.dash)).toEqual(["usage"]);
+    expect(phone.right.map((z) => z.id)).not.toContain("usage");
+    const desktop = chat().dash(jarvis(false));
+    expect(desktop.dash).toEqual([]);
+    expect(ids(desktop.right)).toContain("usage");
+  });
+
+  it("is on no chat that is not Jarvis, and nothing is on the Dashboard page there", () => {
+    const d = chat().dash();
+    expect(d.dash).toEqual([]);
+    expect(zone(d, "usage")).toBeNull();
+  });
+});
+
 describe("recordPlan", () => {
   const step = (label, status) => ({ label, status });
 

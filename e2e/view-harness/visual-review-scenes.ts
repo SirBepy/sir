@@ -1477,7 +1477,7 @@ export async function openJarvis(page: Page, viewport: Viewport, o: {
     await installFeedMarks(page, { dismissed: {} });
   }
   // The phone's cards sit on two swipe pages: the Feed (left) and Progress (right), which holds the Projects card.
-  if (viewport === "phone") await page.locator('.cdp-tab[data-page="1"]').tap();
+  if (viewport === "phone") await page.locator('.cdp-tab[data-key="progress"]').tap();
   await page.locator("#session-pane .jv-projects").first().waitFor();
   // The project icons load their logos after the draw.
   await page.waitForTimeout(700);

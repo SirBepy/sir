@@ -1,7 +1,8 @@
-// The Jarvis chat's Usage card on a desktop (agreed pictures docs/design/jarvis-home/4-usage-spot.png,
+// The Jarvis chat's Usage card (agreed pictures docs/design/jarvis-home/4-usage-spot.png,
 // 1-desktop-all-projects.png, 5-desktop-loading.png): the tray's dials, one per subscription, grouped by provider with
-// its name, the reset popup on hover, and a chart button that opens the Dashboard view (the full usage page). The
-// figures come from the window's shared usage source (usage-source.ts), the same one the phone's header row draws.
+// its name, the reset popup on hover, and a chart button that opens the Dashboard view (the full usage page). On the
+// phone it is the Dashboard page's only card (docs/design/phone-tabs/). The figures come from the window's shared
+// usage source (usage-source.ts).
 // Owns its DOM inside the zone's `.ug-host` and patches it in place: a poll swaps only the dials whose figures
 // changed, so nothing under the pointer is rebuilt and no hover fade replays.
 

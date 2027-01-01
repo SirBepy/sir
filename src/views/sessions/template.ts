@@ -8,12 +8,11 @@ export function template() {
       <!--
         The desktop has no top bar: the window is always this view, Jarvis is the home, and
         the right rail carries the menu and the when-done countdown (Joe 2026-12-27). The phone
-        keeps the band only as the source mobile-header-merge.ts moves its dials and ⋮ from.
+        keeps the band only as the source mobile-header-merge.ts moves its ⋮ from.
       -->
       ${isRemote() ? html`<div class="view-header">
         ${menuLead()}
         <h2>Jarvis</h2>
-        <span class="usage-dial-row" id="usage-dial-host" hidden></span>
         <button
           class="icon-btn more-btn"
           id="viewMoreBtn"

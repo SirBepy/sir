@@ -35,11 +35,8 @@
 
   /* ── Header: one band, not three ──────────────────────────────────────
      "Chats" is a static title that never becomes the chat name, and the real
-     name already sits in .session-header right below it. The quota dials are
-     Jarvis's: usage-dials.ts moves them into the Jarvis chat's header, and in
-     any other chat they stay home in this band, hidden. */
-  .view-sessions[data-mobile-pane="chat"] .view-header h2,
-  .view-sessions[data-mobile-pane="chat"] .view-header #usage-dial-host {
+     name already sits in .session-header right below it. */
+  .view-sessions[data-mobile-pane="chat"] .view-header h2 {
     display: none;
   }
 

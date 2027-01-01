@@ -37,7 +37,9 @@ async function paneStaysPut(page: Page): Promise<void> {
   const geo = await page.evaluate(() => {
     const pane = document.querySelector<HTMLElement>("#session-pane")!;
     const left = document.querySelector<HTMLElement>("#session-pane .cdash-left")!.getBoundingClientRect().left;
-    const scroller = document.querySelector<HTMLElement>("#session-pane .cdp-scroller")!.scrollLeft;
+    const scrollerEl = document.querySelector<HTMLElement>("#session-pane .cdp-scroller")!;
+    // Feed is the second of three pages (Dashboard, Feed, Progress), so it stands one page width along.
+    const scroller = scrollerEl.scrollLeft - scrollerEl.clientWidth;
     const at = pane.scrollLeft;
     pane.scrollLeft = 40; // what a focus or scrollIntoView toward the waiting sub pane does
     const moved = pane.scrollLeft;
@@ -45,7 +47,7 @@ async function paneStaysPut(page: Page): Promise<void> {
     return { at, moved, left, scroller };
   });
   expect(geo.left, "the Feed page's left edge sits at the screen edge").toBe(0);
-  expect(geo.scroller, "the page scroller stays on the Needs you page").toBe(0);
+  expect(geo.scroller, "the page scroller stays on the Feed page").toBe(0);
   expect(geo.at, "the pane is not scrolled sideways").toBe(0);
   expect(geo.moved, "the pane cannot be scrolled sideways").toBe(0);
 }

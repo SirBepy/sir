@@ -22,7 +22,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { capture, mountViewPhone, SESSIONS_BASE_INVOKE, sessionInstance, openChat } from "./harness";
 
 // A main chat on the phone (docs/design/phone-dashboard/): a header that is the
-// name and the menu, two swipe pages under tabs (Needs you, Progress), and one message
+// name and the menu, three swipe pages under tabs (Dashboard, Feed, Progress), and one message
 // box under both, with a collapsed question bar standing on it. The chat is a sheet
 // that the status icon in the message box opens, and Android Back closes.
 // asserts: src/views/sessions/chat-dashboard/chat-sheet.ts, src/views/sessions/chat-dashboard/chat-sheet.css, src/views/sessions/chat-dashboard/chat-sheet-gate.ts, src/views/sessions/chat-dashboard/status-icon.ts, src/views/sessions/chat-dashboard/status-icon.css
@@ -65,8 +65,9 @@ async function open(page: Page, id: string, extra: Record<string, unknown> = {})
 }
 
 const pane = (page: Page) => page.locator("#session-pane");
-const tab = (page: Page, i: number) => pane(page).locator(`.cdp-tab[data-page="${i}"]`);
-const scrolledTo = (page: Page) => pane(page).locator(".cdp-scroller").evaluate((el) => Math.round((el.scrollLeft / el.clientWidth) * 100) / 100);
+// The Dashboard page is the first of three (Joe, 2026-12-31), so this spec counts from Feed: 0 is Feed, 1 is Progress.
+const tab = (page: Page, i: number) => pane(page).locator(`.cdp-tab[data-key="${["feed", "progress"][i]}"]`);
+const scrolledTo = (page: Page) => pane(page).locator(".cdp-scroller").evaluate((el) => Math.round((el.scrollLeft / el.clientWidth - 1) * 100) / 100);
 
 // Listed as pending by the daemon, as a real open question is: a card the list
 // does not hold is cleared by the next poll.
@@ -76,10 +77,12 @@ const PENDING = [{
 }];
 
 test.describe("view-harness / the phone's main chat dashboard", () => {
-  test("opens on Needs you, with the Feed there and the plan on Progress, and there is no Chat tab", async ({ page }) => {
+  test("opens on Feed between Dashboard and Progress, with the Feed there and the plan on Progress, and there is no Chat tab", async ({ page }) => {
     await open(page, "main");
-    await expect(pane(page).locator(".cdp-tab")).toHaveCount(2);
-    await expect(pane(page).locator(".cdp-tab")).toHaveText([/^Needs you/, /^Progress/]);
+    await expect(pane(page).locator(".cdp-tab")).toHaveCount(3);
+    await expect(pane(page).locator(".cdp-tab")).toHaveText([/^Dashboard/, /^Feed/, /^Progress/]);
+    // Nothing is on a project's Dashboard yet, and it says so.
+    await expect(pane(page).locator('.cdp-page[data-key="dashboard"] .cdp-empty')).toHaveText("Nothing here yet.");
     await expect(tab(page, 0)).toHaveAttribute("aria-selected", "true");
     await expect(pane(page).locator(".cdash-left .fd-row")).toHaveCount(2);
     await expect.poll(() => scrolledTo(page)).toBe(0);
@@ -202,7 +205,7 @@ test.describe("view-harness / the phone's main chat dashboard", () => {
   test("a swipe's scroll position moves the selected tab", async ({ page }) => {
     await open(page, "main");
     await expect.poll(() => scrolledTo(page)).toBe(0);
-    await pane(page).locator(".cdp-scroller").evaluate((el) => { el.scrollLeft = el.clientWidth; });
+    await pane(page).locator(".cdp-scroller").evaluate((el) => { el.scrollLeft = el.clientWidth * 2; });
     await expect(tab(page, 1)).toHaveAttribute("aria-selected", "true");
   });
 

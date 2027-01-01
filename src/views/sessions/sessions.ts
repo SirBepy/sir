@@ -213,7 +213,7 @@ export async function renderSessionsView(root: HTMLElement): Promise<() => void>
   // A todo id in any chat text; one listener rather than one per renderer.
   document.addEventListener("click", handleTodoRefClick);
 
-  const teardownUsageDials = wireRateLimitBanner(root, myMount);
+  wireRateLimitBanner(root, myMount);
 
   if (consumePendingOpenPicker()) {
     void startNewSession(pane);
@@ -295,7 +295,6 @@ export async function renderSessionsView(root: HTMLElement): Promise<() => void>
     previewController = null;
     state.previewController = null;
     disarmSetupStallTimer();
-    teardownUsageDials?.();
     teardownState();
   };
 }

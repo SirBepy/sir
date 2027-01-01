@@ -79,3 +79,5 @@ test("the red Stop square is centred on the line, level with the elapsed time", 
 // Reviewed 2026-12-26 (a glyph read that misses puts the sheet line's light out): a real browser reads the glyph, so what this spec asserts is unchanged.
 // Reviewed 2026-12-27 (Jarvis home R6: a Usage card above Projects on desktop Jarvis, the phone's header dial row moved into Jarvis's header, one shared usage source): passes unchanged.
 // Reviewed 2026-12-27 (Jarvis home R8): sessions.css gives the phone header dial placeholders a base darker than the header; this spec does not draw them.
+
+// Reviewed for the phone's three tabs and no bottom bar or header dials (2026-12-31): contract holds.
